@@ -24,7 +24,17 @@ import {
   type CatalogEntry
 } from './ui/plan-canvas.ts'
 import { Inspector } from './ui/plan-inspector.ts'
-import { clickBackground, clickCatalogRow, footerStats, inspectorFrozen } from './plan-selection.ts'
+import {
+  canUndo,
+  clickBackground,
+  clickCatalogRow,
+  derivePlanState,
+  footerStats,
+  inspectorFrozen,
+  nextHistoryOnCommit,
+  nextHistoryOnUndo,
+  type PlanState
+} from './plan-selection.ts'
 import { token } from './ui/theme.ts'
 
 interface PlanPayload {
@@ -43,8 +53,6 @@ interface DraftEntry {
   readonly readOnly: boolean
   readonly hint: string
 }
-
-type PlanState = 'draft' | 'confirmed' | 'revising'
 
 const ENV = { id: 'local', displayName: '本机' }
 const BLOCK_GAP_X = 24
@@ -94,18 +102,6 @@ function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
   }))
 }
 
-function sameDraft(a: readonly DraftEntry[], b: readonly DraftEntry[]): boolean {
-  if (a.length !== b.length) return false
-  return a.every((entry, index) => {
-    const other = b[index]
-    return other !== undefined
-      && entry.plugin === other.plugin
-      && entry.instanceId === other.instanceId
-      && entry.readOnly === other.readOnly
-      && entry.hint.trim() === other.hint.trim()
-  })
-}
-
 export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const sessionId = props.conversationId
   const [loading, setLoading] = useState(true)
@@ -122,7 +118,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
-  const history = useRef<DraftEntry[][]>([])
+  const [history, setHistory] = useState<DraftEntry[][]>([])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const [canvasWidth, setCanvasWidth] = useState(0)
 
@@ -172,8 +168,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   }, [sessionId])
 
   const committed = useMemo(() => draftFromPlan(record), [record])
-  const planState: PlanState = record === null ? 'draft' : (sameDraft(draft, committed) ? 'confirmed' : 'revising')
-  const frozen = planState === 'confirmed'
+  const planState: PlanState = derivePlanState(record, draft, committed)
   const mobile = width < 720
   const threeCol = width >= 1200
 
@@ -197,12 +192,11 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   })
 
   const commit = (next: DraftEntry[]): void => {
-    history.current.push(draft)
+    setHistory(current => nextHistoryOnCommit(current, draft))
     setDraft(next)
   }
 
   const add = (plugin: string): void => {
-    if (frozen) return
     if (joined.has(plugin)) return
     commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '' }])
     setSelected(plugin)
@@ -210,7 +204,6 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   }
 
   const remove = (plugin: string): void => {
-    if (frozen) return
     commit(draft.filter(item => item.plugin !== plugin))
     if (selected === plugin) setSelected(null)
     if (preview === plugin) setPreview(null)
@@ -231,20 +224,18 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   }
 
   const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'instanceId' | 'readOnly' | 'hint'>>): void => {
-    if (frozen) return
     setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
   }
 
   const undo = (): void => {
-    if (frozen) return
-    const previous = history.current.pop()
-    if (previous === undefined) return
+    if (history.length === 0) return
+    const previous = history[history.length - 1]
+    setHistory(current => nextHistoryOnUndo(current))
     setDraft(previous)
   }
 
   const reset = (): void => {
-    if (frozen) return
-    history.current.push(draft)
+    setHistory(current => nextHistoryOnCommit(current, draft))
     setDraft(committed)
     setSelected(null)
     setPreview(null)
@@ -278,7 +269,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       const body = await response.json() as { plan: PlanPayload['plan'] }
       setRecord(body.plan)
       setDraft(draftFromPlan(body.plan))
-      history.current = []
+      setHistory([])
       setNotice(planState === 'confirmed' ? '已保存修订' : '已确认，可从右上角切到执行记录页')
     } finally {
       setSaving(false)
@@ -457,7 +448,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       environmentUnreachable: false,
       readOnly: selectedDraft?.readOnly ?? false,
       hint: selectedDraft?.hint ?? '',
-      frozen: inspectorFrozen({ selected, preview }, frozen),
+      frozen: inspectorFrozen({ selected, preview }, false),
       preview: preview !== null && selected === null,
       onInstanceChange: (id: string) => { if (selected !== null) update(selected, { instanceId: id }) },
       onReadOnlyChange: (next: boolean) => { if (selected !== null) update(selected, { readOnly: next }) },
@@ -484,7 +475,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     planState === 'confirmed'
       ? h(Button, { variant: 'text', onClick: () => props.actions?.openTab?.('record'), children: '查看执行记录' })
       : null,
-    h(Button, { variant: 'text', onClick: undo, disabled: history.current.length === 0, children: '撤销' }),
+    h(Button, { variant: 'text', onClick: undo, disabled: canUndo(history), children: '撤销' }),
     planState === 'revising' ? h(Button, { variant: 'text', onClick: reset, children: '放弃修订' }) : null,
     h(Button, {
       variant: 'primary',

@@ -46,6 +46,58 @@ export function inspectorFrozen(selection: Selection, planFrozen: boolean): bool
   return selection.preview !== null || planFrozen
 }
 
+/** 草稿条目口径（与 plan-page 的 DraftEntry 四字段一致）。 */
+export interface DraftLike {
+  readonly plugin: string
+  readonly instanceId: string | null
+  readonly readOnly: boolean
+  readonly hint: string
+}
+
+export type PlanState = 'draft' | 'confirmed' | 'revising'
+
+function sameDraftEntries(a: readonly DraftLike[], b: readonly DraftLike[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((entry, index) => {
+    const other = b[index]
+    return other !== undefined
+      && entry.plugin === other.plugin
+      && entry.instanceId === other.instanceId
+      && entry.readOnly === other.readOnly
+      && entry.hint.trim() === other.hint.trim()
+  })
+}
+
+/** 草稿与已提交方案是否有差异：按 plugin / instanceId / readOnly / hint 四字段比对。 */
+export function isDirty(draft: readonly DraftLike[], committed: readonly DraftLike[]): boolean {
+  return !sameDraftEntries(draft, committed)
+}
+
+/** 方案状态：无记录为 draft；有记录且未改动为 confirmed；有改动为 revising。 */
+export function derivePlanState(
+  record: { readonly revision: number } | null,
+  draft: readonly DraftLike[],
+  committed: readonly DraftLike[]
+): PlanState {
+  if (record === null) return 'draft'
+  return isDirty(draft, committed) ? 'revising' : 'confirmed'
+}
+
+/** 撤销按钮是否禁用：历史栈为空即禁用。 */
+export function canUndo(history: readonly unknown[]): boolean {
+  return history.length === 0
+}
+
+/** 一次提交（加入 / 移除 / 改提示前）把当前草稿压入历史栈。 */
+export function nextHistoryOnCommit<T>(current: readonly T[], draft: T): T[] {
+  return [...current, draft]
+}
+
+/** 撤销：弹出栈顶，返回剩余栈。 */
+export function nextHistoryOnUndo<T>(current: readonly T[]): T[] {
+  return current.slice(0, -1)
+}
+
 /**
  * 底栏统计文案：只由 draft 与目录工具数推导，预览插件不参与计数。
  * 抽成纯函数是为了锁死「预览前后统计字符串不变」这条约束。

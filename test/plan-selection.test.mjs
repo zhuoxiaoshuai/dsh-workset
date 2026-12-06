@@ -11,11 +11,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  canUndo,
   clickBackground,
   clickCatalogRow,
+  derivePlanState,
   emptySelection,
   footerStats,
-  inspectorFrozen
+  inspectorFrozen,
+  isDirty,
+  nextHistoryOnCommit,
+  nextHistoryOnUndo
 } from '../src/client/plan-selection.ts'
 
 const entries = new Map([
@@ -79,4 +84,36 @@ test('统计只由 draft 推导，预览插件不计入工具数', () => {
   assert.equal(stats, '1 个插件 · 2 个工具')
   const empty = footerStats([], entries)
   assert.equal(empty, '0 个插件 · 0 个工具')
+})
+
+const draftA = [{ plugin: 'dsh-database', instanceId: null, readOnly: false, hint: '' }]
+const draftB = [{ plugin: 'dsh-api-workbench', instanceId: 'inst-1', readOnly: true, hint: '只查询' }]
+const committed = [{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: false, hint: '' }]
+
+test('history state derives undo availability', () => {
+  assert.equal(nextHistoryOnCommit([], draftA).length, 1)
+  const popped = nextHistoryOnUndo([draftA, draftB])
+  assert.equal(popped.length, 1)
+  assert.deepEqual(popped[0], draftA)
+  assert.deepEqual(nextHistoryOnUndo([]), [])
+  assert.equal(canUndo([]), true)
+  assert.equal(canUndo([draftA]), false)
+})
+
+test('inspector stays editable in confirmed state', () => {
+  assert.equal(inspectorFrozen({ selected: 'dsh-database', preview: null }, false), false)
+  assert.equal(inspectorFrozen({ selected: 'dsh-database', preview: 'dsh-api-workbench' }, false), true)
+})
+
+test('dirty draft derives revising', () => {
+  assert.equal(isDirty(committed, committed), false)
+  assert.equal(isDirty([{ plugin: 'x', instanceId: null, readOnly: false, hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-2', readOnly: false, hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: true, hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: false, hint: '改一下' }], committed), true)
+
+  const record = { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] }
+  assert.equal(derivePlanState(null, committed, committed), 'draft')
+  assert.equal(derivePlanState(record, committed, committed), 'confirmed')
+  assert.equal(derivePlanState(record, draftB, committed), 'revising')
 })
