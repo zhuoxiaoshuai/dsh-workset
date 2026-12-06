@@ -100,9 +100,10 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
   if (props.parseFailed) {
     return h(
       'div',
-      { style: blockStyle },
+      { role: 'alert', style: blockStyle },
       h('pre', { style: preStyle }, props.raw),
-      h('div', { style: { marginTop: 8 } },
+      h('div', { style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 } },
+        h(Icon, { name: 'warning', size: 12, style: { color: token.textSecondary } }),
         h(Text, { size: 12 }, '无法解析为 JSON，显示原文'))
     )
   }

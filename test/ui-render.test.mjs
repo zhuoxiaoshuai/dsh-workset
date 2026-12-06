@@ -174,6 +174,8 @@ test('error copy does not use state-error as text color', () => {
 
   const params = render(h(ParamBlock, { parsed: null, raw: '{broken', parseFailed: true }))
   assert.match(params, /无法解析为 JSON，显示原文/)
+  assert.match(params, /role="alert"/)
+  assert.match(params, /M8 2\.2l6\.3 11H1\.7z/)
   assert.equal(/color:var\(--ws-state-error\)/.test(params), false)
 
   const inspector = render(h(Inspector, {
