@@ -88,7 +88,11 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
         'aria-expanded': props.matchedTools && props.matchedTools.length > 0 ? 'true' : 'false',
         'aria-describedby': descId,
         draggable: !disabled && !props.mobile,
-        onDragStart: disabled || props.mobile ? undefined : () => props.onDragStart?.(e.plugin),
+        onDragStart: disabled || props.mobile ? undefined : (ev: DragEvent) => {
+          ev.dataTransfer?.setData('text/plain', e.plugin)
+          if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'copy'
+          props.onDragStart?.(e.plugin)
+        },
         onDragEnd: props.onDragEnd,
         onClick: () => { if (!disabled) props.onToggle(e.plugin) },
         onKeyDown: (ev: KeyboardEvent) => {

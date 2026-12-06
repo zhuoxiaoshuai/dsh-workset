@@ -430,8 +430,8 @@ function RecordBody(props: { readonly ctx: PluginPageContext }): ReturnType<type
         h(EmptyState, {
           icon: 'plugin-tool-search',
           text: '这一轮还没有工具调用',
-          sub: '换个会话，或先在预设页确认一次工作集。',
-          action: h(Button, { variant: 'secondary', onClick: () => setTurn(null), children: '回到最新一轮' })
+          sub: '先在预设页确认一次工作集，模型才会按方案去选工具。',
+          action: h(Button, { variant: 'secondary', onClick: () => props.ctx.actions?.openTab?.('plan'), children: '先去配置预设' })
         })
       )
     }

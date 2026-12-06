@@ -11,6 +11,7 @@
  */
 import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
+import { discoverGroups, mergeCatalog, type DeclaredCatalog } from './discover.ts'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
@@ -23,6 +24,8 @@ interface RouteDeps {
   readonly sessions: SessionStore
   /** 工具声明查找：找不到就空态，不阻断派生。 */
   readonly declarationOf: (toolName: string) => ToolDeclaration | undefined
+  /** 已注册的工具名，用于目录自动发现。 */
+  readonly toolNames: () => readonly string[]
 }
 
 interface Confirmed {
@@ -58,12 +61,14 @@ function sessionById(sessions: SessionStore, sessionId: unknown): Session {
 }
 
 export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
-  registerAuthorizedJsonRoute<Record<string, unknown>, { entries: readonly WorksetEntryDeclaration[] }>(ctx, {
+  registerAuthorizedJsonRoute<Record<string, unknown>, { entries: readonly DeclaredCatalog[] }>(ctx, {
     path: '/plugins/workset/catalog',
     methods: ['GET'],
     auth: 'required',
     validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: () => ({ entries: deps.entries.list() }),
+    authorize: () => ({
+      entries: mergeCatalog(deps.entries.list(), discoverGroups(deps.toolNames()))
+    }),
     handle: ({ authorized }) => ({ entries: authorized.entries }),
   })
 
@@ -75,7 +80,7 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     authorize: ({ url }) => ({ session: sessionById(deps.sessions, url.searchParams.get('sessionId')) }),
     handle: ({ authorized }) => ({
       plan: deps.store.read(String(authorized.session.id)) ?? null,
-      entries: deps.entries.list(),
+      entries: mergeCatalog(deps.entries.list(), discoverGroups(deps.toolNames())),
     }),
   })
 

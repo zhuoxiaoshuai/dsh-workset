@@ -37,7 +37,8 @@ export function apply(ctx: Context): void {
     declarationOf: toolName => {
       const definition = ctx.tools.get(toolName) as { description?: string; parameters?: unknown } | undefined
       return declarationFrom(definition)
-    }
+    },
+    toolNames: () => ctx.tools.definitions().map(definition => definition.name)
   })
 
   ctx.effect(() => ctx.tools.register(defineTool({

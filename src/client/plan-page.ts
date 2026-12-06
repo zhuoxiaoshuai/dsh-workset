@@ -1,0 +1,467 @@
+/**
+ * 预设页：把目录里的插件拖成一张画布，配实例/只读/决策提示，确认成方案。
+ *
+ * 数据：目录来自 `GET /plugins/workset/catalog`（正式注册优先，其次自动发现）；
+ * 已确认部分来自 `GET /plugins/workset/state`；写入只走 `POST /plugins/workset/confirm`。
+ * 方案状态（draft / confirmed / revising）由 dirty 推导，不由用户切换。
+ */
+import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
+import type { PluginPageContext } from 'dsh-plugin-kit/client'
+import { getJson, HostRequestError, WorksetRoot } from './host.ts'
+import { toCatalogEntry, type HostEntry } from './catalog.ts'
+import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
+import { METRICS } from './ui/metrics.ts'
+import { HINT_LIMIT } from '../workset/types.ts'
+import {
+  CanvasBlock,
+  CanvasDots,
+  CanvasNote,
+  CanvasViewport,
+  CatalogRow,
+  PlaceholderBlock,
+  ZoomControls,
+  snap,
+  type CatalogEntry
+} from './ui/plan-canvas.ts'
+import { Inspector } from './ui/plan-inspector.ts'
+import { token } from './ui/theme.ts'
+
+interface PlanPayload {
+  readonly plan: {
+    readonly revision: number
+    readonly environment: { id: string; displayName?: string }
+    readonly injectedTools: readonly string[]
+    readonly entries: readonly { plugin: string; instance?: { id: string }; readOnly?: boolean; hint?: string }[]
+  } | null
+  readonly entries: readonly (HostEntry & { auto?: boolean })[]
+}
+
+interface DraftEntry {
+  readonly plugin: string
+  readonly instanceId: string | null
+  readonly readOnly: boolean
+  readonly hint: string
+  /** 画布坐标：不落盘、不参与执行，只用于本地摆放。 */
+  readonly x: number
+  readonly y: number
+}
+
+type PlanState = 'draft' | 'confirmed' | 'revising'
+
+const ENV = { id: 'local', displayName: '本机' }
+const BLOCK_GAP_X = METRICS.blockWidth + 24
+const BLOCK_GAP_Y = METRICS.blockHeight + 16
+
+function slot(index: number): { x: number; y: number } {
+  const perRow = 4
+  return {
+    x: 24 + (index % perRow) * BLOCK_GAP_X,
+    y: 24 + Math.floor(index / perRow) * BLOCK_GAP_Y
+  }
+}
+
+function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
+  if (plan === null) return []
+  return plan.entries.map((entry, index) => ({
+    plugin: entry.plugin,
+    instanceId: entry.instance?.id ?? null,
+    readOnly: entry.readOnly === true,
+    hint: entry.hint ?? '',
+    ...slot(index)
+  }))
+}
+
+function sameDraft(a: readonly DraftEntry[], b: readonly DraftEntry[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((entry, index) => {
+    const other = b[index]
+    return other !== undefined
+      && entry.plugin === other.plugin
+      && entry.instanceId === other.instanceId
+      && entry.readOnly === other.readOnly
+      && entry.hint.trim() === other.hint.trim()
+  })
+}
+
+export function Page(props: PluginPageContext): ReturnType<typeof h> {
+  const sessionId = props.conversationId
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [entries, setEntries] = useState<readonly CatalogEntry[]>([])
+  const [record, setRecord] = useState<PlanPayload['plan']>(null)
+  const [draft, setDraft] = useState<DraftEntry[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [dragOver, setDragOver] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
+  const history = useRef<DraftEntry[][]>([])
+
+  useEffect(() => {
+    const onResize = (): void => setWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let alive = true
+    void (async () => {
+      try {
+        const payload = await getJson<PlanPayload>(`/plugins/workset/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
+        if (!alive) return
+        setEntries(payload.entries.map(toCatalogEntry))
+        setRecord(payload.plan)
+        setDraft(draftFromPlan(payload.plan))
+        setLoading(false)
+      } catch (err) {
+        if (!alive) return
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '取数失败')
+        setLoading(false)
+      }
+    })()
+    return () => { alive = false; controller.abort() }
+  }, [sessionId])
+
+  const committed = useMemo(() => draftFromPlan(record), [record])
+  const planState: PlanState = record === null ? 'draft' : (sameDraft(draft, committed) ? 'confirmed' : 'revising')
+  const frozen = planState === 'confirmed'
+  const mobile = width < 720
+  const threeCol = width >= 1200
+
+  const byPlugin = useMemo(() => new Map(entries.map(entry => [entry.plugin, entry])), [entries])
+  const joined = useMemo(() => new Set(draft.map(item => item.plugin)), [draft])
+  const selectedEntry = selected === null ? null : (byPlugin.get(selected) ?? null)
+  const selectedDraft = selected === null ? null : (draft.find(item => item.plugin === selected) ?? null)
+
+  const filtered = entries.filter(entry => {
+    if (query.trim() === '') return true
+    const needle = query.trim().toLowerCase()
+    return entry.displayName.toLowerCase().includes(needle)
+      || entry.plugin.toLowerCase().includes(needle)
+      || entry.tools.some(tool => tool.toLowerCase().includes(needle))
+  })
+
+  const commit = (next: DraftEntry[]): void => {
+    history.current.push(draft)
+    setDraft(next)
+  }
+
+  const add = (plugin: string): void => {
+    if (frozen) return
+    if (joined.has(plugin)) return
+    const index = draft.length
+    commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '', ...slot(index) }])
+    setSelected(plugin)
+  }
+
+  const remove = (plugin: string): void => {
+    if (frozen) return
+    commit(draft.filter(item => item.plugin !== plugin))
+    if (selected === plugin) setSelected(null)
+  }
+
+  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'instanceId' | 'readOnly' | 'hint'>>): void => {
+    if (frozen) return
+    setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
+  }
+
+  const move = (plugin: string, x: number, y: number): void => {
+    if (frozen) return
+    setDraft(current => current.map(item => item.plugin === plugin ? { ...item, x: snap(x), y: snap(y) } : item))
+  }
+
+  const undo = (): void => {
+    if (frozen) return
+    const previous = history.current.pop()
+    if (previous === undefined) return
+    setDraft(previous)
+  }
+
+  const reset = (): void => {
+    if (frozen) return
+    history.current.push(draft)
+    setDraft(committed)
+    setSelected(null)
+  }
+
+  const submit = async (): Promise<void> => {
+    if (draft.length === 0 || saving) return
+    setSaving(true)
+    setNotice(null)
+    try {
+      const response = await fetch('/plugins/workset/confirm', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          environment: ENV,
+          entries: draft.map(item => ({
+            plugin: item.plugin,
+            ...(item.instanceId === null ? {} : { instance: { id: item.instanceId } }),
+            ...(item.readOnly ? { readOnly: true } : {}),
+            ...(item.hint.trim() === '' ? {} : { hint: item.hint })
+          })),
+          injectedTools: []
+        })
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null
+        throw new HostRequestError(body?.error?.code ?? `http-${response.status}`, body?.error?.message ?? '保存失败')
+      }
+      const body = await response.json() as { plan: PlanPayload['plan'] }
+      setRecord(body.plan)
+      setDraft(draftFromPlan(body.plan))
+      history.current = []
+      setNotice(planState === 'confirmed' ? '已保存修订' : '已确认，可从右上角切到执行记录页')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const revChip = record === null
+    ? null
+    : h('span', {
+        style: {
+          padding: '2px 8px',
+          borderRadius: 'var(--ws-radius-sm)',
+          border: `${METRICS.stroke}px solid ${token.border}`,
+          fontFamily: "'SFMono-Regular', ui-monospace, monospace",
+          fontSize: 11,
+          color: token.textSecondary
+        }
+      }, `rev ${record.revision}`)
+
+  const topbar = h(
+    'header',
+    {
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: mobile ? METRICS.topbarHeightMobile : METRICS.topbarHeight,
+        padding: mobile ? '0 16px' : '0 24px',
+        flex: 'none',
+        borderBottom: `${METRICS.stroke}px solid ${token.border}`
+      }
+    },
+    h(Text, { size: 15, weight: 500 }, '工作集 · 预设'),
+    revChip,
+    h('span', { style: { flex: 1 } }),
+    h('span', { style: { width: mobile ? 140 : 240 } },
+      h(Select, {
+        label: '目标环境',
+        placeholder: '选择环境',
+        value: ENV.id,
+        width: '100%',
+        disabled: true,
+        options: [{ value: ENV.id, label: ENV.displayName, sub: '宿主只提供本机环境' }],
+        onChange: () => {}
+      })
+    )
+  )
+
+  const catalog = h(
+    'section',
+    {
+      'aria-label': '插件目录',
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        background: token.surfacePanel,
+        borderRight: mobile ? 'none' : `${METRICS.stroke}px solid ${token.border}`,
+        borderRadius: mobile ? 0 : 'var(--ws-radius-lg)',
+        width: threeCol || mobile ? undefined : 215
+      }
+    },
+    h('div', { style: { padding: '12px 12px 8px' } },
+      h('input', {
+        value: query,
+        onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
+        placeholder: '搜索插件或工具',
+        'aria-label': '搜索插件或工具',
+        style: {
+          width: '100%',
+          height: METRICS.controlHeight,
+          boxSizing: 'border-box',
+          padding: '0 10px',
+          borderRadius: 'var(--ws-radius-md)',
+          border: `${METRICS.stroke}px solid ${token.border}`,
+          background: token.surfaceInset,
+          color: token.textPrimary,
+          fontFamily: 'inherit',
+          fontSize: 13,
+          outline: 'none'
+        }
+      })
+    ),
+    h('ul', { role: 'list', style: { listStyle: 'none', margin: 0, padding: '0 0 8px', overflow: 'auto', minHeight: 0, flex: 1 } },
+      filtered.length === 0
+        ? h('div', { style: { padding: 16 } }, h(Text, { size: 12, tone: 'secondary' }, '没有匹配的插件。'))
+        : filtered.map(entry =>
+            h(CatalogRow, {
+              key: entry.plugin,
+              entry,
+              joined: joined.has(entry.plugin),
+              mobile,
+              onToggle: (plugin: string) => { if (joined.has(plugin)) remove(plugin); else add(plugin) },
+              onDragStart: () => {},
+              onDragEnd: () => {}
+            })
+          )
+    ),
+    h('div', { style: { padding: '8px 12px 12px', borderTop: `${METRICS.stroke}px solid ${token.border}` } },
+      h(Text, { size: 12, tone: 'secondary' }, `${entries.length} 个插件 · ${joined.size} 已加入`))
+  )
+
+  const canvas = h(
+    'div',
+    { style: { display: 'flex', minWidth: 0, minHeight: mobile ? 360 : 0, flex: 1, padding: mobile ? 0 : 16 } },
+    h(
+      'div',
+      { style: { position: 'relative', display: 'flex', flex: 1 } },
+      h(CanvasViewport, {
+        blocks: draft.map(item => ({ plugin: item.plugin, x: item.x, y: item.y })),
+        selectedPlugin: selected,
+        zoom,
+        panX: 0,
+        panY: 0,
+        dragOver,
+        onZoom: (next: number) => setZoom(next),
+        onPan: () => {},
+        onDrop: (plugin: string, x: number, y: number) => {
+          if (!joined.has(plugin)) add(plugin)
+          move(plugin, x, y)
+        },
+        onDragOverChange: (over: boolean) => setDragOver(over)
+      },
+      h(CanvasDots, { width: 1600, height: 900, zoom }),
+      ...draft.map(item => {
+        const entry = byPlugin.get(item.plugin)
+        if (entry === undefined) return null
+        return h(CanvasBlock, {
+          key: item.plugin,
+          entry,
+          x: item.x,
+          y: item.y,
+          selected: selected === item.plugin,
+          state: 'normal',
+          instanceId: item.instanceId,
+          hintIneffective: item.hint.trim() !== '' && !item.readOnly ? false : undefined,
+          onSelect: (plugin: string) => setSelected(plugin),
+          onRemove: (plugin: string) => remove(plugin)
+        })
+      }),
+      draft.length === 0
+        ? h(PlaceholderBlock, { x: 24, y: 24, dragOver })
+        : null
+      ),
+      h(CanvasNote, {}),
+      mobile ? null : h(ZoomControls, {
+        zoom,
+        onZoom: (next: number) => setZoom(next),
+        onFit: () => setZoom(1)
+      })
+    )
+  )
+
+  const inspector = h(
+    'div',
+    {
+      style: {
+        width: mobile ? undefined : 357,
+        minHeight: 0,
+        overflow: 'auto',
+        borderLeft: mobile ? 'none' : `${METRICS.stroke}px solid ${token.border}`,
+        borderTop: mobile ? `${METRICS.stroke}px solid ${token.border}` : 'none',
+        background: token.surfacePanel
+      }
+    },
+    h(Inspector, {
+      entry: selectedEntry,
+      instanceOptions: [],
+      instanceId: selectedDraft?.instanceId ?? null,
+      instanceInvalid: false,
+      environmentUnreachable: false,
+      readOnly: selectedDraft?.readOnly ?? false,
+      hint: selectedDraft?.hint ?? '',
+      frozen,
+      onInstanceChange: (id: string) => { if (selected !== null) update(selected, { instanceId: id }) },
+      onReadOnlyChange: (next: boolean) => { if (selected !== null) update(selected, { readOnly: next }) },
+      onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) }
+    })
+  )
+
+  const footer = h(
+    'footer',
+    {
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: mobile ? METRICS.footerHeightMobile : METRICS.footerHeight,
+        padding: '0 16px',
+        flex: 'none',
+        borderTop: `${METRICS.stroke}px solid ${token.border}`
+      }
+    },
+    h(Text, { size: 12, tone: 'secondary' },
+      notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : `${draft.length} 个插件 · ${draft.reduce((sum, item) => sum + (byPlugin.get(item.plugin)?.tools.length ?? 0), 0)} 个工具`)),
+    h('span', { style: { flex: 1 } }),
+    planState === 'confirmed'
+      ? h(Button, { variant: 'text', onClick: () => props.actions?.openTab?.('record'), children: '查看执行记录' })
+      : null,
+    h(Button, { variant: 'text', onClick: undo, disabled: history.current.length === 0, children: '撤销' }),
+    planState === 'revising' ? h(Button, { variant: 'text', onClick: reset, children: '放弃修订' }) : null,
+    h(Button, {
+      variant: 'primary',
+      loading: saving,
+      disabled: draft.length === 0,
+      onClick: () => { void submit() },
+      children: planState === 'confirmed' ? '已确认' : planState === 'revising' ? '保存修订' : '确认并开始'
+    })
+  )
+
+  const body = loading
+    ? h('div', { style: { padding: 24, flex: 1 } }, h(Skeleton, { rows: 4, height: 44 }))
+    : error !== null
+      ? h('div', { style: { padding: 24, flex: 1 } },
+          h(EmptyState, { icon: 'warning', text: '取不到方案', sub: error }))
+      : entries.length === 0
+        ? h('div', { style: { padding: 24, flex: 1, display: 'flex', flexDirection: 'column', gap: 12 } },
+            h(EmptyState, {
+              icon: 'plugin-tool-search',
+              text: '目录里还没有插件',
+              sub: '宿主没有可用的工具，或者工具名不在已知前缀里。',
+              action: h(Button, { variant: 'secondary', onClick: () => props.actions?.openTab?.('record'), children: '先看执行记录' })
+            }))
+        : h(
+            'div',
+            {
+              style: {
+                display: 'grid',
+                gridTemplateColumns: mobile ? '1fr' : (threeCol ? '215px minmax(0, 1fr) 357px' : '215px minmax(0, 1fr)'),
+                gridTemplateRows: mobile ? 'auto auto auto' : undefined,
+                flex: 1,
+                minHeight: 0
+              }
+            },
+            catalog,
+            canvas,
+            mobile ? null : inspector
+          )
+
+  return h(WorksetRoot, {},
+    topbar,
+    body,
+    mobile
+      ? h('div', { style: { padding: 16, borderTop: `${METRICS.stroke}px solid ${token.border}` } }, inspector)
+      : null,
+    footer
+  )
+}
