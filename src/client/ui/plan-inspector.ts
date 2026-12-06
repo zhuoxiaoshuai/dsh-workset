@@ -1,10 +1,10 @@
 import { createElement as h, useId } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
-import { Icon, monoFont, tabularStyle, transitionStyle } from './primitives.ts'
+import { Icon, ellipsisStyle, monoFont, tabularStyle, transitionStyle } from './primitives.ts'
 import { HINT_LIMIT, METRICS } from './metrics.ts'
 import { token } from './theme.ts'
 import { EmptyState, ReadOnlySwitch, Select, Text, type SelectOption } from './controls.ts'
-import type { CatalogEntry } from './plan-canvas.ts'
+import { GROUP_LABEL, type CatalogEntry } from './plan-canvas.ts'
 
 /**
  * 检查器：三段固定（实例 / 权限 / 决策提示）。
@@ -35,6 +35,8 @@ export interface InspectorProps {
   hint: string
   /** 方案已确认后的只读态 */
   frozen: boolean
+  /** 目录只读预览：未加入注入集，三段控件恒禁用，顶部展示声明摘要 */
+  preview?: boolean
   onInstanceChange: (id: string) => void
   onReadOnlyChange: (next: boolean) => void
   onHintChange: (next: string) => void
@@ -65,15 +67,38 @@ export function Inspector(props: InspectorProps): ReactElement {
   const overLimit = count > HINT_LIMIT.max
   const nearLimit = count >= HINT_LIMIT.warnAt && !overLimit
 
+  const preview = props.preview === true
+  const instanceSectionStyle = preview ? sectionStyle : firstSectionStyle
+
+  const summaryRow = (label: string, value: string): ReactElement =>
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 } },
+      h('span', { style: { width: 56, flex: 'none' } }, h(Text, { size: 12, tone: 'secondary' }, label)),
+      h('span', { style: { ...ellipsisStyle, minWidth: 0 } }, h(Text, { size: 12, mono: true }, value)))
+
+  const previewSummary = preview
+    ? h(
+        'section',
+        { 'aria-label': '插件声明预览', style: firstSectionStyle },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
+          h(Text, { size: 13, weight: 500 }, '声明摘要'),
+          h(Text, { size: 12, tone: 'secondary' }, '预览 · 只读')),
+        summaryRow('分组', GROUP_LABEL[e.group]),
+        summaryRow('插件', e.plugin),
+        summaryRow('显示名', e.displayName),
+        summaryRow('工具', `${e.tools.length} 个：${e.tools.join('、')}`)
+      )
+    : null
+
   return h(
     'aside',
     { 'aria-labelledby': titleId, style: panelStyle },
     h('h2', { id: titleId, style: headingStyle }, '检查器'),
+    previewSummary,
 
     /* ---- 第 1 段：实例 ---- */
     h(
       'section',
-      { 'aria-labelledby': instTitleId, style: firstSectionStyle },
+      { 'aria-labelledby': instTitleId, style: instanceSectionStyle },
       h('h3', { id: instTitleId, style: subHeadingStyle }, '实例'),
       h('p', { style: { margin: '0 0 8px' } },
         h(Text, { size: 12, tone: 'secondary' }, '实例是「测试环境」内的具体目标：连接、集合、仓库或主机。')),

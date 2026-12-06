@@ -24,6 +24,7 @@ import {
   type CatalogEntry
 } from './ui/plan-canvas.ts'
 import { Inspector } from './ui/plan-inspector.ts'
+import { clickBackground, clickCatalogRow, footerStats, inspectorFrozen } from './plan-selection.ts'
 import { token } from './ui/theme.ts'
 
 interface PlanPayload {
@@ -91,7 +92,9 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const [entries, setEntries] = useState<readonly CatalogEntry[]>([])
   const [record, setRecord] = useState<PlanPayload['plan']>(null)
   const [draft, setDraft] = useState<DraftEntry[]>([])
+  // 画布选中（可编辑）与目录预览（只读）是两条独立状态，互不复用语义
   const [selected, setSelected] = useState<string | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [zoom, setZoom] = useState(1)
   const [dragOver, setDragOver] = useState(false)
@@ -157,6 +160,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const joined = useMemo(() => new Set(draft.map(item => item.plugin)), [draft])
   const selectedEntry = selected === null ? null : (byPlugin.get(selected) ?? null)
   const selectedDraft = selected === null ? null : (draft.find(item => item.plugin === selected) ?? null)
+  const previewEntry = preview === null ? null : (byPlugin.get(preview) ?? null)
 
   const positions = useMemo(() => layout(draft.length, canvasWidth > 0 ? canvasWidth : 800), [draft.length, canvasWidth])
   const dotsHeight = positions.length === 0
@@ -181,12 +185,28 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     if (joined.has(plugin)) return
     commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '' }])
     setSelected(plugin)
+    setPreview(null)
   }
 
   const remove = (plugin: string): void => {
     if (frozen) return
     commit(draft.filter(item => item.plugin !== plugin))
     if (selected === plugin) setSelected(null)
+    if (preview === plugin) setPreview(null)
+  }
+
+  /** 目录行点击：未加入 → 只读预览；已加入 → 选中画布方块。不加入、不移除。 */
+  const clickRow = (plugin: string): void => {
+    const next = clickCatalogRow({ selected, preview }, plugin, joined.has(plugin))
+    setSelected(next.selected)
+    setPreview(next.preview)
+  }
+
+  /** 点画布空白：选中与预览同时清空，检查器回空态。 */
+  const clearSelection = (): void => {
+    const next = clickBackground()
+    setSelected(next.selected)
+    setPreview(next.preview)
   }
 
   const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'instanceId' | 'readOnly' | 'hint'>>): void => {
@@ -206,6 +226,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     history.current.push(draft)
     setDraft(committed)
     setSelected(null)
+    setPreview(null)
   }
 
   const submit = async (): Promise<void> => {
@@ -328,8 +349,9 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
               key: entry.plugin,
               entry,
               joined: joined.has(entry.plugin),
+              previewing: preview === entry.plugin,
               mobile,
-              onToggle: (plugin: string) => { if (joined.has(plugin)) remove(plugin); else add(plugin) },
+              onToggle: clickRow,
               onDragStart: () => {},
               onDragEnd: () => {}
             })
@@ -360,7 +382,8 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
         onDrop: (plugin: string) => {
           if (!joined.has(plugin)) add(plugin)
         },
-        onDragOverChange: (over: boolean) => setDragOver(over)
+        onDragOverChange: (over: boolean) => setDragOver(over),
+        onBackgroundClick: clearSelection
       },
       h(CanvasDots, { width: Math.max(canvasWidth, 800), height: dotsHeight, zoom }),
       ...draft.map((item, index) => {
@@ -376,7 +399,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
           state: 'normal',
           instanceId: item.instanceId,
           hintIneffective: item.hint.trim() !== '' && !item.readOnly ? false : undefined,
-          onSelect: (plugin: string) => setSelected(plugin),
+          onSelect: (plugin: string) => { setSelected(plugin); setPreview(null) },
           onRemove: (plugin: string) => remove(plugin)
         })
       }),
@@ -406,14 +429,15 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       }
     },
     h(Inspector, {
-      entry: selectedEntry,
+      entry: selectedEntry ?? previewEntry,
       instanceOptions: [],
       instanceId: selectedDraft?.instanceId ?? null,
       instanceInvalid: false,
       environmentUnreachable: false,
       readOnly: selectedDraft?.readOnly ?? false,
       hint: selectedDraft?.hint ?? '',
-      frozen,
+      frozen: inspectorFrozen({ selected, preview }, frozen),
+      preview: preview !== null && selected === null,
       onInstanceChange: (id: string) => { if (selected !== null) update(selected, { instanceId: id }) },
       onReadOnlyChange: (next: boolean) => { if (selected !== null) update(selected, { readOnly: next }) },
       onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) }
@@ -434,7 +458,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       }
     },
     h(Text, { size: 12, tone: 'secondary' },
-      notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : `${draft.length} 个插件 · ${draft.reduce((sum, item) => sum + (byPlugin.get(item.plugin)?.tools.length ?? 0), 0)} 个工具`)),
+      notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : footerStats(draft, byPlugin))),
     h('span', { style: { flex: 1 } }),
     planState === 'confirmed'
       ? h(Button, { variant: 'text', onClick: () => props.actions?.openTab?.('record'), children: '查看执行记录' })

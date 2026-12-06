@@ -47,7 +47,10 @@ export const GROUP_LABEL: Record<PluginGroup, string> = {
 
 export interface CatalogRowProps {
   entry: CatalogEntry
+  /** 是否已在注入集；aria-pressed 只表达这一语义 */
   joined: boolean
+  /** 当前是否处于目录只读预览（未加入，右栏只读查看） */
+  previewing: boolean
   mobile: boolean
   /** 搜索命中时展开的工具名列表 */
   matchedTools?: readonly string[]
@@ -69,9 +72,11 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
     ? '未接入'
     : !e.available
       ? '不可用'
-      : props.joined
-        ? '已加入'
-        : `${e.tools.length} 个工具`
+      : props.previewing
+        ? '预览中'
+        : props.joined
+          ? '已加入'
+          : `${e.tools.length} 个工具`
 
   return h(
     'li',
@@ -83,7 +88,9 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
         role: 'button',
         // 未接入行必须 aria-disabled，不能 tabindex=-1：读屏用户要能听到「未接入」这个事实
         tabIndex: disabled ? -1 : 0,
+        // aria-pressed 只表示「已加入」；预览是另一通道，用 data-previewing + 可见文案表达
         'aria-pressed': props.joined ? 'true' : 'false',
+        'data-previewing': props.previewing ? 'true' : undefined,
         'aria-disabled': disabled ? 'true' : undefined,
         'aria-expanded': props.matchedTools && props.matchedTools.length > 0 ? 'true' : 'false',
         'aria-describedby': descId,
@@ -96,7 +103,7 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
         onDragEnd: props.onDragEnd,
         onClick: () => { if (!disabled) props.onToggle(e.plugin) },
         onKeyDown: (ev: KeyboardEvent) => {
-          // 拖拽的键盘等价物：Enter/Space 加入（WCAG 2.1.1 硬要求）
+          // Enter/Space 语义等同点击：未加入 → 只读预览，已加入 → 选中方块；都不是加入
           if (disabled) return
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onToggle(e.plugin) }
         },
@@ -116,7 +123,7 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
           ...transitionStyle
         }
       },
-      // 已加入：左侧 2px 分组色竖条（高 20px，距左 4px）
+      // 已加入：左侧 2px 分组色实心竖条；预览：同位置虚线竖条（不挤占 tail 文案宽度）
       props.joined
         ? h('span', {
             'aria-hidden': 'true',
@@ -130,7 +137,20 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
               background: color
             }
           })
-        : null,
+        : props.previewing
+          ? h('span', {
+              'aria-hidden': 'true',
+              style: {
+                position: 'absolute',
+                left: 4,
+                top: (height - 20) / 2,
+                width: 2,
+                height: 20,
+                borderRadius: 1,
+                borderLeft: `1.5px dashed ${color}`
+              }
+            })
+          : null,
       h(Icon, { name: e.icon, size: 16, style: { color } }),
       h(
         Tooltip,
@@ -230,7 +250,7 @@ export function CanvasBlock(props: CanvasBlockProps): ReactElement {
         'aria-current': props.selected ? 'true' : undefined,
         'aria-describedby': descId,
         'aria-invalid': invalid ? 'true' : undefined,
-        onClick: () => props.onSelect(e.plugin),
+        onClick: (ev: MouseEvent) => { ev.stopPropagation(); props.onSelect(e.plugin) },
         onKeyDown: (ev: KeyboardEvent) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onSelect(e.plugin) }
         },
@@ -421,6 +441,8 @@ export interface CanvasProps {
   onPan: (x: number, y: number) => void
   onDrop: (plugin: string, x: number, y: number) => void
   onDragOverChange: (over: boolean) => void
+  /** 点中画布空白（不是方块 / 占位块）：取消选中与预览 */
+  onBackgroundClick?: () => void
 }
 
 /** 网格吸附：坐标取 16 的整数倍。坐标不落盘、不参与执行。 */
@@ -451,6 +473,9 @@ export function CanvasViewport(props: CanvasProps): ReactElement {
         const x = snap((ev.clientX - rect.left - props.panX) / props.zoom - METRICS.blockWidth / 2)
         const y = snap((ev.clientY - rect.top - props.panY) / props.zoom - METRICS.blockHeight / 2)
         props.onDrop(plugin, Math.max(0, x), Math.max(0, y))
+      },
+      onClick: (ev: MouseEvent) => {
+        if (ev.target === ev.currentTarget) props.onBackgroundClick?.()
       }
     },
     h(
@@ -463,6 +488,9 @@ export function CanvasViewport(props: CanvasProps): ReactElement {
           // 缩放平移用 transform：不触发重排
           transform: `translate(${props.panX}px, ${props.panY}px) scale(${props.zoom})`,
           transformOrigin: '0 0'
+        },
+        onClick: (ev: MouseEvent) => {
+          if (ev.target === ev.currentTarget) props.onBackgroundClick?.()
         }
       },
       props.children
