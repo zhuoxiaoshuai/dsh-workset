@@ -5,7 +5,7 @@
  * 已确认部分来自 `GET /plugins/workset/state`；写入只走 `POST /plugins/workset/confirm`。
  * 方案状态（draft / confirmed / revising）由 dirty 推导，不由用户切换。
  */
-import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
+import { createElement as h, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { toCatalogEntry, type HostEntry } from './catalog.ts'
@@ -61,6 +61,27 @@ function layout(count: number, canvasWidth: number): { x: number; y: number }[] 
     x: Math.round(startX + (index % perRow) * (METRICS.blockWidth + BLOCK_GAP_X)),
     y: CANVAS_PAD + Math.floor(index / perRow) * (METRICS.blockHeight + BLOCK_GAP_Y)
   }))
+}
+
+/** 预设页栅格：≥1200 三栏固定像素，720–1199 两栏；栏间距 20px，主体节奏 24px。<720 分支不动。 */
+export function planGridStyle(mobile: boolean, threeCol: boolean): CSSProperties {
+  if (mobile) {
+    return {
+      display: 'grid',
+      gridTemplateColumns: '1fr',
+      gridTemplateRows: 'auto auto auto',
+      flex: 1,
+      minHeight: 0
+    }
+  }
+  return {
+    display: 'grid',
+    gridTemplateColumns: threeCol ? '215px minmax(0, 1fr) 357px' : '215px minmax(0, 1fr)',
+    gap: METRICS.colGap,
+    padding: `0 ${METRICS.gutter}px ${METRICS.gutter}px`,
+    flex: 1,
+    minHeight: 0
+  }
 }
 
 function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
@@ -489,15 +510,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
             }))
         : h(
             'div',
-            {
-              style: {
-                display: 'grid',
-                gridTemplateColumns: mobile ? '1fr' : (threeCol ? '215px minmax(0, 1fr) 357px' : '215px minmax(0, 1fr)'),
-                gridTemplateRows: mobile ? 'auto auto auto' : undefined,
-                flex: 1,
-                minHeight: 0
-              }
-            },
+            { style: planGridStyle(mobile, threeCol) },
             catalog,
             canvas,
             mobile ? null : inspector

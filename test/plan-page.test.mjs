@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
-import { Page as PlanPage } from '../src/client/plan-page.ts'
+import { Page as PlanPage, planGridStyle } from '../src/client/plan-page.ts'
 import { CanvasNote } from '../src/client/ui/plan-canvas.ts'
 
 test('目录自动发现按命名空间归组，未知一律收进「其他工具」', () => {
@@ -50,4 +50,18 @@ test('预设页出三栏骨架与底栏口径', () => {
   assert.match(markup, /本机/)
   assert.match(markup, /确认并开始/)
   assert.equal(renderToStaticMarkup(h(CanvasNote, {})).includes('位置不参与执行'), true)
+})
+
+test('plan page grid declares 20px column gap and 24px body padding', () => {
+  const threeCol = renderToStaticMarkup(h('div', { style: planGridStyle(false, true) }))
+  assert.match(threeCol, /gap:20px/)
+  assert.match(threeCol, /grid-template-columns:215px minmax\(0, 1fr\) 357px/)
+  assert.match(threeCol, /padding:0 24px 24px/)
+
+  const tablet = renderToStaticMarkup(h('div', { style: planGridStyle(false, false) }))
+  assert.match(tablet, /gap:20px/)
+  assert.match(tablet, /grid-template-columns:215px minmax\(0, 1fr\)/)
+
+  const mobile = renderToStaticMarkup(h('div', { style: planGridStyle(true, false) }))
+  assert.equal(mobile.includes('gap:'), false)
 })
