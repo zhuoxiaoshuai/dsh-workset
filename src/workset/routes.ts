@@ -4,12 +4,14 @@
  * 三个路由：
  * - GET  /plugins/workset/catalog  已登记的选项提供方
  * - GET  /plugins/workset/state    某会话当前的方案（从日志重建）
+ * - GET  /plugins/workset/round    某会话某一轮的步骤与调用（记录页数据源）
  * - POST /plugins/workset/confirm  确认方案：写一条 plugin 记录，修订号 +1
  */
 import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import type { PlanStore } from './plan-store.ts'
+import { deriveRound, latestTurn, type RoundView } from './round.ts'
 import { parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
 interface RouteDeps {
@@ -70,6 +72,24 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
       plan: deps.store.read(String(authorized.session.id)) ?? null,
       entries: deps.entries.list(),
     }),
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null }>(ctx, {
+    path: '/plugins/workset/round',
+    methods: ['GET'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ url }) => {
+      const session = sessionById(deps.sessions, url.searchParams.get('sessionId'))
+      const raw = url.searchParams.get('turn')
+      const turn = raw === null || raw.trim() === '' ? null : Number(raw)
+      if (turn !== null && !Number.isInteger(turn)) throw new RouteError(400, 'invalid-turn', 'turn 必须是整数轮次号。')
+      return { session, turn }
+    },
+    handle: ({ authorized }): { round: RoundView; latestTurn: number | null } => {
+      const events = authorized.session.snapshotEvents()
+      return { round: deriveRound(events, authorized.turn), latestTurn: latestTurn(events) }
+    },
   })
 
   registerAuthorizedJsonRoute<Record<string, unknown>, Confirmed>(ctx, {

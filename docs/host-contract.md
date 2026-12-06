@@ -46,6 +46,16 @@
 
 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
 
+### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>]`
+
+记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null }`。
+
+`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`。
+每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、第二起的 `edgeLabel`。
+每个 call 有 `seq`、`tool`、`status`（`success | failed | blocked | running | interrupted`）、`startedAt`、`durationMs`、`blockCode?`、`argsRaw?`（≤4096 字符）、`failure?`（错误名与 reason）。
+
+派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`；`blockCode` 只认 `ENV_MISMATCH | INSTANCE_MISMATCH | INSTANCE_UNKNOWN | APPROVAL_DENIED`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
+
 ## 3. 系统提示词段
 
 - `name: 'plugin:workset'`、`order: 190`（靠后，避免压过 persona 与工具说明）。

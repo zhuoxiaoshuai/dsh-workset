@@ -11,10 +11,12 @@ DSH 的「工作集」插件：把一次任务要用的插件、实例、环境�
 - **方案记录**：`plugin:workset/plan` 写入会话日志，读取从日志重建（`src/workset/plan-store.ts`）
 - **系统提示词段**：`plugin:workset`，order 190，只在确认后出现（`src/workset/prompt.ts`）
 - **一致性 guard**：环境 / 实例 / 未声明三层，拒绝带 `ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`（`src/workset/guard.ts`）
-- **页面读写路由**：`/plugins/workset/catalog|state|confirm`（`src/workset/routes.ts`）
+- **页面读写路由**：`/plugins/workset/catalog|state|confirm|round`（`src/workset/routes.ts`）
+- **记录页数据派生**：一轮的步骤与调用从日志重算（`src/workset/round.ts`）
 - **选项提供方接缝**：`ctx.worksetEntries.register(...)`
 
-页面侧（前端）尚未开始：`src/client/pages/plan.ts`、`record.ts` 仍是空页。
+页面侧：**执行记录页已可打开**（`src/client/record-page.ts`，`record` 入口）：步骤流程、调用详情（参数只读展开、失败码与原因）、本轮未收口时轮询、展开甘特看时序。预设页 `plan` 仍是空页。
+界面组件在 `src/client/ui/`（从设计工作区移植，颜色/圆角/点阵按宿主 token 校正）。
 
 接口契约见 [docs/host-contract.md](docs/host-contract.md)。
 
