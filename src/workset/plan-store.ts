@@ -13,16 +13,25 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-/** 从日志尾部找最新的合法方案记录；更早版本写的内容按 `parsePlanData` 丢弃。 */
+/**
+ * 遍历全部日志：合法方案按 `revision` 最大者生效；修订号并列时取日志中更靠后的一条。
+ * 坏记录被 `parsePlanData` 丢弃，不参与比较；不从尾部命中即返回。
+ */
 export function latestPlan(session: Session): WorksetPlanData | undefined {
   const events = session.snapshotEvents()
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const record = pluginRecordOf(events[index]!)
+  let best: WorksetPlanData | undefined
+  let bestRevision = -1
+  for (const event of events) {
+    const record = pluginRecordOf(event)
     if (record === undefined || record.type !== PLAN_RECORD_TYPE) continue
     const plan = parsePlanData(record.data)
-    if (plan !== undefined) return plan
+    if (plan === undefined) continue
+    if (best === undefined || plan.revision >= bestRevision) {
+      best = plan
+      bestRevision = plan.revision
+    }
   }
-  return undefined
+  return best
 }
 
 export class PlanStore {

@@ -114,6 +114,21 @@ test('plan store reads the newest valid record from the log and caches it', () =
   assert.equal(scans, 1)
 })
 
+test('latest plan wins by revision, not by log tail', () => {
+  const events = [
+    { seq: 1, type: 'plugin:workset/plan', ignorable: true, data: { revision: 2, environment: { id: 'local' }, injectedTools: ['a'], entries: [] } },
+    { seq: 2, type: 'plugin:workset/plan', ignorable: true, data: { broken: true } },
+    { seq: 3, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] } },
+  ]
+  assert.equal(latestPlan({ id: SESSION, snapshotEvents: () => events }).revision, 2)
+
+  const tieEvents = [
+    { seq: 1, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [] } },
+    { seq: 2, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['b'], entries: [] } },
+  ]
+  assert.deepEqual(latestPlan({ id: SESSION, snapshotEvents: () => tieEvents }).injectedTools, ['b'])
+})
+
 const ev = (type, data, seq, time) => ({ type, seq, time, data })
 
 const roundEvents = [
