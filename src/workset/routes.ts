@@ -16,7 +16,7 @@ import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
 import { attachDeclarations, deriveRound, latestTurn, listRounds, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
-import { parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
+import { isSamePlan, parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
 interface RouteDeps {
   readonly store: PlanStore
@@ -36,17 +36,26 @@ interface Confirmed {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** 确认动作本身：修订号来自日志，工具集合缺省时从已登记入口派生。 */
+/** 确认动作本身：修订号来自日志，工具集合缺省时从已登记入口派生；同方案短路，不重复落记录。 */
 export function confirmPlan(
-  deps: { readonly store: Pick<PlanStore, 'nextRevision' | 'write'>; readonly entries: WorksetEntries },
+  deps: { readonly store: Pick<PlanStore, 'nextRevision' | 'write' | 'read'>; readonly entries: WorksetEntries },
   session: Session,
   input: WorksetConfirmInput,
 ): WorksetPlanData {
-  const derived = deps.entries.toolsFor(input.entries.map(entry => entry.plugin))
+  const derivedTools = deps.entries.toolsFor(input.entries.map(entry => entry.plugin))
+  const injectedTools = input.injectedTools.length > 0 ? input.injectedTools : derivedTools
+  const existing = deps.store.read(String(session.id))
+  if (existing !== undefined && isSamePlan(existing, {
+    environment: input.environment,
+    entries: input.entries,
+    injectedTools
+  })) {
+    return existing
+  }
   const plan: WorksetPlanData = {
     revision: deps.store.nextRevision(String(session.id)),
     environment: input.environment,
-    injectedTools: input.injectedTools.length > 0 ? input.injectedTools : derived,
+    injectedTools,
     entries: input.entries,
   }
   deps.store.write(session, plan)

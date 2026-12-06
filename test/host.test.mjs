@@ -7,7 +7,7 @@ import { renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan } from '../src/workset/routes.ts'
 import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom } from '../src/workset/round.ts'
 import { summarizeHeader } from '../src/workset/header.ts'
-import { normalizeHint, parsePlanData } from '../src/workset/types.ts'
+import { isSamePlan, normalizeHint, parsePlanData } from '../src/workset/types.ts'
 
 const SESSION = 'session-1'
 
@@ -88,7 +88,7 @@ test('confirmation derives injected tools from registered entries and takes the 
   const entries = new WorksetEntries()
   entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query', 'database_catalog'], instanceArg: 'connection' })
   const written = []
-  const store = { nextRevision: () => 2, write: (_session, plan) => { written.push(plan) } }
+  const store = { read: () => undefined, nextRevision: () => 2, write: (_session, plan) => { written.push(plan) } }
   const plan = confirmPlan({ store, entries }, { id: SESSION }, {
     environment: { id: 'local' },
     entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' } }],
@@ -239,4 +239,54 @@ test('request header summary exposes names and sizes only', () => {
   assert.equal(JSON.stringify(summary).includes('deepseek-chat'), false)
   assert.equal(summary.at.seq, 1)
   assert.equal(summarizeHeader(events, 0).at, null)
+})
+
+test('isSamePlan normalizes entries and ignores tool order', () => {
+  const plan = {
+    revision: 1,
+    environment: { id: 'local' },
+    injectedTools: ['a', 'b'],
+    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, readOnly: true, hint: '只查询' }]
+  }
+  const sameInput = {
+    environment: { id: 'local' },
+    injectedTools: ['b', 'a'],
+    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, readOnly: true, hint: '只查询' }]
+  }
+  assert.equal(isSamePlan(plan, sameInput), true)
+  assert.equal(isSamePlan(undefined, sameInput), false)
+
+  const eA = { plugin: 'dsh-database', instance: { id: 'inst-1' } }
+  const eB = { plugin: 'dsh-remote-exec', instance: { id: 'host-1' } }
+  assert.equal(isSamePlan({ ...plan, entries: [eA, eB] }, { ...sameInput, entries: [eB, eA] }), true)
+
+  assert.equal(isSamePlan(plan, { ...sameInput, environment: { id: 'remote' } }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-2' } }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, readOnly: false }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '改提示' }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, injectedTools: ['a'] }), false)
+})
+
+test('confirm with an unchanged plan reuses the existing revision', () => {
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connection' })
+  const existing = {
+    revision: 1,
+    environment: { id: 'local' },
+    injectedTools: ['database_query'],
+    entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' } }]
+  }
+  const written = []
+  const store = {
+    read: () => existing,
+    nextRevision: () => 2,
+    write: (_session, plan) => { written.push(plan) }
+  }
+  const plan = confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' } }],
+    injectedTools: ['database_query'],
+  })
+  assert.equal(plan.revision, 1)
+  assert.equal(written.length, 0)
 })

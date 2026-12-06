@@ -104,6 +104,60 @@ export interface WorksetConfirmInput {
   readonly injectedTools: readonly string[]
 }
 
+/** 待确认方案的形状（尚未分配修订号）。 */
+export interface PlanInputShape {
+  readonly environment: WorksetEnvironment
+  readonly entries: readonly WorksetPlanEntry[]
+  readonly injectedTools: readonly string[]
+}
+
+interface NormalizedEntry {
+  readonly plugin: string
+  readonly instanceId: string | null
+  readonly readOnly: boolean
+  readonly hint: string
+}
+
+function normalizePlanEntries(entries: readonly WorksetPlanEntry[]): NormalizedEntry[] {
+  return entries
+    .map(entry => ({
+      plugin: entry.plugin,
+      instanceId: entry.instance?.id ?? null,
+      readOnly: entry.readOnly === true,
+      hint: normalizeHint(entry.hint) ?? ''
+    }))
+    .sort((a, b) => a.plugin === b.plugin
+      ? (a.instanceId ?? '').localeCompare(b.instanceId ?? '')
+      : a.plugin.localeCompare(b.plugin))
+}
+
+function samePlanEntry(a: NormalizedEntry, b: NormalizedEntry): boolean {
+  return a.plugin === b.plugin
+    && a.instanceId === b.instanceId
+    && a.readOnly === b.readOnly
+    && a.hint.trim() === b.hint.trim()
+}
+
+/**
+ * 两条方案是否实质相同：环境 id 一致；条目按 插件 + 实例 归一排序后逐项比对
+ * 实例 / 只读 / 提示；注入工具按集合比较（顺序无关）。`undefined` 视为首次确认，不短路。
+ */
+export function isSamePlan(a: WorksetPlanData | undefined, b: PlanInputShape): boolean {
+  if (a === undefined) return false
+  if (a.environment.id !== b.environment.id) return false
+  const left = normalizePlanEntries(a.entries)
+  const right = normalizePlanEntries(b.entries)
+  if (left.length !== right.length) return false
+  if (!left.every((entry, index) => samePlanEntry(entry, right[index]!))) return false
+  const leftTools = new Set(a.injectedTools)
+  const rightTools = new Set(b.injectedTools)
+  if (leftTools.size !== rightTools.size) return false
+  for (const tool of leftTools) {
+    if (!rightTools.has(tool)) return false
+  }
+  return true
+}
+
 /** Validate a confirm body; `sessionId` is authorized separately by the route. */
 export function parseConfirmInput(value: unknown): WorksetConfirmInput | undefined {
   if (!isRecord(value)) return undefined
