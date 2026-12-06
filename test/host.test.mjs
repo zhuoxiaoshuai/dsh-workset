@@ -5,7 +5,7 @@ import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan } from '../src/workset/plan-store.ts'
 import { renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan } from '../src/workset/routes.ts'
-import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom } from '../src/workset/round.ts'
+import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
 import { summarizeHeader } from '../src/workset/header.ts'
 import { isSamePlan, normalizeHint, parsePlanData } from '../src/workset/types.ts'
 
@@ -304,4 +304,12 @@ test('confirm with an unchanged plan reuses the existing revision', () => {
   })
   assert.equal(plan.revision, 1)
   assert.equal(written.length, 0)
+})
+
+test('argsRaw stays within 4096 characters', () => {
+  const out = truncateArgs('x'.repeat(5000), 4096)
+  assert.equal(out.length, 4096)
+  assert.equal(out.at(-1), '…')
+  assert.equal(truncateArgs('{}', 4096), '{}')
+  assert.equal(truncateArgs('x'.repeat(4096), 4096).length, 4096)
 })

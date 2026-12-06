@@ -62,6 +62,12 @@ export interface RoundView {
 /** 参数原文上限，超出只留前段（页面不需要完整参数）。 */
 const MAX_ARG_CHARS = 4096
 
+/** 超长截断：保留 max-1 字符再加省略号，总长恰为 max；未超限原样返回。 */
+export function truncateArgs(raw: string, max: number = MAX_ARG_CHARS): string {
+  if (raw.length <= max) return raw
+  return `${raw.slice(0, max - 1)}…`
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function blockCodeOf(error: unknown): BlockCode | undefined {
@@ -139,7 +145,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
         tool: typeof data.name === 'string' ? data.name : 'unknown',
         callSeq: event.seq,
         callTime: event.time,
-        ...(args === undefined ? {} : { argsRaw: args.length > MAX_ARG_CHARS ? `${args.slice(0, MAX_ARG_CHARS)}…` : args }),
+        ...(args === undefined ? {} : { argsRaw: truncateArgs(args) }),
         isError: false,
       }
       pairs.set(data.callId, pairing)
