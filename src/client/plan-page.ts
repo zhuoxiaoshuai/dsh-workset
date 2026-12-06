@@ -20,7 +20,6 @@ import {
   CatalogRow,
   PlaceholderBlock,
   ZoomControls,
-  snap,
   type CatalogEntry
 } from './ui/plan-canvas.ts'
 import { Inspector } from './ui/plan-inspector.ts'

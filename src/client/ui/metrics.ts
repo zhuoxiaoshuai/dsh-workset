@@ -22,8 +22,6 @@ export const METRICS = {
   gutter: 24,
   colGap: 20,
 
-  /* 预设页三栏：1280 下 215 / 620 / 357 */
-  planGrid: '18fr 52fr 30fr',
   topbarHeight: 56,
   topbarHeightMobile: 48,
   footerHeight: 64,

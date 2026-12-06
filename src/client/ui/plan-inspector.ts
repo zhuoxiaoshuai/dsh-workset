@@ -159,7 +159,7 @@ export function Inspector(props: InspectorProps): ReactElement {
           padding: '8px 10px',
           borderRadius: 'var(--dsw-radius-md, 8px)',
           // 凹陷底：浅色下 bg-base 与 card-fill 只差 1.04:1 → 用 inset 底
-          background: props.frozen ? token.surfaceInset : token.surfaceInset,
+          background: token.surfaceInset,
           border: `${overLimit ? METRICS.strokeStrong : METRICS.stroke}px solid ${overLimit ? token.stateError : token.border}`,
           fontFamily: 'var(--dsw-font-sans, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif)',
           fontSize: 13,

@@ -277,6 +277,7 @@ test('isSamePlan normalizes entries and ignores tool order', () => {
 
   assert.equal(isSamePlan(plan, { ...sameInput, environment: { id: 'remote' } }), false)
   assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-2' } }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-api-workbench', instance: { id: 'inst-1' }, readOnly: true, hint: '只查询' }] }), false)
   assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, readOnly: false }] }), false)
   assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '改提示' }] }), false)
   assert.equal(isSamePlan(plan, { ...sameInput, injectedTools: ['a'] }), false)

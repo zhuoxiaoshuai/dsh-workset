@@ -1,8 +1,8 @@
 /**
  * 方案的唯一事实来源是会话日志里的 `plugin:workset/plan` 记录。
  *
- * 进程内的 Map 只是读取加速：首次读某会话时扫一次日志（从尾部往前找最新一条），
- * 之后由本进程的确认写入维护。记录本身随日志持久化，重启后依然能重建。
+ * 进程内的 Map 只是读取加速：首次读某会话时全量扫描日志，按 `revision` 最大取值，
+ * 并列取日志靠后者；之后由本进程的确认写入维护。记录本身随日志持久化，重启后依然能重建。
  */
 import { appendPluginRecord, pluginRecordOf, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { PLAN_RECORD_TYPE, parsePlanData, type WorksetPlanData } from './types.ts'
