@@ -158,10 +158,20 @@ function block(scheme: 'light' | 'dark'): string {
   return declarations(scheme).map(([n, v]) => `${n}:${v}`).join(';')
 }
 
+/** 跳过链接聚焦态：抬出 sr-only 隐藏定位，落在内联卡片样式上（颜色 / 表面走 token）。 */
+const SKIP_LINK_FOCUS_RULE =
+  `.ws-skip-link:focus-visible{` +
+  `position:fixed!important;top:12px;left:12px;z-index:1000;` +
+  `width:auto!important;height:auto!important;margin:0!important;overflow:visible!important;clip:auto!important;white-space:normal!important;` +
+  `padding:8px 12px;background:var(--ws-surface-panel);color:var(--ws-text-primary);` +
+  `border:1px solid var(--ws-border);border-radius:var(--ws-radius-md);text-decoration:none;font-size:13px` +
+  `}`
+
 /** 注入一次即可。浅色挂根选择器，深色挂 `body[data-ds-dark-theme] .ws-root`。 */
 export const themeCss =
   `.${ROOT_CLASS}{${block('light')}}` +
-  `body[${DARK_ATTR}] .${ROOT_CLASS}{${block('dark')}}`
+  `body[${DARK_ATTR}] .${ROOT_CLASS}{${block('dark')}}` +
+  SKIP_LINK_FOCUS_RULE
 
 /** 组件只读这一组，不直接碰 `--dsw-*`。 */
 export const token = Object.fromEntries(

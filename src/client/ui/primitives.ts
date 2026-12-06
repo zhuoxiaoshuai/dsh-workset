@@ -210,3 +210,13 @@ export const srOnlyStyle: CSSProperties = {
   whiteSpace: 'nowrap',
   border: 0
 }
+
+/** 跳过链接：复用 srOnly 隐藏样式；`:focus-visible` 由 themeCss 的 `.ws-skip-link` 规则抬出。 */
+export function skipLinkProps(href: string, label: string): {
+  readonly href: string
+  readonly className: string
+  readonly style: CSSProperties
+  readonly children: string
+} {
+  return { href, className: 'ws-skip-link', style: srOnlyStyle, children: label }
+}

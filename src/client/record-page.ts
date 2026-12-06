@@ -21,7 +21,7 @@ import { LiveBar, type LiveBarMode } from './ui/live-bar.ts'
 import { LaneView, type LaneRow } from './ui/record-timeline.ts'
 import { RecordInspector } from './record-inspector.ts'
 import { VirtualList } from './ui/virtual-list.ts'
-import { Icon, formatDuration } from './ui/primitives.ts'
+import { Icon, formatDuration, skipLinkProps } from './ui/primitives.ts'
 import { token } from './ui/theme.ts'
 
 interface RoundPayload { readonly round: HostRound; readonly latestTurn: number | null }
@@ -46,6 +46,10 @@ interface Ready {
 type ViewState = { kind: 'loading' } | { kind: 'ready'; ready: Ready } | { kind: 'error'; message: string }
 
 const POLL_MS = 500
+
+/** 跳过链接锚点：流程容器 / 检查器 id。 */
+const RECORD_FLOW_ID = 'ws-record-flow'
+const RECORD_INSPECTOR_ID = 'ws-record-inspector'
 const HEADER_CACHE_SIZE = 3
 const MAX_VISIBLE_CALLS = 200
 const STEP_SEED = 8
@@ -648,6 +652,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext }): ReturnType<type
     const inspector = h(
       'aside',
       {
+        id: RECORD_INSPECTOR_ID,
         'aria-label': '检查器',
         style: {
           display: 'flex',
@@ -690,7 +695,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext }): ReturnType<type
           gridTemplateRows: mobile ? 'minmax(0, 1fr) auto' : undefined
         }
       },
-      h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 } },
+      h('div', { id: RECORD_FLOW_ID, style: { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 } },
         view === 'flow' ? flowPane : timelinePane
       ),
       inspector
@@ -698,6 +703,8 @@ function RecordBody(props: { readonly ctx: PluginPageContext }): ReturnType<type
   })()
 
   return h(WorksetRoot, {},
+    h('a', skipLinkProps(`#${RECORD_FLOW_ID}`, '跳到流程')),
+    h('a', skipLinkProps(`#${RECORD_INSPECTOR_ID}`, '跳到检查器')),
     topbar,
     round === null
       ? null

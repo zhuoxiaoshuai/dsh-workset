@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CollapsedRow, StepNode, canCollapse, Edge } from '../src/client/ui/record-flow.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, navigateTab } from '../src/client/record-inspector.ts'
+import { Page as RecordPage } from '../src/client/record-page.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
 import { Select } from '../src/client/ui/controls.ts'
 import { ParamBlock } from '../src/client/ui/param-block.ts'
@@ -214,4 +215,18 @@ test('navigateTab moves focus without activating', () => {
   assert.equal(navigateTab(tabs, 'declaration', 'End'), 'header')
   assert.equal(navigateTab([], 'input', 'ArrowRight'), 'input')
   assert.equal(navigateTab(['input'], 'input', 'ArrowRight'), 'input')
+})
+
+test('record page exposes skip links to flow and inspector', () => {
+  const markup = renderToStaticMarkup(h(RecordPage, {
+    conversationId: 'session-1',
+    tabId: 'record',
+    visible: true,
+    signal: new AbortController().signal
+  }))
+  assert.match(markup, /跳到流程/)
+  assert.match(markup, /跳到检查器/)
+  assert.match(markup, /href="#ws-record-flow"/)
+  assert.match(markup, /href="#ws-record-inspector"/)
+  assert.match(markup, /class="ws-skip-link"/)
 })

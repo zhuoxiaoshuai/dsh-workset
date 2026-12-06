@@ -66,6 +66,20 @@ test('plan page grid declares 20px column gap and 24px body padding', () => {
   assert.equal(mobile.includes('gap:'), false)
 })
 
+test('plan page exposes skip links to canvas and inspector', () => {
+  const markup = renderToStaticMarkup(h(PlanPage, {
+    conversationId: 'session-1',
+    tabId: 'plan',
+    visible: true,
+    signal: new AbortController().signal
+  }))
+  assert.match(markup, /跳到画布/)
+  assert.match(markup, /跳到检查器/)
+  assert.match(markup, /href="#ws-plan-canvas"/)
+  assert.match(markup, /href="#ws-plan-inspector"/)
+  assert.match(markup, /class="ws-skip-link"/)
+})
+
 test('placeholder block renders even when draft is non-empty', () => {
   const pos = placeholderPosition(1, [{ x: 24, y: 24 }])
   const markup = renderToStaticMarkup(h(PlaceholderBlock, { x: pos.x, y: pos.y, dragOver: false }))
