@@ -21,7 +21,7 @@ import { LiveBar, type LiveBarMode } from './ui/live-bar.ts'
 import { LaneView, type LaneRow } from './ui/record-timeline.ts'
 import { RecordInspector } from './record-inspector.ts'
 import { VirtualList } from './ui/virtual-list.ts'
-import { Icon, formatDuration, skipLinkProps } from './ui/primitives.ts'
+import { Icon, formatDuration, skipLinkProps, skipLinks } from './ui/primitives.ts'
 import { token } from './ui/theme.ts'
 
 interface RoundPayload { readonly round: HostRound; readonly latestTurn: number | null }
@@ -48,8 +48,8 @@ type ViewState = { kind: 'loading' } | { kind: 'ready'; ready: Ready } | { kind:
 const POLL_MS = 500
 
 /** 跳过链接锚点：流程容器 / 检查器 id。 */
-const RECORD_FLOW_ID = 'ws-record-flow'
-const RECORD_INSPECTOR_ID = 'ws-record-inspector'
+export const RECORD_FLOW_ID = 'ws-record-flow'
+export const RECORD_INSPECTOR_ID = 'ws-record-inspector'
 const HEADER_CACHE_SIZE = 3
 const MAX_VISIBLE_CALLS = 200
 const STEP_SEED = 8
@@ -702,9 +702,14 @@ function RecordBody(props: { readonly ctx: PluginPageContext }): ReturnType<type
     )
   })()
 
+  const recordReady = state.kind === 'ready' && steps.length > 0
+  const recordSkipLinks = skipLinks(recordReady, [
+    { href: `#${RECORD_FLOW_ID}`, label: '跳到流程' },
+    { href: `#${RECORD_INSPECTOR_ID}`, label: '跳到检查器' }
+  ])
+
   return h(WorksetRoot, {},
-    h('a', skipLinkProps(`#${RECORD_FLOW_ID}`, '跳到流程')),
-    h('a', skipLinkProps(`#${RECORD_INSPECTOR_ID}`, '跳到检查器')),
+    ...recordSkipLinks.map(link => h('a', skipLinkProps(link.href, link.label))),
     topbar,
     round === null
       ? null

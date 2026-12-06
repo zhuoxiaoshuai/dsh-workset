@@ -11,7 +11,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CollapsedRow, StepNode, canCollapse, Edge } from '../src/client/ui/record-flow.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, navigateTab } from '../src/client/record-inspector.ts'
-import { Page as RecordPage } from '../src/client/record-page.ts'
+import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID } from '../src/client/record-page.ts'
+import { skipLinks } from '../src/client/ui/primitives.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
 import { Select } from '../src/client/ui/controls.ts'
 import { ParamBlock } from '../src/client/ui/param-block.ts'
@@ -218,15 +219,25 @@ test('navigateTab moves focus without activating', () => {
 })
 
 test('record page exposes skip links to flow and inspector', () => {
-  const markup = renderToStaticMarkup(h(RecordPage, {
+  const defs = [
+    { href: `#${RECORD_FLOW_ID}`, label: '跳到流程' },
+    { href: `#${RECORD_INSPECTOR_ID}`, label: '跳到检查器' }
+  ]
+  assert.equal(skipLinks(false, defs).length, 0)
+  const links = skipLinks(true, defs)
+  assert.equal(links.length, 2)
+  assert.equal(links[0].href.slice(1), RECORD_FLOW_ID)
+  assert.equal(links[1].href.slice(1), RECORD_INSPECTOR_ID)
+  assert.equal(links[0].label, '跳到流程')
+  assert.equal(links[1].label, '跳到检查器')
+
+  const skeleton = renderToStaticMarkup(h(RecordPage, {
     conversationId: 'session-1',
     tabId: 'record',
     visible: true,
     signal: new AbortController().signal
   }))
-  assert.match(markup, /跳到流程/)
-  assert.match(markup, /跳到检查器/)
-  assert.match(markup, /href="#ws-record-flow"/)
-  assert.match(markup, /href="#ws-record-inspector"/)
-  assert.match(markup, /class="ws-skip-link"/)
+  assert.equal(skeleton.includes('ws-skip-link'), false)
+  assert.equal(skeleton.includes('跳到流程'), false)
+  assert.equal(skeleton.includes('跳到检查器'), false)
 })

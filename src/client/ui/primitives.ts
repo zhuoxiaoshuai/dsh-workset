@@ -220,3 +220,16 @@ export function skipLinkProps(href: string, label: string): {
 } {
   return { href, className: 'ws-skip-link', style: srOnlyStyle, children: label }
 }
+
+export interface SkipLinkDef {
+  readonly href: string
+  readonly label: string
+}
+
+/**
+ * 仅在目标容器会渲染的 ready 帧输出跳过链接；非 ready 态（骨架 / 错误 / 空态）
+ * 返回空数组，避免键盘激活后落点为空锚点。
+ */
+export function skipLinks(ready: boolean, defs: readonly SkipLinkDef[]): SkipLinkDef[] {
+  return ready ? defs.map(def => ({ ...def })) : []
+}

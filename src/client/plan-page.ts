@@ -24,7 +24,7 @@ import {
   type CatalogEntry
 } from './ui/plan-canvas.ts'
 import { Inspector } from './ui/plan-inspector.ts'
-import { skipLinkProps } from './ui/primitives.ts'
+import { skipLinkProps, skipLinks } from './ui/primitives.ts'
 import {
   canUndo,
   clickBackground,
@@ -59,8 +59,8 @@ interface DraftEntry {
 const ENV = { id: 'local', displayName: '本机' }
 
 /** 跳过链接锚点：画布 / 检查器容器 id。 */
-const PLAN_CANVAS_ID = 'ws-plan-canvas'
-const PLAN_INSPECTOR_ID = 'ws-plan-inspector'
+export const PLAN_CANVAS_ID = 'ws-plan-canvas'
+export const PLAN_INSPECTOR_ID = 'ws-plan-inspector'
 const BLOCK_GAP_X = 24
 const BLOCK_GAP_Y = 16
 const CANVAS_PAD = 24
@@ -537,9 +537,14 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
             mobile ? null : inspector
           )
 
+  const planReady = !loading && error === null && entries.length > 0
+  const planSkipLinks = skipLinks(planReady, [
+    { href: `#${PLAN_CANVAS_ID}`, label: '跳到画布' },
+    { href: `#${PLAN_INSPECTOR_ID}`, label: '跳到检查器' }
+  ])
+
   return h(WorksetRoot, {},
-    h('a', skipLinkProps(`#${PLAN_CANVAS_ID}`, '跳到画布')),
-    h('a', skipLinkProps(`#${PLAN_INSPECTOR_ID}`, '跳到检查器')),
+    ...planSkipLinks.map(link => h('a', skipLinkProps(link.href, link.label))),
     topbar,
     body,
     mobile

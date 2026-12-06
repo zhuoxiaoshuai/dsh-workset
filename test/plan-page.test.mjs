@@ -9,8 +9,9 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
-import { Page as PlanPage, planGridStyle, placeholderPosition } from '../src/client/plan-page.ts'
+import { Page as PlanPage, planGridStyle, placeholderPosition, PLAN_CANVAS_ID, PLAN_INSPECTOR_ID } from '../src/client/plan-page.ts'
 import { CanvasNote, PlaceholderBlock } from '../src/client/ui/plan-canvas.ts'
+import { skipLinks } from '../src/client/ui/primitives.ts'
 
 test('目录自动发现按命名空间归组，未知一律收进「其他工具」', () => {
   const groups = discoverGroups([
@@ -67,17 +68,27 @@ test('plan page grid declares 20px column gap and 24px body padding', () => {
 })
 
 test('plan page exposes skip links to canvas and inspector', () => {
-  const markup = renderToStaticMarkup(h(PlanPage, {
+  const defs = [
+    { href: `#${PLAN_CANVAS_ID}`, label: '跳到画布' },
+    { href: `#${PLAN_INSPECTOR_ID}`, label: '跳到检查器' }
+  ]
+  assert.equal(skipLinks(false, defs).length, 0)
+  const links = skipLinks(true, defs)
+  assert.equal(links.length, 2)
+  assert.equal(links[0].href.slice(1), PLAN_CANVAS_ID)
+  assert.equal(links[1].href.slice(1), PLAN_INSPECTOR_ID)
+  assert.equal(links[0].label, '跳到画布')
+  assert.equal(links[1].label, '跳到检查器')
+
+  const skeleton = renderToStaticMarkup(h(PlanPage, {
     conversationId: 'session-1',
     tabId: 'plan',
     visible: true,
     signal: new AbortController().signal
   }))
-  assert.match(markup, /跳到画布/)
-  assert.match(markup, /跳到检查器/)
-  assert.match(markup, /href="#ws-plan-canvas"/)
-  assert.match(markup, /href="#ws-plan-inspector"/)
-  assert.match(markup, /class="ws-skip-link"/)
+  assert.equal(skeleton.includes('ws-skip-link'), false)
+  assert.equal(skeleton.includes('跳到画布'), false)
+  assert.equal(skeleton.includes('跳到检查器'), false)
 })
 
 test('placeholder block renders even when draft is non-empty', () => {
