@@ -1,0 +1,126 @@
+/**
+ * 工作集的持久化形状与读取校验。
+ *
+ * 设计约束：读取方必须自行校验 `data` —— `PluginRecord` 里可能是更早版本写的内容，
+ * 或者是 V3→V4 迁移改名进来的未知事件。这里只保留认识的字段，遇到不认识的就丢弃。
+ */
+
+/** 本地环境在方案里用这个保留 id 表示；宿主侧对应 `execution.environment === undefined`。 */
+export const LOCAL_ENVIRONMENT_ID = 'local'
+
+/** 决策提示的上限，超出截断而不是拒绝。 */
+export const HINT_LIMIT = 200
+
+/** 记录类型：`plugin:` + 小写斜杠分段。 */
+export const PLAN_RECORD_TYPE = 'plugin:workset/plan'
+
+export interface WorksetEnvironment {
+  readonly id: string
+  readonly displayName?: string
+}
+
+export interface WorksetPlanInstance {
+  readonly id: string
+}
+
+export interface WorksetPlanEntry {
+  readonly plugin: string
+  readonly instance?: WorksetPlanInstance
+  readonly readOnly?: boolean
+  /** 用户填的决策提示，进入系统提示词段。 */
+  readonly hint?: string
+}
+
+export interface WorksetPlanData {
+  readonly revision: number
+  readonly environment: WorksetEnvironment
+  /** 确认那一刻模型可见的工具名；guard 只对这些工具做核对。 */
+  readonly injectedTools: readonly string[]
+  readonly entries: readonly WorksetPlanEntry[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+/** Trim a hint to the documented limit; blank hints disappear. */
+export function normalizeHint(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  if (!text) return undefined
+  return text.length > HINT_LIMIT ? text.slice(0, HINT_LIMIT) : text
+}
+
+/** Parse one environment snapshot; unknown fields are dropped. */
+export function parseEnvironment(value: unknown): WorksetEnvironment | undefined {
+  if (!isRecord(value) || !nonEmptyString(value.id)) return undefined
+  const id = value.id.trim()
+  const displayName = nonEmptyString(value.displayName) ? value.displayName.trim() : undefined
+  return { id, ...(displayName === undefined ? {} : { displayName }) }
+}
+
+/** Parse one plan entry; an entry without a plugin name is unusable. */
+export function parsePlanEntry(value: unknown): WorksetPlanEntry | undefined {
+  if (!isRecord(value) || !nonEmptyString(value.plugin)) return undefined
+  const plugin = value.plugin.trim()
+  const inst = isRecord(value.instance) && nonEmptyString(value.instance.id) ? { id: value.instance.id.trim() } : undefined
+  const hint = normalizeHint(value.hint)
+  return {
+    plugin,
+    ...(inst === undefined ? {} : { instance: inst }),
+    ...(typeof value.readOnly === 'boolean' ? { readOnly: value.readOnly } : {}),
+    ...(hint === undefined ? {} : { hint }),
+  }
+}
+
+/** Validate a stored plan payload. Returns a normalized copy, or undefined when it is not a plan. */
+export function parsePlanData(value: unknown): WorksetPlanData | undefined {
+  if (!isRecord(value)) return undefined
+  const revision = value.revision
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) return undefined
+  const environment = parseEnvironment(value.environment)
+  if (environment === undefined) return undefined
+  if (!Array.isArray(value.injectedTools)) return undefined
+  const injectedTools = value.injectedTools.filter(nonEmptyString)
+  if (injectedTools.length !== value.injectedTools.length) return undefined
+  if (!Array.isArray(value.entries)) return undefined
+  const entries: WorksetPlanEntry[] = []
+  for (const raw of value.entries) {
+    const entry = parsePlanEntry(raw)
+    if (entry === undefined) return undefined
+    entries.push(entry)
+  }
+  return { revision, environment, injectedTools, entries }
+}
+
+/** The plan a confirm route accepts before revision is assigned. */
+export interface WorksetConfirmInput {
+  readonly environment: WorksetEnvironment
+  readonly entries: readonly WorksetPlanEntry[]
+  readonly injectedTools: readonly string[]
+}
+
+/** Validate a confirm body; `sessionId` is authorized separately by the route. */
+export function parseConfirmInput(value: unknown): WorksetConfirmInput | undefined {
+  if (!isRecord(value)) return undefined
+  const environment = parseEnvironment(value.environment)
+  if (environment === undefined || !Array.isArray(value.entries)) return undefined
+  const entries: WorksetPlanEntry[] = []
+  for (const raw of value.entries) {
+    const entry = parsePlanEntry(raw)
+    if (entry === undefined) return undefined
+    entries.push(entry)
+  }
+  const injected = value.injectedTools
+  let injectedTools: readonly string[]
+  if (injected === undefined) injectedTools = []
+  else {
+    if (!Array.isArray(injected) || injected.some(item => !nonEmptyString(item))) return undefined
+    injectedTools = injected.map(item => item.trim())
+  }
+  return { environment, entries, injectedTools }
+}

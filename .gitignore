@@ -1,0 +1,7 @@
+node_modules/
+lib/
+*.tgz
+!vendor/*.tgz
+.npm-cache/
+.dpk-build-*/
+.dpk-build.lock/

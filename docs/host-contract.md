@@ -1,0 +1,81 @@
+# 工作集 · 宿主侧接口
+
+前端下一步按这份契约接，不要从页面反推形状。所有写操作走 JSON 路由，resource 路由只接受 GET/HEAD。
+
+## 1. 记录（事实来源）
+
+- 类型：`plugin:workset/plan`，`ignorable: true`，落在会话日志里；随日志持久化，重启后由日志重建。
+- 一个会话可以有多条，**修订号最大的那条生效**；读取方必须自行校验 `data`（可能是更早版本写的，或 V3→V4 迁移改名进来的）。
+
+```json
+{
+  "revision": 2,
+  "environment": { "id": "local", "displayName": "本机" },
+  "injectedTools": ["database_query", "database_catalog"],
+  "entries": [
+    { "plugin": "dsh-database", "instance": { "id": "order-test-mysql" }, "readOnly": true, "hint": "只在订单库查询" }
+  ]
+}
+```
+
+- `environment.id` 用保留值 `local` 表示本机；宿主侧对应 `execution.environment === undefined`。
+- `hint` 上限 200 字，超长截断（不是拒绝）。
+- `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只核对这批工具。
+
+## 2. HTTP 路由
+
+全部 `auth: 'required'`；错误响应统一为 `{ "error": { "code": string, "message": string, "requestId": string } }`。
+
+### `GET /plugins/workset/catalog`
+
+已登记选项提供方：`{ "entries": WorksetEntryDeclaration[] }`。
+
+### `GET /plugins/workset/state?sessionId=<id>`
+
+`{ "plan": WorksetPlanData | null, "entries": WorksetEntryDeclaration[] }`。会话不在本进程 → 404 `session-not-found`。
+
+### `POST /plugins/workset/confirm`
+
+请求体：
+
+```json
+{ "sessionId": "…", "environment": { "id": "…", "displayName": "…" }, "entries": [ … ], "injectedTools": ["…"] }
+```
+
+`injectedTools` 省略或空数组时，从已登记入口的工具集合派生。返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1。
+
+业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
+
+## 3. 系统提示词段
+
+- `name: 'plugin:workset'`、`order: 190`（靠后，避免压过 persona 与工具说明）。
+- 文本由生效方案计算，只在确认后出现；退出时带 `retirement` 文案。
+- 已确认方案不变时不改写，避免请求前缀变化导致 prompt 缓存失效。
+
+## 4. 一致性 guard
+
+`ctx.tools.guard()` 在 `pre-execute` 与审批之后、工具体之前单调拒绝；只核对 `injectedTools` 里的工具。
+
+| 层 | 条件 | `info.code` |
+| --- | --- | --- |
+| 环境 | 方案 env 与实际执行环境不一致 | `ENV_MISMATCH` |
+| 实例 | 参数里的实例标识与方案不同 | `INSTANCE_MISMATCH` |
+| 未声明 | 方案要求实例，但参数里根本没有该字段 | `INSTANCE_UNKNOWN` |
+
+拒绝理由同时写进 `reason` 与 `info.reason`，视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
+
+## 5. 选项提供方接缝
+
+工作集加载后提供 `ctx.provide('worksetEntries', registry)`；其他插件在 `inject` 里加 `worksetEntries` 后调用：
+
+```ts
+const dispose = ctx.worksetEntries.register({
+  plugin: 'dsh-database',
+  group: '数据',
+  tools: ['database_query', 'database_catalog'],
+  instances: [{ id: 'order-test-mysql', label: '订单库', readOnly: true }],
+  instanceArg: 'connection',
+})
+```
+
+`plugin` 重复注册会抛错；返回的 disposer 注销该条。未注册的插件不出现，功能照常。
