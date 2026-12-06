@@ -10,7 +10,7 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CollapsedRow, StepNode, canCollapse, Edge } from '../src/client/ui/record-flow.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
-import { RecordInspector } from '../src/client/record-inspector.ts'
+import { RecordInspector, navigateTab } from '../src/client/record-inspector.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
 import { Select } from '../src/client/ui/controls.ts'
 import { ParamBlock } from '../src/client/ui/param-block.ts'
@@ -180,4 +180,38 @@ test('error copy does not use state-error as text color', () => {
   }))
   assert.match(inspector, /超出 1 字，无法确认/)
   assert.equal(/color:var\(--ws-state-error\)/.test(inspector), false)
+})
+
+test('inspector tabs wire controls to tabpanel', () => {
+  const markup = render(h(RecordInspector, {
+    level: 'call',
+    call: { call: { seq: 1, callId: 'call-1', tool: 'database_query', status: 'success', startedAt: 10, durationMs: 20, argsRaw: '{}' }, pluginRef: ref },
+    step: null,
+    mobile: false,
+    resolve: () => ref,
+    header: null,
+    headerLoading: false,
+    onRequestHeader: () => {}
+  }))
+  assert.match(markup, /role="tabpanel"/)
+  const panelId = markup.match(/id="([^"]*-panel)"/)?.[1]
+  const labelledBy = markup.match(/aria-labelledby="([^"]*)"/)?.[1]
+  const activeTabId = markup.match(/id="([^"]*-tab-input)"[^>]*aria-selected="true"/)?.[1]
+  assert.ok(panelId)
+  assert.equal(labelledBy, activeTabId)
+  assert.match(markup, new RegExp(`aria-controls="${panelId}"`))
+})
+
+test('navigateTab moves focus without activating', () => {
+  const tabs = ['input', 'declaration', 'header']
+  assert.equal(navigateTab(tabs, 'input', 'ArrowRight'), 'declaration')
+  assert.equal(navigateTab(tabs, 'header', 'ArrowRight'), 'input')
+  assert.equal(navigateTab(tabs, 'input', 'ArrowLeft'), 'header')
+  assert.equal(navigateTab(tabs, 'header', 'ArrowLeft'), 'declaration')
+  assert.equal(navigateTab(tabs, 'input', 'ArrowDown'), 'declaration')
+  assert.equal(navigateTab(tabs, 'declaration', 'ArrowUp'), 'input')
+  assert.equal(navigateTab(tabs, 'declaration', 'Home'), 'input')
+  assert.equal(navigateTab(tabs, 'declaration', 'End'), 'header')
+  assert.equal(navigateTab([], 'input', 'ArrowRight'), 'input')
+  assert.equal(navigateTab(['input'], 'input', 'ArrowRight'), 'input')
 })

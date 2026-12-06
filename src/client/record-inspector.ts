@@ -4,7 +4,7 @@
  * 步骤级第一个标签叫「输入」，列出该步每次调用的参数；调用级叫「参数」。
  * 请求头面板按 D1 口径只渲染字段名与字节数，不渲染值。
  */
-import { createElement as h, useEffect, useState } from 'react'
+import { createElement as h, useEffect, useId, useRef, useState } from 'react'
 import type { RoundCallView as HostCall, ToolDeclaration } from '../workset/round.ts'
 import type { HeaderSummary } from '../workset/header.ts'
 import type { PluginRef } from './catalog.ts'
@@ -33,18 +33,52 @@ function declarationParams(declaration: ToolDeclaration): ParamEntry[] {
 }
 
 /** 标签条：36px（移动 40），选中底 2px 指示条，最小宽 72px。 */
+/** 方向键 / Home / End 在标签序列里移动焦点；空序列或单标签不越界。方向键不触发激活。 */
+export function navigateTab(
+  tabs: readonly InspectorTab[],
+  active: InspectorTab,
+  key: string
+): InspectorTab {
+  if (tabs.length === 0) return active
+  const index = Math.max(0, tabs.indexOf(active))
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return tabs[(index + 1) % tabs.length]!
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return tabs[(index - 1 + tabs.length) % tabs.length]!
+    case 'Home':
+      return tabs[0]!
+    case 'End':
+      return tabs[tabs.length - 1]!
+    default:
+      return active
+  }
+}
+
 function TabBar(props: {
   readonly tabs: readonly { id: InspectorTab; label: string }[]
   readonly value: InspectorTab
   readonly onChange: (next: InspectorTab) => void
   readonly mobile: boolean
   readonly loadingHeader: boolean
+  readonly panelId: string
+  readonly tabIdOf: (id: InspectorTab) => string
 }): ReturnType<typeof h> {
+  const buttonRefs = useRef(new Map<string, HTMLButtonElement>())
+  const onListKeyDown = (ev: KeyboardEvent): void => {
+    const next = navigateTab(props.tabs.map(tab => tab.id), props.value, ev.key)
+    if (next === props.value) return
+    ev.preventDefault()
+    buttonRefs.current.get(props.tabIdOf(next))?.focus()
+  }
   return h(
     'div',
     {
       role: 'tablist',
       'aria-label': '检查器',
+      onKeyDown: onListKeyDown,
       style: {
         display: 'flex',
         alignItems: 'stretch',
@@ -58,11 +92,23 @@ function TabBar(props: {
         'button',
         {
           key: tab.id,
+          ref: (el: HTMLButtonElement | null) => {
+            if (el === null) buttonRefs.current.delete(props.tabIdOf(tab.id))
+            else buttonRefs.current.set(props.tabIdOf(tab.id), el)
+          },
           type: 'button',
           role: 'tab',
+          id: props.tabIdOf(tab.id),
+          'aria-controls': props.panelId,
           'aria-selected': props.value === tab.id ? 'true' : 'false',
           tabIndex: props.value === tab.id ? 0 : -1,
           onClick: () => props.onChange(tab.id),
+          onKeyDown: (ev: KeyboardEvent) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault()
+              props.onChange(tab.id)
+            }
+          },
           style: {
             position: 'relative',
             minWidth: 72,
@@ -196,6 +242,9 @@ export interface RecordInspectorProps {
 
 export function RecordInspector(props: RecordInspectorProps): ReturnType<typeof h> {
   const [tab, setTab] = useState<InspectorTab>('input')
+  const baseId = useId()
+  const panelId = `${baseId}-panel`
+  const tabIdOf = (id: InspectorTab): string => `${baseId}-tab-${id}`
   const key = props.level === 'call' ? `call-${props.call?.call.seq ?? 'none'}` : `step-${props.step?.index ?? 'none'}`
 
   useEffect(() => { setTab('input') }, [key])
@@ -218,11 +267,18 @@ export function RecordInspector(props: RecordInspectorProps): ReturnType<typeof 
         if (next === 'header') props.onRequestHeader()
       },
       mobile: props.mobile,
-      loadingHeader: props.headerLoading
+      loadingHeader: props.headerLoading,
+      panelId,
+      tabIdOf
     }),
     h(
       'div',
-      { style: { overflow: 'auto', minHeight: 0, flex: 1 } },
+      {
+        id: panelId,
+        role: 'tabpanel',
+        'aria-labelledby': tabIdOf(tab),
+        style: { overflow: 'auto', minHeight: 0, flex: 1 }
+      },
       tab === 'input'
         ? (props.level === 'call'
             ? (props.call === null ? h(Text, { size: 12, tone: 'secondary' }, '未选中调用') : h(CallPanel, { call: props.call.call, pluginRef: props.call.pluginRef }))
