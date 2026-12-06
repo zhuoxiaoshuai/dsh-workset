@@ -6,6 +6,7 @@ import { WorksetEntries } from './workset/entries.ts'
 import { createWorksetGuard } from './workset/guard.ts'
 import { PlanStore } from './workset/plan-store.ts'
 import { createPromptSection } from './workset/prompt.ts'
+import { declarationFrom } from './workset/round.ts'
 import { registerWorksetRoutes } from './workset/routes.ts'
 
 export const name = PLUGIN_ID
@@ -29,7 +30,15 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => ctx.systemPrompt.section(createPromptSection(sessionId => store.read(sessionId))), PLUGIN_ID + ': prompt')
 
-  registerWorksetRoutes(ctx, { store, entries, sessions: ctx.sessions })
+  registerWorksetRoutes(ctx, {
+    store,
+    entries,
+    sessions: ctx.sessions,
+    declarationOf: toolName => {
+      const definition = ctx.tools.get(toolName) as { description?: string; parameters?: unknown } | undefined
+      return declarationFrom(definition)
+    }
+  })
 
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'workset_status', description: 'Read-only plugin status and version.', parameters: {},

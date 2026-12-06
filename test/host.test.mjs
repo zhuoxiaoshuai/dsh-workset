@@ -5,7 +5,8 @@ import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan } from '../src/workset/plan-store.ts'
 import { renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan } from '../src/workset/routes.ts'
-import { deriveRound, latestTurn } from '../src/workset/round.ts'
+import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom } from '../src/workset/round.ts'
+import { summarizeHeader } from '../src/workset/header.ts'
 import { normalizeHint, parsePlanData } from '../src/workset/types.ts'
 
 const SESSION = 'session-1'
@@ -164,4 +165,78 @@ test('latest turn wins and an empty log yields an empty round', () => {
   assert.equal(empty.turn, null)
   assert.deepEqual(empty.steps, [])
   assert.deepEqual(empty.totals, { calls: 0, failed: 0, blocked: 0 })
+})
+
+test('step status follows the documented priority: running beats failed', () => {
+  const events = [
+    ev('turn/start', { turn: 1 }, 1, 1000),
+    ev('step/start', { turn: 1, step: 1 }, 2, 1000),
+    ev('tool/call', { turn: 1, step: 1, callId: 'x', name: 'a', arguments: '{}' }, 3, 1010),
+    ev('tool/result', { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'x', isError: true }, error: { name: 'E' } }, 4, 1020),
+    ev('tool/call', { turn: 1, step: 1, callId: 'y', name: 'b', arguments: '{}' }, 5, 1030),
+  ]
+  const round = deriveRound(events)
+  assert.equal(round.steps[0].status, 'running')
+  assert.equal(round.steps[0].calls[0].status, 'failed')
+  assert.equal(round.steps[0].calls[1].status, 'running')
+  assert.equal(round.steps[0].calls[1].callId, 'y')
+})
+
+test('a closed step with an unanswered call reports interrupted at both levels', () => {
+  const events = [
+    ev('turn/start', { turn: 1 }, 1, 1000),
+    ev('step/start', { turn: 1, step: 1 }, 2, 1000),
+    ev('tool/call', { turn: 1, step: 1, callId: 'z', name: 'c', arguments: '{}' }, 3, 1010),
+    ev('step/end', { turn: 1, step: 1 }, 4, 1100),
+    ev('turn/end', { turn: 1 }, 5, 1200),
+  ]
+  const round = deriveRound(events)
+  assert.equal(round.steps[0].calls[0].status, 'interrupted')
+  assert.equal(round.steps[0].calls[0].durationMs, null)
+  assert.equal(round.steps[0].status, 'interrupted')
+  assert.equal(round.steps[0].calls[0].callId, 'z')
+})
+
+test('round index summarises every turn, newest first', () => {
+  const turns = listRounds(roundEvents)
+  assert.deepEqual(turns.map(item => item.turn), [3])
+  assert.equal(turns[0].steps, 2)
+  assert.equal(turns[0].calls, 2)
+  assert.equal(turns[0].failed, 0)
+  assert.equal(turns[0].blocked, 1)
+  assert.equal(turns[0].open, false)
+  assert.equal(turns[0].durationMs, 800)
+})
+
+test('round index skips turns without any turn-tagged event', () => {
+  assert.deepEqual(listRounds([]), [])
+  assert.deepEqual(listRounds([ev('system/message', { text: 'x' }, 1, 1)]), [])
+})
+
+test('declarations come from tool schemas and are skipped when absent', () => {
+  assert.equal(declarationFrom(undefined), undefined)
+  assert.equal(declarationFrom({ description: '', parameters: {} }), undefined)
+  assert.deepEqual(
+    declarationFrom({ description: 'query rows', parameters: { properties: { sql: { type: 'string', description: 'SQL text' }, limit: { type: 'number' } }, required: ['sql'] } }),
+    { description: 'query rows', params: [
+      { name: 'sql', type: 'string', required: true, description: 'SQL text' },
+      { name: 'limit', type: 'number', required: false },
+    ] }
+  )
+  const round = attachDeclarations(deriveRound(roundEvents), tool => tool === 'database_query' ? { description: 'q', params: [] } : undefined)
+  assert.equal(round.steps[0].calls[0].declaration.description, 'q')
+  assert.equal(round.steps[1].calls[0].declaration, undefined)
+})
+
+test('request header summary exposes names and sizes only', () => {
+  const events = [
+    ev('request/header', { header: { config: { model: 'deepseek-chat', temperature: 0.3 }, tools: [{ name: 'database_query', description: 'x', parameters: {} }] }, reason: 'initial' }, 1, 1000),
+  ]
+  const summary = summarizeHeader(events)
+  assert.deepEqual(summary.fields.map(field => field.path), ['config.model', 'config.temperature'])
+  assert.equal(summary.toolCount, 1)
+  assert.equal(summary.tools[0].name, 'database_query')
+  assert.equal(JSON.stringify(summary).includes('deepseek-chat'), false)
+  assert.equal(summary.at.seq, 1)
+  assert.equal(summarizeHeader(events, 0).at, null)
 })

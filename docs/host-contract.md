@@ -56,6 +56,16 @@
 
 派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`；`blockCode` 只认 `ENV_MISMATCH | INSTANCE_MISMATCH | INSTANCE_UNKNOWN | APPROVAL_DENIED`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
 
+步骤状态按 `running > has-failed > has-blocked > interrupted > done` 取最高优先。
+
+### `GET /plugins/workset/rounds?sessionId=<id>`
+
+轮次索引（下拉用）：`{ "turns": [{ "turn", "steps", "calls", "failed", "blocked", "startEpoch", "durationMs", "open" }] }`，按轮次倒序。
+
+### `GET /plugins/workset/header?sessionId=<id>[&seq=<n>]`
+
+请求头摘要，**只有字段名与字节数**，不含任何字段值：`{ "header": { "at": { "seq", "time" } | null, "fields": [{ "path", "bytes" }], "toolCount", "tools": [{ "name", "bytes" }], "totalBytes" } }`。取 `seq` 之前（含）最近一条 `request/header`；缺省取最后一条。`seq` 非整数 → 400 `invalid-seq`。
+
 ## 3. 系统提示词段
 
 - `name: 'plugin:workset'`、`order: 190`（靠后，避免压过 persona 与工具说明）。

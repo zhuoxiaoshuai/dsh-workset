@@ -4,20 +4,25 @@
  * 三个路由：
  * - GET  /plugins/workset/catalog  已登记的选项提供方
  * - GET  /plugins/workset/state    某会话当前的方案（从日志重建）
+ * - GET  /plugins/workset/rounds   轮次索引（记录页下拉）
  * - GET  /plugins/workset/round    某会话某一轮的步骤与调用（记录页数据源）
+ * - GET  /plugins/workset/header   请求头摘要（只有字段名与字节数）
  * - POST /plugins/workset/confirm  确认方案：写一条 plugin 记录，修订号 +1
  */
 import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
+import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
-import { deriveRound, latestTurn, type RoundView } from './round.ts'
+import { attachDeclarations, deriveRound, latestTurn, listRounds, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
 import { parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
 interface RouteDeps {
   readonly store: PlanStore
   readonly entries: WorksetEntries
   readonly sessions: SessionStore
+  /** 工具声明查找：找不到就空态，不阻断派生。 */
+  readonly declarationOf: (toolName: string) => ToolDeclaration | undefined
 }
 
 interface Confirmed {
@@ -88,8 +93,40 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     },
     handle: ({ authorized }): { round: RoundView; latestTurn: number | null } => {
       const events = authorized.session.snapshotEvents()
-      return { round: deriveRound(events, authorized.turn), latestTurn: latestTurn(events) }
+      const derived = deriveRound(events, authorized.turn)
+      return {
+        round: attachDeclarations(derived, deps.declarationOf),
+        latestTurn: latestTurn(events)
+      }
     },
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {
+    path: '/plugins/workset/rounds',
+    methods: ['GET'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ url }) => ({ session: sessionById(deps.sessions, url.searchParams.get('sessionId')) }),
+    handle: ({ authorized }): { turns: readonly RoundIndexEntry[] } => ({
+      turns: listRounds(authorized.session.snapshotEvents())
+    }),
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; seq: number | null }>(ctx, {
+    path: '/plugins/workset/header',
+    methods: ['GET'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ url }) => {
+      const session = sessionById(deps.sessions, url.searchParams.get('sessionId'))
+      const raw = url.searchParams.get('seq')
+      const seq = raw === null || raw.trim() === '' ? null : Number(raw)
+      if (seq !== null && !Number.isInteger(seq)) throw new RouteError(400, 'invalid-seq', 'seq 必须是整数事件序号。')
+      return { session, seq }
+    },
+    handle: ({ authorized }): { header: HeaderSummary } => ({
+      header: summarizeHeader(authorized.session.snapshotEvents(), authorized.seq)
+    }),
   })
 
   registerAuthorizedJsonRoute<Record<string, unknown>, Confirmed>(ctx, {

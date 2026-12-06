@@ -23,6 +23,20 @@ export interface RoundCallView {
   readonly argsRaw?: string
   /** 失败原因：错误名 + 宿主给的用户可读 reason。 */
   readonly failure?: { readonly name: string; readonly reason?: string }
+  /** 工具注册时的声明（只读展示用）。 */
+  readonly declaration?: ToolDeclaration
+}
+
+export interface ToolParam {
+  readonly name: string
+  readonly type: string
+  readonly required: boolean
+  readonly description?: string
+}
+
+export interface ToolDeclaration {
+  readonly description: string
+  readonly params: readonly ToolParam[]
 }
 
 export interface RoundStepView {
@@ -57,6 +71,7 @@ function blockCodeOf(error: unknown): BlockCode | undefined {
 
 interface Pairing {
   readonly step: number
+  readonly callId: string
   readonly tool: string
   readonly callSeq: number
   readonly callTime: number
@@ -120,6 +135,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       const args = typeof data.arguments === 'string' ? data.arguments : undefined
       const pairing: Pairing = {
         step: data.step,
+        callId: data.callId,
         tool: typeof data.name === 'string' ? data.name : 'unknown',
         callSeq: event.seq,
         callTime: event.time,
@@ -158,7 +174,6 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
   let failedTotal = 0
   let blockedTotal = 0
   let previous: RoundStepView | undefined
-  const lastIndex = stepNumbers.at(-1)
 
   for (const index of stepNumbers) {
     const stepCalls = order.filter(pairing => pairing.step === index)
@@ -166,6 +181,8 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
     const end = stepEnd.get(index)
     let failedInStep = 0
     let blockedInStep = 0
+    let interruptedInStep = 0
+    let runningInStep = 0
 
     const rendered: RoundCallView[] = stepCalls.map(pairing => {
       const status: RoundCallView['status'] = pairing.blockCode !== undefined
@@ -178,9 +195,11 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       calls += 1
       if (status === 'failed') { failedInStep += 1; failedTotal += 1 }
       if (status === 'blocked') { blockedInStep += 1; blockedTotal += 1 }
+      if (status === 'interrupted') interruptedInStep += 1
+      if (status === 'running') runningInStep += 1
       return {
         seq: pairing.callSeq,
-        callId: '',
+        callId: pairing.callId,
         tool: pairing.tool,
         status,
         startedAt: rel(pairing.callTime),
@@ -191,13 +210,16 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       }
     })
 
-    const status: RoundStepView['status'] = blockedInStep > 0
-      ? 'has-blocked'
+    // 设计口径（落地方案 §5.4）：running > has-failed > has-blocked > interrupted > done
+    const status: RoundStepView['status'] = runningInStep > 0 || (end === undefined && stepCalls.length === 0)
+      ? 'running'
       : failedInStep > 0
         ? 'has-failed'
-        : end === undefined && index === lastIndex
-          ? 'running'
-          : 'done'
+        : blockedInStep > 0
+          ? 'has-blocked'
+          : interruptedInStep > 0
+            ? 'interrupted'
+            : 'done'
 
     const view: RoundStepView = {
       index,
@@ -228,4 +250,78 @@ function edgeOf(step: RoundStepView): { text: string; failed: boolean } {
   const count = step.calls.length
   const failed = step.calls.some(call => call.status === 'failed' || call.status === 'blocked')
   return { text: `${count} 条结果`, failed }
+}
+
+/** 轮次索引：下拉用，只给统计，不铺开每一步。 */
+export interface RoundIndexEntry {
+  readonly turn: number
+  readonly steps: number
+  readonly calls: number
+  readonly failed: number
+  readonly blocked: number
+  readonly startEpoch: number | null
+  readonly durationMs: number | null
+  readonly open: boolean
+}
+
+export function listRounds(events: readonly SessionEvent[]): readonly RoundIndexEntry[] {
+  const turns: number[] = []
+  for (const event of events) {
+    const data = event.data as unknown
+    if (!isObject(data) || typeof data.turn !== 'number') continue
+    if (!turns.includes(data.turn)) turns.push(data.turn)
+  }
+  return turns
+    .sort((a, b) => b - a)
+    .map(turn => {
+      const round = deriveRound(events, turn)
+      return {
+        turn,
+        steps: round.steps.length,
+        calls: round.totals.calls,
+        failed: round.totals.failed,
+        blocked: round.totals.blocked,
+        startEpoch: round.originEpoch,
+        durationMs: round.durationMs,
+        open: round.open
+      }
+    })
+}
+
+/** 给已派生的调用补上工具声明；找不到声明的调用保持原样（页面给空态）。 */
+export function attachDeclarations(round: RoundView, lookup: (tool: string) => ToolDeclaration | undefined): RoundView {
+  return {
+    ...round,
+    steps: round.steps.map(step => ({
+      ...step,
+      calls: step.calls.map(call => {
+        const declaration = lookup(call.tool)
+        return declaration === undefined ? call : { ...call, declaration }
+      })
+    }))
+  }
+}
+
+/** 把工具定义收敛成只读声明（参数表来自 JSON Schema 的 properties/required）。 */
+export function declarationFrom(definition: { description?: string; parameters?: unknown } | undefined): ToolDeclaration | undefined {
+  if (definition === undefined) return undefined
+  const description = typeof definition.description === 'string' ? definition.description : ''
+  const parameters = definition.parameters
+  const params: ToolParam[] = []
+  if (isObject(parameters)) {
+    const properties = isObject(parameters.properties) ? parameters.properties : {}
+    const requiredRaw = Array.isArray(parameters.required) ? parameters.required : []
+    for (const [name, schema] of Object.entries(properties)) {
+      const record = isObject(schema) ? schema : {}
+      const type = typeof record.type === 'string' ? record.type : (isObject(record.items) ? 'array' : 'unknown')
+      params.push({
+        name,
+        type,
+        required: requiredRaw.includes(name),
+        ...(typeof record.description === 'string' ? { description: record.description } : {})
+      })
+    }
+  }
+  if (description === '' && params.length === 0) return undefined
+  return { description, params }
 }

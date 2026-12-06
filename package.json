@@ -58,14 +58,7 @@
     "react": "^18.2.0"
   },
   "devDependencies": {
-    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.3.1.tgz",
-    "typescript": "^6.0.3",
-    "tsdown": "^0.22.2",
-    "@types/node": "^26.5.1",
-    "react": "18.3.1",
-    "@types/react": "~18.3.1",
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-agent": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-error": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
@@ -77,10 +70,18 @@
     "@deepseek-ai/dsh-storage-domain": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-timeout": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-user-approval": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-util-values": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-workspace": "0.2.3-alpha.2"
+    "@deepseek-ai/dsh-workspace": "0.2.3-alpha.2",
+    "@types/node": "^26.5.1",
+    "@types/react": "~18.3.1",
+    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.3.1.tgz",
+    "react": "18.3.1",
+    "react-dom": "^18.3.1",
+    "tsdown": "^0.22.2",
+    "typescript": "^6.0.3"
   },
   "scripts": {
     "build": "node scripts/build.mjs && tsc -p tsconfig.build.json",
