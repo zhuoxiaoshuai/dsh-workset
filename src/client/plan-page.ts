@@ -28,6 +28,7 @@ import {
   canUndo,
   clickBackground,
   clickCatalogRow,
+  confirmOutcome,
   derivePlanState,
   footerStats,
   inspectorFrozen,
@@ -117,6 +118,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const [dragOver, setDragOver] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('status')
   const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
   const [history, setHistory] = useState<DraftEntry[][]>([])
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -267,10 +269,22 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
         throw new HostRequestError(body?.error?.code ?? `http-${response.status}`, body?.error?.message ?? '保存失败')
       }
       const body = await response.json() as { plan: PlanPayload['plan'] }
+      const outcome = confirmOutcome(
+        { draft, committed, history },
+        { kind: 'success', plan: { revision: body.plan?.revision ?? record?.revision ?? 0 } }
+      )
       setRecord(body.plan)
       setDraft(draftFromPlan(body.plan))
-      setHistory([])
-      setNotice(planState === 'confirmed' ? '已保存修订' : '已确认，可从右上角切到执行记录页')
+      setHistory(outcome.history)
+      setNotice(outcome.notice)
+      setNoticeRole(outcome.noticeRole)
+    } catch (err) {
+      const message = err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '保存失败'
+      const outcome = confirmOutcome({ draft, committed, history }, { kind: 'error', message })
+      setDraft(outcome.draft)
+      setHistory(outcome.history)
+      setNotice(outcome.notice)
+      setNoticeRole(outcome.noticeRole)
     } finally {
       setSaving(false)
     }
@@ -469,8 +483,9 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
         borderTop: `${METRICS.stroke}px solid ${token.border}`
       }
     },
-    h(Text, { size: 12, tone: 'secondary' },
-      notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : footerStats(draft, byPlugin))),
+    h('span', { role: noticeRole, 'aria-live': noticeRole === 'alert' ? 'assertive' : 'polite' },
+      h(Text, { size: 12, tone: 'secondary' },
+        notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : footerStats(draft, byPlugin)))),
     h('span', { style: { flex: 1 } }),
     planState === 'confirmed'
       ? h(Button, { variant: 'text', onClick: () => props.actions?.openTab?.('record'), children: '查看执行记录' })

@@ -98,6 +98,42 @@ export function nextHistoryOnUndo<T>(current: readonly T[]): T[] {
   return current.slice(0, -1)
 }
 
+/** 确认动作的两种结果：成功带回方案修订号，失败带回可读错误信息。 */
+export type ConfirmResult =
+  | { readonly kind: 'success'; readonly plan: { readonly revision: number } }
+  | { readonly kind: 'error'; readonly message: string }
+
+export interface ConfirmOutcome {
+  readonly draft: DraftLike[]
+  readonly history: DraftLike[][]
+  readonly notice: string
+  readonly noticeRole: 'status' | 'alert'
+}
+
+/**
+ * 确认结果收口：成功保持草稿、清空历史、以 status 播报修订号；
+ * 失败回滚到已提交草稿、清空历史、以 alert 播报错误，不产生半成品修订。
+ */
+export function confirmOutcome(
+  state: { readonly draft: readonly DraftLike[]; readonly committed: readonly DraftLike[]; readonly history: readonly DraftLike[][] },
+  result: ConfirmResult
+): ConfirmOutcome {
+  if (result.kind === 'success') {
+    return {
+      draft: [...state.draft],
+      history: [],
+      notice: `已确认，修订号 ${result.plan.revision}`,
+      noticeRole: 'status'
+    }
+  }
+  return {
+    draft: [...state.committed],
+    history: [],
+    notice: result.message,
+    noticeRole: 'alert'
+  }
+}
+
 /**
  * 底栏统计文案：只由 draft 与目录工具数推导，预览插件不参与计数。
  * 抽成纯函数是为了锁死「预览前后统计字符串不变」这条约束。

@@ -14,6 +14,7 @@ import {
   canUndo,
   clickBackground,
   clickCatalogRow,
+  confirmOutcome,
   derivePlanState,
   emptySelection,
   footerStats,
@@ -116,4 +117,18 @@ test('dirty draft derives revising', () => {
   assert.equal(derivePlanState(null, committed, committed), 'draft')
   assert.equal(derivePlanState(record, committed, committed), 'confirmed')
   assert.equal(derivePlanState(record, draftB, committed), 'revising')
+})
+
+test('confirmOutcome maps success and error states', () => {
+  const ok = confirmOutcome({ draft: draftA, committed, history: [committed] }, { kind: 'success', plan: { revision: 2 } })
+  assert.match(ok.notice, /修订号 2/)
+  assert.equal(ok.noticeRole, 'status')
+  assert.deepEqual(ok.draft, draftA)
+  assert.deepEqual(ok.history, [])
+
+  const fail = confirmOutcome({ draft: draftA, committed, history: [committed] }, { kind: 'error', message: '网络错误' })
+  assert.deepEqual(fail.draft, committed)
+  assert.deepEqual(fail.history, [])
+  assert.match(fail.notice, /网络错误/)
+  assert.equal(fail.noticeRole, 'alert')
 })
