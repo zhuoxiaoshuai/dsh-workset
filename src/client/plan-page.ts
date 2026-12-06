@@ -477,7 +477,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       environmentUnreachable: false,
       readOnly: selectedDraft?.readOnly ?? false,
       hint: selectedDraft?.hint ?? '',
-      frozen: inspectorFrozen({ selected, preview }, false),
+      frozen: inspectorFrozen({ selected, preview }, saving),
       preview: preview !== null && selected === null,
       onInstanceChange: (id: string) => { if (selected !== null) update(selected, { instanceId: id }) },
       onReadOnlyChange: (next: boolean) => { if (selected !== null) update(selected, { readOnly: next }) },

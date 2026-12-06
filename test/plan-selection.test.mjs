@@ -103,6 +103,8 @@ test('history state derives undo availability', () => {
 
 test('inspector stays editable in confirmed state', () => {
   assert.equal(inspectorFrozen({ selected: 'dsh-database', preview: null }, false), false)
+  assert.equal(inspectorFrozen({ selected: 'dsh-database', preview: null }, true), true)
+  assert.equal(inspectorFrozen({ selected: null, preview: 'dsh-api-workbench' }, false), true)
   assert.equal(inspectorFrozen({ selected: 'dsh-database', preview: 'dsh-api-workbench' }, false), true)
 })
 

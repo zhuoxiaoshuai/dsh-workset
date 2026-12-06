@@ -39,7 +39,7 @@ export function clickBackground(): Selection {
 }
 
 /**
- * 检查器只读态：预览恒只读；选中时沿用方案冻结态（已确认后整页只读）。
+ * 检查器只读态：预览恒只读；提交中另由调用方传 saving 作为冻结位。
  * 预览路径绝不触碰 draft / record / history，因此这里也不产生任何修订。
  */
 export function inspectorFrozen(selection: Selection, planFrozen: boolean): boolean {
