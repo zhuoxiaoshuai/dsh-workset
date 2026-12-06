@@ -9,8 +9,8 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
-import { Page as PlanPage, planGridStyle } from '../src/client/plan-page.ts'
-import { CanvasNote } from '../src/client/ui/plan-canvas.ts'
+import { Page as PlanPage, planGridStyle, placeholderPosition } from '../src/client/plan-page.ts'
+import { CanvasNote, PlaceholderBlock } from '../src/client/ui/plan-canvas.ts'
 
 test('目录自动发现按命名空间归组，未知一律收进「其他工具」', () => {
   const groups = discoverGroups([
@@ -64,4 +64,14 @@ test('plan page grid declares 20px column gap and 24px body padding', () => {
 
   const mobile = renderToStaticMarkup(h('div', { style: planGridStyle(true, false) }))
   assert.equal(mobile.includes('gap:'), false)
+})
+
+test('placeholder block renders even when draft is non-empty', () => {
+  const pos = placeholderPosition(1, [{ x: 24, y: 24 }])
+  const markup = renderToStaticMarkup(h(PlaceholderBlock, { x: pos.x, y: pos.y, dragOver: false }))
+  assert.match(markup, /拖入插件/)
+  assert.equal((markup.match(/拖入插件/g) ?? []).length, 1)
+  assert.equal(pos.x, 24)
+  assert.equal(pos.y, 136)
+  assert.deepEqual(placeholderPosition(0, []), { x: 24, y: 24 })
 })

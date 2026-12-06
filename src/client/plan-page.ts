@@ -93,6 +93,14 @@ export function planGridStyle(mobile: boolean, threeCol: boolean): CSSProperties
   }
 }
 
+/** 占位块恒留一个：空草稿在 24,24；非空时排在末块下方一格（x=24）。坐标不落盘。 */
+export function placeholderPosition(count: number, positions: readonly { x: number; y: number }[]): { x: number; y: number } {
+  if (count === 0) return { x: 24, y: 24 }
+  const last = positions[positions.length - 1]
+  if (last === undefined) return { x: 24, y: 24 }
+  return { x: 24, y: last.y + METRICS.blockHeight + BLOCK_GAP_Y }
+}
+
 function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
   if (plan === null) return []
   return plan.entries.map(entry => ({
@@ -429,9 +437,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
           onRemove: (plugin: string) => remove(plugin)
         })
       }),
-      draft.length === 0
-        ? h(PlaceholderBlock, { x: 24, y: 24, dragOver })
-        : null
+      h(PlaceholderBlock, { ...placeholderPosition(draft.length, positions), dragOver })
       ),
       h(CanvasNote, {}),
       mobile ? null : h(ZoomControls, {
