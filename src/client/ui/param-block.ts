@@ -103,7 +103,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
       { style: blockStyle },
       h('pre', { style: preStyle }, props.raw),
       h('div', { style: { marginTop: 8 } },
-        h(Text, { size: 12, style: { color: token.stateError } }, '无法解析为 JSON，显示原文'))
+        h(Text, { size: 12 }, '无法解析为 JSON，显示原文'))
     )
   }
 

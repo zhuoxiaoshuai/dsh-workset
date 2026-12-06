@@ -385,7 +385,7 @@ export function Select(props: {
     ),
     props.invalid === true && props.errorText
       ? h('div', { id: errId, role: 'alert', style: { marginTop: 4 } },
-          h(Text, { size: 12, style: { color: token.stateError } }, props.errorText))
+          h(Text, { size: 12 }, props.errorText))
       : null,
     open
       ? h(

@@ -269,7 +269,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     : h('span', {
         style: {
           padding: '2px 8px',
-          borderRadius: 'var(--ws-radius-sm)',
+          borderRadius: token.radiusSm,
           border: `${METRICS.stroke}px solid ${token.border}`,
           fontFamily: "'SFMono-Regular', ui-monospace, monospace",
           fontSize: 11,

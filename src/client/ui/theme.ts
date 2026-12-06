@@ -57,6 +57,7 @@ const HOST_TOKEN = {
   surfaceBusiness: '--dsw-alias-state-business-tertiary',
 
   /* 圆角 */
+  radiusSm: '--dsw-radius-sm',
   radiusMd: '--dsw-radius-md',
   radiusLg: '--dsw-radius-lg',
   radiusXl: '--dsw-radius-xl'

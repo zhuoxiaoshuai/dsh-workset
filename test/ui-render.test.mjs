@@ -11,6 +11,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CollapsedRow, StepNode, canCollapse, Edge } from '../src/client/ui/record-flow.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector } from '../src/client/record-inspector.ts'
+import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
+import { Select } from '../src/client/ui/controls.ts'
+import { ParamBlock } from '../src/client/ui/param-block.ts'
+import { Inspector } from '../src/client/ui/plan-inspector.ts'
+import { themeVars, token } from '../src/client/ui/theme.ts'
 
 const ref = { plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database' }
 
@@ -136,4 +141,43 @@ test('inspector exposes three tabs and switches wording by level', () => {
     onRequestHeader: () => {}
   }))
   assert.match(stepLevel, /输入/)
+})
+
+test('themeVars exposes radiusSm mapped to host token', () => {
+  assert.equal(themeVars(false)['--ws-radius-sm'], 'var(--dsw-radius-sm)')
+  assert.equal(themeVars(true)['--ws-radius-sm'], 'var(--dsw-radius-sm)')
+  assert.equal(token.radiusSm, 'var(--ws-radius-sm)')
+})
+
+const dbEntry = {
+  plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database',
+  tools: ['database_query'], instances: [], registered: true, available: true
+}
+
+test('error copy does not use state-error as text color', () => {
+  const block = render(h(CanvasBlock, {
+    entry: dbEntry, x: 24, y: 24, selected: false, state: 'instance-invalid',
+    instanceId: 'order-test-mysql', onSelect: () => {}, onRemove: () => {}
+  }))
+  assert.match(block, /实例失效 · 重选/)
+  assert.equal(/color:var\(--ws-state-error\)/.test(block), false)
+
+  const select = render(h(Select, {
+    options: [], value: null, onChange: () => {}, label: '实例', placeholder: '选择实例',
+    invalid: true, errorText: '实例已失效，请重选'
+  }))
+  assert.match(select, /实例已失效，请重选/)
+  assert.match(select, /role="alert"/)
+  assert.equal(/color:var\(--ws-state-error\)/.test(select), false)
+
+  const params = render(h(ParamBlock, { parsed: null, raw: '{broken', parseFailed: true }))
+  assert.match(params, /无法解析为 JSON，显示原文/)
+  assert.equal(/color:var\(--ws-state-error\)/.test(params), false)
+
+  const inspector = render(h(Inspector, {
+    entry: dbEntry, instanceOptions: [], instanceId: null, instanceInvalid: false,
+    environmentUnreachable: false, readOnly: false, hint: 'x'.repeat(201), frozen: false
+  }))
+  assert.match(inspector, /超出 1 字，无法确认/)
+  assert.equal(/color:var\(--ws-state-error\)/.test(inspector), false)
 })

@@ -310,8 +310,7 @@ export function CanvasBlock(props: CanvasBlockProps): ReactElement {
             h(Text, {
               size: 12,
               mono: true,
-              tone: invalid ? 'primary' : 'secondary',
-              style: invalid ? { color: token.stateError } : undefined
+              tone: invalid ? 'primary' : 'secondary'
             }, instanceLine))
         )
       ),

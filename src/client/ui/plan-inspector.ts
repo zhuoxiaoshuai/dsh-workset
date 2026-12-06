@@ -185,7 +185,7 @@ export function Inspector(props: InspectorProps): ReactElement {
             size: 12,
             mono: true,
             tabular: true,
-            style: overLimit ? { color: token.stateError } : nearLimit ? { color: token.stateWarnLabel } : undefined
+            style: nearLimit ? { color: token.stateWarnLabel } : undefined
           }, overLimit ? `超出 ${count - HINT_LIMIT.max} 字，无法确认` : nearLimit ? `还剩 ${HINT_LIMIT.max - count} 字` : `${count}/${HINT_LIMIT.max}`))
       )
     )
