@@ -41,33 +41,34 @@ interface DraftEntry {
   readonly instanceId: string | null
   readonly readOnly: boolean
   readonly hint: string
-  /** 画布坐标：不落盘、不参与执行，只用于本地摆放。 */
-  readonly x: number
-  readonly y: number
 }
 
 type PlanState = 'draft' | 'confirmed' | 'revising'
 
 const ENV = { id: 'local', displayName: '本机' }
-const BLOCK_GAP_X = METRICS.blockWidth + 24
-const BLOCK_GAP_Y = METRICS.blockHeight + 16
+const BLOCK_GAP_X = 24
+const BLOCK_GAP_Y = 16
+const CANVAS_PAD = 24
 
-function slot(index: number): { x: number; y: number } {
-  const perRow = 4
-  return {
-    x: 24 + (index % perRow) * BLOCK_GAP_X,
-    y: 24 + Math.floor(index / perRow) * BLOCK_GAP_Y
-  }
+/** 按画布可见宽度自动换行：列数随宽度变，坐标只在本地算、不落盘。 */
+function layout(count: number, canvasWidth: number): { x: number; y: number }[] {
+  const usable = Math.max(METRICS.blockWidth, canvasWidth - CANVAS_PAD * 2)
+  const perRow = Math.max(1, Math.floor((usable + BLOCK_GAP_X) / (METRICS.blockWidth + BLOCK_GAP_X)))
+  const width = perRow * METRICS.blockWidth + (perRow - 1) * BLOCK_GAP_X
+  const startX = CANVAS_PAD + Math.max(0, (usable - width) / 2)
+  return Array.from({ length: count }, (_, index) => ({
+    x: Math.round(startX + (index % perRow) * (METRICS.blockWidth + BLOCK_GAP_X)),
+    y: CANVAS_PAD + Math.floor(index / perRow) * (METRICS.blockHeight + BLOCK_GAP_Y)
+  }))
 }
 
 function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
   if (plan === null) return []
-  return plan.entries.map((entry, index) => ({
+  return plan.entries.map(entry => ({
     plugin: entry.plugin,
     instanceId: entry.instance?.id ?? null,
     readOnly: entry.readOnly === true,
-    hint: entry.hint ?? '',
-    ...slot(index)
+    hint: entry.hint ?? ''
   }))
 }
 
@@ -98,6 +99,20 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const [notice, setNotice] = useState<string | null>(null)
   const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
   const history = useRef<DraftEntry[][]>([])
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  const [canvasWidth, setCanvasWidth] = useState(0)
+
+  useEffect(() => {
+    const element = canvasRef.current
+    if (element === null) return
+    setCanvasWidth(element.clientWidth)
+    const observer = new ResizeObserver(records => {
+      const box = records[0]
+      if (box !== undefined) setCanvasWidth(box.contentRect.width)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [loading])
 
   useEffect(() => {
     const onResize = (): void => setWidth(window.innerWidth)
@@ -114,7 +129,13 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
         if (!alive) return
         setEntries(payload.entries.map(toCatalogEntry))
         setRecord(payload.plan)
-        setDraft(draftFromPlan(payload.plan))
+        const known = new Set(payload.entries.map(entry => entry.plugin))
+        const restored = draftFromPlan(payload.plan)
+        const kept = restored.filter(entry => known.has(entry.plugin))
+        setDraft(kept)
+        if (kept.length < restored.length) {
+          setNotice(`有 ${restored.length - kept.length} 个插件已不在目录，已从草稿移除`)
+        }
         setLoading(false)
       } catch (err) {
         if (!alive) return
@@ -137,6 +158,11 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const selectedEntry = selected === null ? null : (byPlugin.get(selected) ?? null)
   const selectedDraft = selected === null ? null : (draft.find(item => item.plugin === selected) ?? null)
 
+  const positions = useMemo(() => layout(draft.length, canvasWidth > 0 ? canvasWidth : 800), [draft.length, canvasWidth])
+  const dotsHeight = positions.length === 0
+    ? 400
+    : (positions[positions.length - 1]?.y ?? 0) + METRICS.blockHeight + 48
+
   const filtered = entries.filter(entry => {
     if (query.trim() === '') return true
     const needle = query.trim().toLowerCase()
@@ -153,8 +179,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const add = (plugin: string): void => {
     if (frozen) return
     if (joined.has(plugin)) return
-    const index = draft.length
-    commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '', ...slot(index) }])
+    commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '' }])
     setSelected(plugin)
   }
 
@@ -167,11 +192,6 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'instanceId' | 'readOnly' | 'hint'>>): void => {
     if (frozen) return
     setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
-  }
-
-  const move = (plugin: string, x: number, y: number): void => {
-    if (frozen) return
-    setDraft(current => current.map(item => item.plugin === plugin ? { ...item, x: snap(x), y: snap(y) } : item))
   }
 
   const undo = (): void => {
@@ -324,9 +344,12 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     { style: { display: 'flex', minWidth: 0, minHeight: mobile ? 360 : 0, flex: 1, padding: mobile ? 0 : 16 } },
     h(
       'div',
-      { style: { position: 'relative', display: 'flex', flex: 1 } },
+      {
+        ref: canvasRef,
+        style: { position: 'relative', display: 'flex', flex: 1 }
+      },
       h(CanvasViewport, {
-        blocks: draft.map(item => ({ plugin: item.plugin, x: item.x, y: item.y })),
+        blocks: draft.map((item, index) => ({ plugin: item.plugin, ...positions[index] })),
         selectedPlugin: selected,
         zoom,
         panX: 0,
@@ -334,21 +357,21 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
         dragOver,
         onZoom: (next: number) => setZoom(next),
         onPan: () => {},
-        onDrop: (plugin: string, x: number, y: number) => {
+        onDrop: (plugin: string) => {
           if (!joined.has(plugin)) add(plugin)
-          move(plugin, x, y)
         },
         onDragOverChange: (over: boolean) => setDragOver(over)
       },
-      h(CanvasDots, { width: 1600, height: 900, zoom }),
-      ...draft.map(item => {
+      h(CanvasDots, { width: Math.max(canvasWidth, 800), height: dotsHeight, zoom }),
+      ...draft.map((item, index) => {
         const entry = byPlugin.get(item.plugin)
-        if (entry === undefined) return null
+        const pos = positions[index]
+        if (entry === undefined || pos === undefined) return null
         return h(CanvasBlock, {
           key: item.plugin,
           entry,
-          x: item.x,
-          y: item.y,
+          x: pos.x,
+          y: pos.y,
           selected: selected === item.plugin,
           state: 'normal',
           instanceId: item.instanceId,

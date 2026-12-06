@@ -23,6 +23,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   'dsh-api-workbench': '接口调试',
   'dsh-diagram': '图表',
   'dsh-visualization': '可视化',
+  other: '其他工具',
 }
 
 const GROUP_OF: Record<string, PluginGroup> = {

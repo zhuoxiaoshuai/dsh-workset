@@ -12,14 +12,20 @@ import { discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
 import { Page as PlanPage } from '../src/client/plan-page.ts'
 import { CanvasNote } from '../src/client/ui/plan-canvas.ts'
 
-test('目录自动发现按前缀归组，且不把自己收进目录', () => {
-  const groups = discoverGroups(['database_query', 'database_tables', 'remote_exec', 'workset_status', 'unknown_tool'])
+test('目录自动发现按命名空间归组，未知一律收进「其他工具」', () => {
+  const groups = discoverGroups([
+    'database_query', 'database_tables', 'remote_exec', 'workset_status',
+    'api.status', 'request.get', 'env.list', 'team.spawn', 'page.claim'
+  ])
   const byPlugin = new Map(groups.map(group => [group.plugin, group]))
   assert.deepEqual(byPlugin.get('dsh-database')?.tools, ['database_query', 'database_tables'])
   assert.equal(byPlugin.get('dsh-database')?.group, '数据')
   assert.equal(byPlugin.get('dsh-remote-exec')?.group, '代码与执行')
+  assert.deepEqual(byPlugin.get('dsh-api-workbench')?.tools, ['api.status', 'request.get'])
+  assert.deepEqual(byPlugin.get('dsh-remote-exec')?.tools, ['remote_exec', 'env.list'])
+  assert.deepEqual(byPlugin.get('other')?.tools, ['team.spawn', 'page.claim'])
   assert.equal(byPlugin.has('workset'), false)
-  assert.equal(byPlugin.get('unknown')?.tools.length, 1)
+  assert.equal(groups.length, 4)
 })
 
 test('正式注册的插件压过自动发现', () => {
