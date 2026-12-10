@@ -75,6 +75,13 @@ export interface ParamBlockProps {
   empty?: boolean
 }
 
+function redactRaw(text: string): string {
+  return text
+    .replace(/(authorization|cookie|password|token|secret)\s*[:=]\s*[^\s,;]+/gi, '$1: ••••')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ••••')
+    .replace(/([?&](?:access_token|token|secret|password|key)=)[^&\s]+/gi, '$1••••')
+}
+
 export function ParamBlock(props: ParamBlockProps): ReactElement {
   const [expanded, setExpanded] = useState(false)
 
@@ -101,7 +108,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
     return h(
       'div',
       { role: 'alert', style: blockStyle },
-      h('pre', { style: preStyle }, props.raw),
+      h('pre', { style: preStyle }, redactRaw(props.raw)),
       h('div', { style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 } },
         h(Icon, { name: 'warning', size: 12, style: { color: token.textSecondary } }),
         h(Text, { size: 12 }, '无法解析为 JSON，显示原文'))
@@ -229,7 +236,7 @@ export function CopyableRow(props: {
 
 /* ---------- 声明（只读） ---------- */
 
-export function DeclarationBlock(props: { description: string; params: readonly ParamEntry[] }): ReactElement {
+export function DeclarationBlock(props: { description: string; params: readonly ParamEntry[]; label?: string }): ReactElement {
   const [open, setOpen] = useState(false)
   return h(
     'div',
@@ -238,7 +245,7 @@ export function DeclarationBlock(props: { description: string; params: readonly 
       'div',
       { style: { display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8 } },
       h(Icon, { name: 'lock', size: 12, style: { color: token.textSecondary } }),
-      h(Text, { size: 12, tone: 'secondary' }, '工具注册时的声明 · 只读')
+      h(Text, { size: 12, tone: 'secondary' }, props.label ?? '工具注册时的声明 · 只读')
     ),
     h('p', { style: { margin: '0 0 8px', fontSize: 13, lineHeight: 1.6, color: token.textPrimary } }, props.description),
     // 二级折叠：默认只展开 description，参数表折叠（Phase 2 未决项 H）

@@ -1,12 +1,13 @@
 import { createElement as h } from 'react'
 import { registerSidebarPage } from 'dsh-plugin-kit/client'
 import { PLUGIN_ID } from '../identity.ts'
-import { Page as page0 } from './pages/plan.ts'
-import { Page as page1 } from './pages/record.ts'
+import { Page } from './workbench-page.ts'
 export const name = PLUGIN_ID
 export const inject = ['slots', 'sessions', 'uiSession', 'sidebarRightTabs', 'sidebarRight']
-const icon = ({ size = 16 }: { size?: number }) => h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true }, h('rect', { x: 2, y: 2, width: 12, height: 12, rx: 2, fill: 'none', stroke: 'currentColor' }))
+const iconProps = { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
+const planIcon = ({ size = 16 }: { size?: number }) => h('svg', { ...iconProps, width: size, height: size },
+  h('rect', { x: 2.5, y: 2.5, width: 11, height: 11, rx: 2 }),
+  h('path', { d: 'M5.5 6.5h5M5.5 9.5h3' }))
 export function apply(ctx: unknown): void {
-  registerSidebarPage(ctx, { pluginId: PLUGIN_ID, tabId: "plan", label: "工作集", description: "工作集", icon, page: page0 })
-  registerSidebarPage(ctx, { pluginId: PLUGIN_ID, tabId: "record", label: "工作集 · record", description: "工作集 · record", icon, page: page1, entry: false })
+  registerSidebarPage(ctx, { pluginId: PLUGIN_ID, tabId: "workbench", label: "工作集", description: "执行记录与预设", icon: planIcon, page: Page, order: 0 })
 }

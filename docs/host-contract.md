@@ -13,7 +13,7 @@
   "environment": { "id": "local", "displayName": "本机" },
   "injectedTools": ["database_query", "database_catalog"],
   "entries": [
-    { "plugin": "dsh-database", "instance": { "id": "order-test-mysql" }, "readOnly": true, "hint": "只在订单库查询" }
+    { "plugin": "dsh-database", "instance": { "id": "order-test-mysql" }, "hint": "只在订单库查询" }
   ]
 }
 ```
@@ -50,7 +50,7 @@
 
 记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null }`。
 
-`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`。
+`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
 每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、第二起的 `edgeLabel`。
 每个 call 有 `seq`、`tool`、`status`（`success | failed | blocked | running | interrupted`）、`startedAt`、`durationMs`、`blockCode?`、`argsRaw?`（≤4096 字符）、`failure?`（错误名与 reason）。
 
@@ -61,6 +61,14 @@
 ### `GET /plugins/workset/rounds?sessionId=<id>`
 
 轮次索引（下拉用）：`{ "turns": [{ "turn", "steps", "calls", "failed", "blocked", "startEpoch", "durationMs", "open" }] }`，按轮次倒序。
+
+### `GET /plugins/workset/call?sessionId=<id>&seq=<tool/call seq>`
+
+一次调用的详情：`{ "detail": WorksetCallDetail }`。`seq` 必须是非负整数，否则 400 `invalid-seq`；该 seq 不是 `tool/call` 时 404 `call-not-found`。详情包含调用身份、参数、调用时点方案与声明、结果块 / meta / typed `view`、审批、PTC 子调用、交付产物和轮次收口。
+
+### `GET /plugins/workset/step?sessionId=<id>&turn=<n>&step=<n>`
+
+一个步骤的详情：`{ "detail": WorksetStepDetail }`。`turn` / `step` 必须是整数，否则 400 `invalid-turn` / `invalid-step`；该轮次没有这个步骤时 404 `step-not-found`。详情包含步骤状态、耗时、用量、用户消息、前一步结果摘要、工具增删和每次调用的结果预览。
 
 ### `GET /plugins/workset/header?sessionId=<id>[&seq=<n>]`
 
@@ -93,7 +101,7 @@ const dispose = ctx.worksetEntries.register({
   plugin: 'dsh-database',
   group: '数据',
   tools: ['database_query', 'database_catalog'],
-  instances: [{ id: 'order-test-mysql', label: '订单库', readOnly: true }],
+  instances: [{ id: 'order-test-mysql', label: '订单库' }],
   instanceArg: 'connection',
 })
 ```

@@ -1,5 +1,7 @@
 # 代码评审报告 · `fedf866..HEAD`（R-01 … R-10）
 
+> 2026-12-09 变更提示：条目级「权限 / 只读」段与 `readOnly` 字段已整体删除。下文凡引用"只读开关 / readOnly 判等"的条目均为历史评审记录，当前代码已无该控件与字段。
+
 - 评审范围：`git diff fedf866..HEAD`，10 个提交，对照 `docs/design-gap-plan.md` R-01…R-10。
 - 评审方式：静态读码 + 纯函数/SSR 测试断言核对；未装机、未跑端到端、未压测、未改任何代码与其他 docs。
 - 测试枚举（`node --test` 用例数，静态统计）：基线 33（host 18 / plan-selection 5 / plan-page 3 / ui-render 6 / client 1），当前 49（host 22 / plan-selection 9 / plan-page 6 / ui-render 11 / client 1），新增 16 条，与合稿 §4 下限一致。

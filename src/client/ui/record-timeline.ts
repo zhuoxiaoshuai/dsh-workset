@@ -12,10 +12,12 @@ import type { PluginGroup } from './plan-canvas.ts'
  *
  * 定位方式：绝对定位 + transform: translateX()，块宽由时间换算，最小 4px。
  * 不画全宽网格：纵向参考只有泳道行间的行分隔线。
- * 泳道行数 = 本次出现的插件数，恒定不滚动，不虚拟化。
+ * 泳道行数 = 本次调用数，一行一个块；同插件也分行，不按插件合并。
  */
 
 export interface LaneRow {
+  /** 行唯一键：默认按插件一行；P2 改为一调用一行时用 plugin:seq 区分同插件。 */
+  id?: string
   plugin: string
   displayName: string
   group: PluginGroup
@@ -333,8 +335,21 @@ export function NowLine(props: {
 
 /* ---------- 泳道行首 ---------- */
 
-export function LaneRowHeader(props: { row: LaneRow; mobile: boolean }): ReactElement {
+export function LaneRowHeader(props: {
+  row: LaneRow
+  mobile: boolean
+  onDetail?: (plugin: string) => void
+}): ReactElement {
   const width = props.mobile ? METRICS.laneHeaderWidthMobile : METRICS.laneHeaderWidth
+  const content = [
+    h(Icon, { key: 'icon', name: props.row.icon, size: 16, style: { color: groupColor[props.row.group], flex: 'none' } }),
+    h(
+      Tooltip,
+      { key: 'name', text: props.row.displayName },
+      h('span', { style: { ...ellipsisStyle, maxWidth: ELLIPSIS.laneNamePx } },
+        h(Text, { size: 13, weight: 500 }, props.row.displayName))
+    )
+  ]
   return h(
     'div',
     {
@@ -349,13 +364,32 @@ export function LaneRowHeader(props: { row: LaneRow; mobile: boolean }): ReactEl
         boxSizing: 'border-box'
       }
     },
-    h(Icon, { name: props.row.icon, size: 16, style: { color: groupColor[props.row.group] } }),
-    h(
-      Tooltip,
-      { text: props.row.displayName },
-      h('span', { style: { ...ellipsisStyle, maxWidth: ELLIPSIS.laneNamePx } },
-        h(Text, { size: 13, weight: 500 }, props.row.displayName))
-    )
+    props.onDetail === undefined
+      ? h('span', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, width: '100%' } }, ...content)
+      : h(
+        'button',
+        {
+          type: 'button',
+          title: `查看「${props.row.displayName}」的插件记录详情`,
+          'aria-label': `查看「${props.row.displayName}」的插件记录详情`,
+          onClick: () => props.onDetail?.(props.row.plugin),
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            minWidth: 0,
+            width: '100%',
+            padding: 0,
+            border: 'none',
+            background: 'transparent',
+            color: token.textPrimary,
+            fontFamily: 'inherit',
+            cursor: 'pointer',
+            textAlign: 'left'
+          }
+        },
+        ...content
+      )
   )
 }
 
@@ -374,6 +408,8 @@ export interface LaneViewProps {
   viewportWidth: number
   onScrollLeftChange: (next: number) => void
   onSelect: (seq: number) => void
+  /** P1：点行首进入该插件在本轮的聚合详情；不传则行首保持纯标签。 */
+  onPluginDetail?: (plugin: string) => void
 }
 
 export function LaneView(props: LaneViewProps): ReactElement {
@@ -407,11 +443,11 @@ export function LaneView(props: LaneViewProps): ReactElement {
           h(
             'div',
             {
-              key: r.plugin,
+              key: r.id ?? r.plugin,
               role: 'row',
               style: { height: rowH, display: 'flex', alignItems: 'center', borderBottom: `${METRICS.stroke}px solid ${token.border}` }
             },
-            h(LaneRowHeader, { row: r, mobile: props.mobile })
+            h(LaneRowHeader, { row: r, mobile: props.mobile, ...(props.onPluginDetail === undefined ? {} : { onDetail: props.onPluginDetail }) })
           )
         )
       ),
@@ -428,7 +464,7 @@ export function LaneView(props: LaneViewProps): ReactElement {
           // 行分隔线（仅行间，不画全宽网格）
           props.rows.map((r, i) =>
             h('div', {
-              key: `sep${r.plugin}`,
+              key: `sep${r.id ?? r.plugin}`,
               'aria-hidden': 'true',
               style: {
                 position: 'absolute',

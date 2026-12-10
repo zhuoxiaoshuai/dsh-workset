@@ -167,11 +167,54 @@ const SKIP_LINK_FOCUS_RULE =
   `border:1px solid var(--ws-border);border-radius:var(--ws-radius-md);text-decoration:none;font-size:13px` +
   `}`
 
+/**
+ * 目录栏的状态样式。行底色只能由 CSS 给：inline 的 `background: transparent`
+ * 会盖掉 :hover，所以行、折叠头、搜索框都把「会变的颜色」留在样式表里。
+ *
+ * 允许面约束：分组色标记只落在 bg-base / card-fill / card-fill-hover / L2 等已核实的面上；
+ * 行 hover 用 card-fill-hover，预览行用 1px inset 描边（不改底），都不叠 L2 之后再 hover。
+ */
+const CATALOG_RULES =
+  `.ws-cat-search{border:${'0.5px'} solid var(--ws-border);background:var(--ws-surface-inset)}` +
+  `.ws-cat-search:focus-within{border-color:var(--ws-text-secondary)}` +
+  `.ws-cat-search input::placeholder{color:var(--ws-text-secondary);opacity:1}` +
+  `.ws-cat-clear:hover{color:var(--ws-text-primary)}` +
+  `.ws-cat-row{background:transparent}` +
+  `.ws-cat-row:hover{background:var(--ws-surface-panel-hover)}` +
+  `.ws-cat-row[data-disabled="true"]:hover{background:transparent}` +
+  `.ws-cat-row:hover .ws-cat-grip{color:var(--ws-text-primary)}` +
+  `.ws-cat-row[data-previewing="true"]{box-shadow:inset 0 0 0 1px var(--ws-border-strong)}` +
+  `.ws-cat-auto-head{background:transparent}` +
+  `.ws-cat-auto-head:hover{background:var(--ws-surface-panel-hover)}` +
+  `.ws-cat-scroll{scrollbar-width:thin;scrollbar-color:var(--ws-border-strong) transparent}`
+
+/**
+ * 画布方块：hover 只加 0.5px 内描边（不改底、不位移）；选中块不再叠第二通道。
+ * 底与描边仍由 inline 给（宿主丢 `<style>` 时至少表面还在），这里只补交互态。
+ */
+const CANVAS_RULES =
+  `.ws-block:hover{box-shadow:inset 0 0 0 0.5px var(--ws-border-strong)}` +
+  `.ws-block[aria-current="true"]:hover{box-shadow:none}` +
+  `.ws-block-remove:hover{box-shadow:inset 0 0 0 0.5px var(--ws-border)}` +
+  `.ws-canvas-help:hover{border-color:var(--ws-border-strong);color:var(--ws-text-primary)}`
+
+/**
+ * 页头页签：文字页签的选中 / 悬停只能由 CSS 给——inline 的 color 会盖掉 :hover。
+ * 选中态靠字重 500 + 下划线（下划线由组件画），不叠底色。
+ */
+const TOPBAR_RULES =
+  `.ws-tab{color:var(--ws-text-secondary)}` +
+  `.ws-tab[aria-selected="true"]{color:var(--ws-text-primary);font-weight:500}` +
+  `.ws-tab:hover{color:var(--ws-text-primary)}`
+
 /** 注入一次即可。浅色挂根选择器，深色挂 `body[data-ds-dark-theme] .ws-root`。 */
 export const themeCss =
   `.${ROOT_CLASS}{${block('light')}}` +
   `body[${DARK_ATTR}] .${ROOT_CLASS}{${block('dark')}}` +
-  SKIP_LINK_FOCUS_RULE
+  SKIP_LINK_FOCUS_RULE +
+  CATALOG_RULES +
+  CANVAS_RULES +
+  TOPBAR_RULES
 
 /** 组件只读这一组，不直接碰 `--dsw-*`。 */
 export const token = Object.fromEntries(

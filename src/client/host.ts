@@ -53,6 +53,16 @@ export class HostRequestError extends Error {
   }
 }
 
+/** 同源无正文写操作：带 cookie，非 2xx 抛 `HostRequestError`。 */
+export async function postNoContent(path: string, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    signal
+  })
+  if (!response.ok) throw new HostRequestError(`http-${response.status}`, `操作失败（${response.status}）`)
+}
+
 /** 同源取数：带 cookie，非 2xx 抛 `HostRequestError`（code 取宿主错误体的 code）。 */
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
@@ -60,6 +70,22 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
     headers: { accept: 'application/json' },
     signal
   })
+  return decodeJson<T>(response)
+}
+
+/** 同源 JSON 写操作：模板保存/更新/删除。 */
+export async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  })
+  return decodeJson<T>(response)
+}
+
+async function decodeJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let code = `http-${response.status}`
     let message = `请求失败（${response.status}）`

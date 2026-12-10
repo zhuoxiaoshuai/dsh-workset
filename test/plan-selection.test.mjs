@@ -36,7 +36,7 @@ const entries = new Map([
 ])
 
 const draft = [
-  { plugin: 'dsh-database', instanceId: null, readOnly: false, hint: '' }
+  { plugin: 'dsh-database', instanceId: null, hint: '' }
 ]
 
 test('点未加入行：进入预览只读态，draft 长度不变', () => {
@@ -87,9 +87,9 @@ test('统计只由 draft 推导，预览插件不计入工具数', () => {
   assert.equal(empty, '0 个插件 · 0 个工具')
 })
 
-const draftA = [{ plugin: 'dsh-database', instanceId: null, readOnly: false, hint: '' }]
-const draftB = [{ plugin: 'dsh-api-workbench', instanceId: 'inst-1', readOnly: true, hint: '只查询' }]
-const committed = [{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: false, hint: '' }]
+const draftA = [{ plugin: 'dsh-database', instanceId: null, hint: '' }]
+const draftB = [{ plugin: 'dsh-api-workbench', instanceId: 'inst-1', hint: '只查询' }]
+const committed = [{ plugin: 'dsh-database', instanceId: 'inst-1', hint: '' }]
 
 test('history state derives undo availability', () => {
   assert.equal(nextHistoryOnCommit([], draftA).length, 1)
@@ -110,10 +110,9 @@ test('inspector stays editable in confirmed state', () => {
 
 test('dirty draft derives revising', () => {
   assert.equal(isDirty(committed, committed), false)
-  assert.equal(isDirty([{ plugin: 'x', instanceId: null, readOnly: false, hint: '' }], committed), true)
-  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-2', readOnly: false, hint: '' }], committed), true)
-  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: true, hint: '' }], committed), true)
-  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', readOnly: false, hint: '改一下' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'x', instanceId: null, hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-2', hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', hint: '改一下' }], committed), true)
 
   const record = { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] }
   assert.equal(derivePlanState(null, committed, committed), 'draft')

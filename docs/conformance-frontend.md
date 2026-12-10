@@ -68,7 +68,7 @@
 | 视觉§4.1：断点 `<720` 单列 / `720–1199` 两栏 / `≥1200` 三栏 | `metrics.ts:97-100`；`plan-page.ts:156-157`；`record-page.ts:53-55` | 静态：`BREAKPOINT{mobile:720,desktop:1200}`；两页 `tierOf()` 三档推导一致 | 符合 | 无 |
 | 视觉§4.2：预设页三栏 `grid-template-columns: 18fr 52fr 30fr; gap: 20px`；主体 `padding 0 24px 24px` | `plan-page.ts:493-499`；`metrics.ts:22-26` | 静态：实际 `threeCol ? '215px minmax(0,1fr) 357px' : '215px minmax(0,1fr)'`；grid 规则内无 `gap`；`planGrid/colGap/gutter` 常量已定义但页面未引用 | 偏差 | 栏间距 20px 未落地（目录/检查器靠 0.5px 边框分隔）；三栏比例由 fr 比改为固定 px + 弹性中栏；四周 24px 未在主体层声明 |
 | 视觉§4.2：1280 下三栏 215 / 620 / 357px | `plan-page.ts:495` | 静态：左右栏固定 215/357 ✓；中栏 `minmax(0,1fr)`，620px 为 1280−215−357−2×20 的推导值，代码不约束中栏宽度 | 偏差 | 非 1280 宽度下中栏与设计推导值不一致；620 无静态可核对的落点 |
-| 视觉§4.1：目录行高 44（移动 48） | `metrics.ts:14`；`plan-canvas.ts:66` | 静态：`ROW_HEIGHT.catalog{desktop:44,mobile:48}`；行 `minHeight` 取该值 | 符合 | 无 |
+| 视觉§4.1：目录行高 44（移动 48） | `metrics.ts:14`；`plan-canvas.ts:93` | 静态：`ROW_HEIGHT.catalog{desktop:48,mobile:56}`；目录行 0.1.43 起改为两行（名称 + 工具/目标事实），行高按 48/56 落地，行内 5px 上下内边距 | 设计变更 | 比规范高 4/8px，为两行信息留出行距；面板宽仍为 215；分区标题 14/500，分类签 12/500 primary（L2 底 + 分组色竖条）；目录按 `auto-fill minmax(168px,1fr)` 排 1/2/3 列，1 个和多个插件都保持同一张卡片宽度，单插件分类不被拉成横条；所有宽度目录行都带 0.5px 卡片描边，移动端只改行高与禁拖 |
 | 视觉§5.2：画布方块 160×96 固定 | `metrics.ts:40-41`；`plan-canvas.ts:238-239` | 静态：`width:160,height:96` | 符合 | 无 |
 | 视觉§4.2：顶栏高 56（移动 48），左右内边距 24 | `metrics.ts:27-28`；`plan-page.ts:287-288`；`record-page.ts:369,378` | 静态：顶栏 `height:56`、`padding:0 24px`；移动分支 48 | 符合 | 无 |
 | 视觉§4.2：底栏高 64（移动 56），左右内边距 24 | `metrics.ts:29-30`；`plan-page.ts:454-455` | 静态：高度 64 ✓；底栏 `padding:0 16px`，非 24 | 偏差 | 底栏左右留白少 8px；与顶栏 x=24 基线（视觉§4.4）不对齐 |
@@ -91,7 +91,7 @@
 | --- | --- | --- | --- | --- |
 | 视觉§5.1：图标 16 + 8px + 插件名 13/500 + 撑开 + 「N 个工具」12/400 + 8px + 把手 16 | `plan-canvas.ts:154-170` | 静态：行内 Icon 16、名称 13/500、工具数 12/400、grip 16 | 符合 | 无 |
 | 视觉§5.1：已加入左侧 2px 插件色竖条（高 20，距左 4px）；尾标「已加入」替换工具数；把手隐藏 | `plan-canvas.ts:127-139,168` | 静态：竖条 `left:4,top:12,width:2,height:20`；joined 态把手 `display:none`；尾标「已加入」 | 符合 | 无 |
-| 体验§6.2 / 视觉§5.1：未接入行必须 `aria-disabled="true"` 而非 `tabindex=-1`；不可拖、不可点、`not-allowed` | `plan-canvas.ts:67,90,94,119-120` | 静态：`aria-disabled` ✓、`cursor:not-allowed` ✓；但同时设 `tabIndex:-1`，违反体验§6.2「必须 aria-disabled 而非 tabindex=-1」 | 偏差 | 键盘 Tab 直接跳过未接入行；读屏虚拟光标遍历行为需复核，应移除 `tabIndex:-1` |
+| 体验§6.2 / 视觉§5.1：未接入行必须 `aria-disabled="true"` 而非 `tabindex=-1`；不可拖、不可点、`not-allowed` | `plan-canvas.ts:67,90,94,119-120` | 静态：`aria-disabled` ✓、`cursor:not-allowed` ✓、`tabIndex=0`（未接入行可聚焦）；自动发现项在 `toCatalogEntry` 里 `registered:false`，行显示「未接入」且不可拖/点 | 符合 | 键盘可聚焦听到「未接入」；自动发现行不再伪装成可加入插件 |
 | 视觉§5.1：搜索命中行下方展开工具名列表，12/400 mono secondary，左缩进 36，行高 20 | `plan-canvas.ts:173-185`；`plan-page.ts:348-357` | 静态：`matchedTools` 子组件存在；`PlanPage` 构造 `CatalogRow` 时未传 `matchedTools`，该列表永不渲染 | 缺失 | 搜索命中的工具名不可见；需在目录行按 `filter` 命中回传 |
 | 视觉§5.1：行尾 12px warn 警示图标 + tooltip「参数中发现连接串」；不改行底色 | `plan-canvas.ts:161-164` | 静态：`hasSensitiveParam` 时渲染 warning 12px；tooltip 文案由宿主参数决定 | blocked | 敏感参数标志数据源未接入（`CatalogEntry.hasSensitiveParam` 无取值路径），实机/联调后复核 |
 | 视觉§5.2：方块 160×96、padding 12、竖条 y=12→84 | `plan-canvas.ts:238,262,273-275` | 静态：padding 12；竖条 `top:12,height:72`（12→84） | 符合 | 无 |
@@ -253,7 +253,7 @@
 | 设计原文位置 | 代码位置 | 证据（测试名 / 静态断言） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
 | 视觉§4.5：移动顶栏 48；统计移入第二行（高 28，左右 16） | `record-page.ts:366-386`；`plan-page.ts:287-288` | 静态：移动分支高度在位；统计第二行样式待窄屏实机核对 | deferred | 本轮不判偏差 |
-| 视觉§4.5：移动目录行高 48；无拖拽把手 | `plan-canvas.ts:66,168` | 静态：mobile 分支把手隐藏；行高 48 | deferred | 同上 |
+| 视觉§4.5：移动目录行高 48；无拖拽把手 | `plan-canvas.ts:66,168` | 静态：mobile 分支把手隐藏；0.1.43 起行高 56（两行信息） | deferred | 同上 |
 | 视觉§4.5：移动检查器底部浮层 60vh（预设 70vh）；把手 36×4；顶部圆角 lg | `record-page.ts:659-666`；`plan-page.ts:509-511` | 静态：浮层把手/圆角/高度分支在位 | deferred | 同上 |
 | 视觉§5.17：移动常驻条 40，sticky top 48 | `live-bar.ts:37,145` | 静态：高度 40；top 随顶栏档位 | deferred | 同上 |
 | 视觉§4.5：移动步骤条「1 目录 · 2 已选 · 3 检查」，当前段 500 + 2px 指示条 | 无对应实现 | 静态：预设页无步骤条组件 | deferred | 代码未实现；窄屏适配期复核 |
@@ -321,3 +321,18 @@
 | blocked | 12（§12.1） |
 | deferred | 7（§12.2） |
 | 合计 | 176 |
+
+## 13. 2026-12-09 设计变更：底栏并入页头（预设页）
+
+用户裁决：顶栏与底栏合并、统一放到上方；重排三栏版式，层级清楚。以下条目按新口径执行，不再按上文 §4 的旧底栏条目判偏差；旧条目保留为改造前快照。
+
+| # | 项 | 原口径 | 新口径 | 落点 | 验证 |
+| --- | --- | --- | --- | --- | --- |
+| 13-1 | 页头 | 单行 56：标题 + 填充分段 + rev + 模板/环境 | 两段：第一段 56 = 文字页签 + rev + 模板/环境；第二段 44 = 状态芯片 + 提示 + 撤销 / 放弃修订 / 确认 | `ui/workset-header.ts`；`plan-page.ts` `PlanCommitBar` | `plan-page.test.mjs`：状态与提交动作同处一个 `<header>`，全页无 `<footer>` |
+| 13-2 | 底栏 | 高 64，统计 + 查看执行记录 + 撤销 + 确认 | 取消；状态与动作上移。**「查看执行记录」按钮不再渲染**：相邻页签已是同一入口，重复入口是顶栏混乱的来源之一 | `plan-page.ts` | markup 无 `footer`；页签 `执行记录` 仍在 |
+| 13-3 | 页签 | 填充式 Segmented（工作集 / 执行记录 / 预设） | 去掉页内「工作集」标题（宿主侧栏已有同名胶囊）；改文字页签 + 2px 下划线，且下划线压在行底缘、与分隔线同线 | `view-tabs.ts`；`ui/theme.ts` `.ws-tab` | 断言 `role=tablist` / `aria-selected`；深/浅截图 |
+| 13-4 | 主体 | `padding:0 24px 24px`；画布外再套 16px | `padding:16px 24px 24px`；画布不再内缩，直接作为第三张卡片 | `plan-page.ts` `planGridStyle` | 断言 `padding:16px 24px 24px` |
+| 13-5 | 卡片 | 目录 / 检查器 16 圆角；画布 12 圆角且内缩，三卡不同顶/底 | 三卡统一 12 圆角、同顶边同底边；栏间距 20 不变 | `plan-page.ts`；`catalog-panel.ts`；`plan-canvas.ts` | 浅 / 深截图 |
+| 13-6 | 目录 | 首屏是搜索框；分区标题 14/500 | 面板题头「插件目录」14/500；分区标题（已接入插件 / 自动发现工具）13/500，与检查器的 14→13 层级对齐 | `catalog-panel.ts` | 截图 |
+| 13-7 | 状态芯片 | 纯文本（已确认 · 工具描述与提示已生效） | 芯片 = 6px 圆点 + 12/500 标签：未确认（空心）/ 已确认（反色实心）/ 修订未保存（业务蓝实心）。确认态主按钮转 `disabled` + 勾图标「已确认」，不再是一个可点的空动作 | `plan-page.ts` `PlanCommitBar` | `plan-page.test.mjs` 三态用例 |
+| 13-8 | 图形对比度 | — | 绿色 `green-500` 在浅色 L2 底（`neutral-bluish-100`）仅 1.94:1，低于图形 3:1；已确认改用中性反色点（深色模式自动转白），颜色只保留在达标的修订态（蓝 3.6:1） | `plan-page.ts` `stateDotStyle` | 手工对比度计算 |

@@ -7,23 +7,39 @@
  */
 import { createElement as h, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
+import type { WorksetView } from './view-tabs.ts'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
-import { toCatalogEntry, type HostEntry } from './catalog.ts'
+import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
 import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
-import { HINT_LIMIT } from '../workset/types.ts'
+import { HINT_LIMIT, type WorksetPlanFieldValue, type WorksetPlanInstance } from '../workset/types.ts'
+import { validateFieldValues } from '../workset/entries.ts'
 import {
   CanvasBlock,
   CanvasDots,
   CanvasNote,
   CanvasViewport,
-  CatalogRow,
   PlaceholderBlock,
   ZoomControls,
   type CatalogEntry
 } from './ui/plan-canvas.ts'
+import { CatalogPanel } from './ui/catalog-panel.ts'
 import { Inspector } from './ui/plan-inspector.ts'
-import { skipLinkProps, skipLinks } from './ui/primitives.ts'
+import { WorksetTopbar } from './ui/workset-header.ts'
+import { TemplateDialog, type TemplatePanelMode } from './ui/template-dialog.ts'
+import {
+  buildTemplateDraft,
+  deleteTemplate,
+  loadTemplates,
+  saveTemplate,
+  templateSummary,
+  type TemplateIssue,
+  type TemplateList,
+  type TemplateSnapshot,
+  type WorksetTemplate
+} from './templates.ts'
+import { defaultTargets, targetOptions, targetSummary } from './targets.ts'
+import { skipLinkProps, skipLinks, Icon } from './ui/primitives.ts'
 import {
   canUndo,
   clickBackground,
@@ -43,16 +59,24 @@ interface PlanPayload {
     readonly revision: number
     readonly environment: { id: string; displayName?: string }
     readonly injectedTools: readonly string[]
-    readonly entries: readonly { plugin: string; instance?: { id: string }; readOnly?: boolean; hint?: string }[]
+    readonly entries: readonly {
+      plugin: string
+      instance?: { id: string; children?: readonly string[] }
+      instances?: readonly { id: string; children?: readonly string[] }[]
+      hint?: string
+      fields?: Readonly<Record<string, WorksetPlanFieldValue>>
+      recordVisible?: boolean
+    }[]
   } | null
   readonly entries: readonly (HostEntry & { auto?: boolean })[]
 }
 
 interface DraftEntry {
   readonly plugin: string
-  readonly instanceId: string | null
-  readonly readOnly: boolean
+  readonly targets: readonly WorksetPlanInstance[]
   readonly hint: string
+  readonly fields: Readonly<Record<string, WorksetPlanFieldValue>>
+  readonly recordVisible: boolean
 }
 
 const ENV = { id: 'local', displayName: '本机' }
@@ -64,21 +88,41 @@ const BLOCK_GAP_X = 24
 const BLOCK_GAP_Y = 16
 const CANVAS_PAD = 24
 
-/** 按画布可见宽度自动换行：列数随宽度变，坐标只在本地算、不落盘。 */
-function layout(count: number, canvasWidth: number): { x: number; y: number }[] {
-  const usable = Math.max(METRICS.blockWidth, canvasWidth - CANVAS_PAD * 2)
-  const perRow = Math.max(1, Math.floor((usable + BLOCK_GAP_X) / (METRICS.blockWidth + BLOCK_GAP_X)))
-  const width = perRow * METRICS.blockWidth + (perRow - 1) * BLOCK_GAP_X
-  const startX = CANVAS_PAD + Math.max(0, (usable - width) / 2)
+/** 画布网格列数：按可见宽度算，宽度未测到时按 800 兜底（与 SSR 首帧一致）。 */
+function blocksPerRow(canvasWidth: number): number {
+  const width = canvasWidth > 0 ? canvasWidth : 800
+  const usable = Math.max(METRICS.blockWidth, width - CANVAS_PAD * 2)
+  return Math.max(1, Math.floor((usable + BLOCK_GAP_X) / (METRICS.blockWidth + BLOCK_GAP_X)))
+}
+
+/**
+ * 按画布可见宽度自动换行：列数随宽度变，坐标只在本地算、不落盘。
+ * 从左上角 24,24 起排，不再按「最大列宽」居中——同一草稿在任何窗口宽度下都从同一处开始，
+ * 占位块也才能稳稳接在网格的下一格。
+ */
+export function layoutBlocks(count: number, canvasWidth: number): { x: number; y: number }[] {
+  const perRow = blocksPerRow(canvasWidth)
   return Array.from({ length: count }, (_, index) => ({
-    x: Math.round(startX + (index % perRow) * (METRICS.blockWidth + BLOCK_GAP_X)),
+    x: CANVAS_PAD + (index % perRow) * (METRICS.blockWidth + BLOCK_GAP_X),
     y: CANVAS_PAD + Math.floor(index / perRow) * (METRICS.blockHeight + BLOCK_GAP_Y)
   }))
 }
 
-/** 预设页栅格：≥1200 三栏固定像素，720–1199 两栏；栏间距 20px，主体节奏 24px。<720 分支不动。 */
-export function planGridStyle(mobile: boolean, threeCol: boolean): CSSProperties {
-  if (mobile) {
+/** 占位块 = 网格里的下一格（阅读顺序）：能接在末块右侧就接右侧，满行后换到下一行行首。 */
+export function nextSlot(count: number, canvasWidth: number): { x: number; y: number } {
+  const perRow = blocksPerRow(canvasWidth)
+  return {
+    x: CANVAS_PAD + (count % perRow) * (METRICS.blockWidth + BLOCK_GAP_X),
+    y: CANVAS_PAD + Math.floor(count / perRow) * (METRICS.blockHeight + BLOCK_GAP_Y)
+  }
+}
+
+/**
+ * 预设页栅格：≥1200 三栏固定像素，720–1199 两栏；栏间距 20px。
+ * 主体上边距 16px（给两行页头留一口气），左右下沿用 24px 基线。
+ * <720 单列，卡片贴边。
+ */
+export function planGridStyle(mobile: boolean, threeCol: boolean): CSSProperties {  if (mobile) {
     return {
       display: 'grid',
       gridTemplateColumns: '1fr',
@@ -89,33 +133,198 @@ export function planGridStyle(mobile: boolean, threeCol: boolean): CSSProperties
   }
   return {
     display: 'grid',
-    gridTemplateColumns: threeCol ? '215px minmax(0, 1fr) 357px' : '215px minmax(0, 1fr)',
+    gridTemplateColumns: threeCol
+      ? `${METRICS.catalogWidth}px minmax(0, 1fr) ${METRICS.inspectorWidth}px`
+      : `${METRICS.catalogWidth}px minmax(0, 1fr)`,
     gap: METRICS.colGap,
-    padding: `0 ${METRICS.gutter}px ${METRICS.gutter}px`,
+    padding: `16px ${METRICS.gutter}px ${METRICS.gutter}px`,
     flex: 1,
     minHeight: 0
   }
 }
 
-/** 占位块恒留一个：空草稿在 24,24；非空时排在末块下方一格（x=24）。坐标不落盘。 */
-export function placeholderPosition(count: number, positions: readonly { x: number; y: number }[]): { x: number; y: number } {
-  if (count === 0) return { x: 24, y: 24 }
-  const last = positions[positions.length - 1]
-  if (last === undefined) return { x: 24, y: 24 }
-  return { x: 24, y: last.y + METRICS.blockHeight + BLOCK_GAP_Y }
+/** 占位块恒留一个：跟随网格的下一格；空草稿落在 24,24。坐标不落盘。 */
+export function placeholderPosition(count: number, canvasWidth: number): { x: number; y: number } {
+  return nextSlot(count, canvasWidth)
+}
+
+/* ---------- 页头第二行：状态 + 提交动作 ---------- */
+
+export interface PlanCommitBarProps {
+  readonly mobile: boolean
+  readonly state: PlanState
+  readonly notice: string | null
+  readonly noticeRole: 'status' | 'alert'
+  /** 当前草稿的插件与工具统计，如「3 个插件 · 12 个工具」。 */
+  readonly stats: string
+  /** 草稿为空：主按钮禁用，状态行给入口提示。 */
+  readonly empty: boolean
+  readonly undoable: boolean
+  readonly saving: boolean
+  readonly onUndo: () => void
+  readonly onReset: () => void
+  readonly onConfirm: () => void
+}
+
+const STATE_CHIP = {
+  draft: { label: '未确认', dot: 'hollow' as const },
+  confirmed: { label: '已确认', dot: 'filled' as const },
+  revising: { label: '修订未保存', dot: 'business' as const }
+}
+
+function stateDotStyle(kind: 'hollow' | 'filled' | 'business'): CSSProperties {
+  const base: CSSProperties = { width: 6, height: 6, borderRadius: '50%', flex: 'none', boxSizing: 'border-box' }
+  if (kind === 'hollow') return { ...base, border: `1px solid ${token.textSecondary}` }
+  // 成功的绿色在浅色 L2 底上只有 1.94:1（图形需 3:1），已确认改用中性反色实心点：
+  // 状态由文案 + 圆点形状承载，颜色只在达标的修订态用。
+  return { ...base, background: kind === 'business' ? token.stateBusiness : token.textPrimary }
+}
+
+/** 状态芯片：图形通道（圆点）表状态，文字恒 label-primary；不靠状态色写字。 */
+function StateChip(props: { state: PlanState }): ReturnType<typeof h> {
+  const meta = STATE_CHIP[props.state]
+  return h(
+    'span',
+    {
+      style: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        height: 24,
+        padding: '0 8px',
+        boxSizing: 'border-box',
+        borderRadius: 'var(--ws-radius-sm)',
+        background: token.surfaceInset,
+        flex: 'none'
+      }
+    },
+    h('span', { 'aria-hidden': 'true', style: stateDotStyle(meta.dot) }),
+    h(Text, { size: 12, weight: 500, lineHeight: 16 }, meta.label)
+  )
+}
+
+/**
+ * 预设页的提交带：状态在左、动作在右，与第一行导航共用页头。
+ * 这条带替代了原来压在页尾的底栏——确认动作和它描述的对象（画布）在同一屏顶部。
+ */
+export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
+  const detail = props.notice
+    ?? (props.empty
+      ? '从左侧目录加入插件，或在画布上拖入'
+      : props.state === 'confirmed' ? `工具描述与提示已生效 · ${props.stats}` : props.stats)
+  const alerting = props.noticeRole === 'alert' && props.notice !== null
+  const confirmLabel = props.state === 'confirmed' ? '已确认' : props.state === 'revising' ? '保存修订' : '确认并开始'
+
+  const actions = h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 4,
+        flex: props.mobile ? '1 1 100%' : 'none',
+        justifyContent: props.mobile ? 'space-between' : 'flex-end',
+        marginLeft: 'auto'
+      }
+    },
+    h(Button, {
+      variant: 'text',
+      onClick: props.onUndo,
+      disabled: !props.undoable,
+      style: { height: 28, padding: '0 8px' },
+      children: '撤销'
+    }),
+    props.state === 'revising'
+      ? h(Button, {
+          variant: 'text',
+          onClick: props.onReset,
+          style: { height: 28, padding: '0 8px' },
+          children: '放弃修订'
+        })
+      : null,
+    h('span', { style: { width: 8, flex: 'none' } }),
+    h(Button, {
+      variant: 'primary',
+      loading: props.saving,
+      disabled: props.empty || props.state === 'confirmed',
+      // 已确认时主按钮退成「状态」：勾 + 已确认，禁用但不消失，位置不跳
+      icon: props.state === 'confirmed' ? 'check' : undefined,
+      onClick: props.onConfirm,
+      style: { minWidth: 104 },
+      children: confirmLabel
+    })
+  )
+
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        flexWrap: props.mobile ? 'wrap' : 'nowrap',
+        alignItems: 'center',
+        gap: 8,
+        width: '100%',
+        minWidth: 0
+      }
+    },
+    h(
+      'div',
+      {
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          minWidth: 0,
+          flex: props.mobile ? '1 1 100%' : '1 1 auto'
+        }
+      },
+      h(StateChip, { state: props.state }),
+      h(
+        'span',
+        {
+          role: props.noticeRole,
+          'aria-live': props.noticeRole === 'alert' ? 'assertive' : 'polite',
+          title: detail,
+          style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }
+        },
+        alerting ? h(Icon, { name: 'warning', size: 12, style: { color: token.stateError, flex: 'none' } }) : null,
+        h(Text, {
+          size: 12,
+          tone: props.notice === null ? 'secondary' : 'primary',
+          style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }
+        }, detail)
+      )
+    ),
+    actions
+  )
 }
 
 function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
   if (plan === null) return []
   return plan.entries.map(entry => ({
     plugin: entry.plugin,
-    instanceId: entry.instance?.id ?? null,
-    readOnly: entry.readOnly === true,
-    hint: entry.hint ?? ''
+    targets: (entry.instances ?? (entry.instance === undefined ? [] : [entry.instance])).map(target => ({
+      id: target.id,
+      children: [...(target.children ?? [])],
+    })),
+    hint: entry.hint ?? '',
+    fields: entry.fields ?? {},
+    recordVisible: entry.recordVisible !== false,
   }))
 }
 
-export function Page(props: PluginPageContext): ReturnType<typeof h> {
+function defaultFields(fields: CatalogEntry['fields']): Record<string, WorksetPlanFieldValue> {
+  const values: Record<string, WorksetPlanFieldValue> = {}
+  for (const field of fields ?? []) if (field.default !== undefined) values[field.key] = field.default
+  return values
+}
+
+export type WorksetPlanPageProps = PluginPageContext & {
+  readonly worksetView?: WorksetView
+  readonly onViewChange?: (next: WorksetView) => void
+}
+
+export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const sessionId = props.conversationId
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -135,14 +344,27 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const [history, setHistory] = useState<DraftEntry[][]>([])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const [canvasWidth, setCanvasWidth] = useState(0)
+  // 点阵铺满可见画布：高度不再只跟内容走，否则下方会露出一块没有点阵的空白
+  const [canvasHeight, setCanvasHeight] = useState(0)
+  const [templateMode, setTemplateMode] = useState<TemplatePanelMode | 'closed'>('closed')
+  const [templateList, setTemplateList] = useState<TemplateList | null>(null)
+  const [templateLoading, setTemplateLoading] = useState(false)
+  const [templateError, setTemplateError] = useState<string | null>(null)
+  const [templateName, setTemplateName] = useState('')
+  const [templateNote, setTemplateNote] = useState('')
+  const [templateApplying, setTemplateApplying] = useState<{ readonly template: WorksetTemplate; readonly issues: readonly TemplateIssue[] } | null>(null)
 
   useEffect(() => {
     const element = canvasRef.current
     if (element === null) return
     setCanvasWidth(element.clientWidth)
+    setCanvasHeight(element.clientHeight)
     const observer = new ResizeObserver(records => {
       const box = records[0]
-      if (box !== undefined) setCanvasWidth(box.contentRect.width)
+      if (box !== undefined) {
+        setCanvasWidth(box.contentRect.width)
+        setCanvasHeight(box.contentRect.height)
+      }
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -192,18 +414,24 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
   const selectedDraft = selected === null ? null : (draft.find(item => item.plugin === selected) ?? null)
   const previewEntry = preview === null ? null : (byPlugin.get(preview) ?? null)
 
-  const positions = useMemo(() => layout(draft.length, canvasWidth > 0 ? canvasWidth : 800), [draft.length, canvasWidth])
-  const dotsHeight = positions.length === 0
-    ? 400
-    : (positions[positions.length - 1]?.y ?? 0) + METRICS.blockHeight + 48
+  const positions = useMemo(() => layoutBlocks(draft.length, canvasWidth), [draft.length, canvasWidth])
+  const slot = nextSlot(draft.length, canvasWidth)
+  // 点阵至少铺满可见画布；内容超出时再跟着内容长
+  const dotsHeight = Math.max(
+    400,
+    canvasHeight,
+    (positions[positions.length - 1]?.y ?? 0) + METRICS.blockHeight,
+    slot.y + METRICS.blockHeight
+  ) + 48
 
-  const filtered = entries.filter(entry => {
-    if (query.trim() === '') return true
-    const needle = query.trim().toLowerCase()
-    return entry.displayName.toLowerCase().includes(needle)
-      || entry.plugin.toLowerCase().includes(needle)
-      || entry.tools.some(tool => tool.toLowerCase().includes(needle))
-  })
+  const needle = query.trim().toLowerCase()
+  const filtered = needle === ''
+    ? entries
+    : entries.filter(entry =>
+        entry.displayName.toLowerCase().includes(needle)
+        || entry.plugin.toLowerCase().includes(needle)
+        || entry.tools.some(tool => tool.toLowerCase().includes(needle))
+      )
 
   const commit = (next: DraftEntry[]): void => {
     setHistory(current => nextHistoryOnCommit(current, draft))
@@ -212,7 +440,15 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
 
   const add = (plugin: string): void => {
     if (joined.has(plugin)) return
-    commit([...draft, { plugin, instanceId: null, readOnly: false, hint: '' }])
+    const catalog = entries.find(entry => entry.plugin === plugin) ?? null
+    const targets = defaultTargets(targetOptions(catalog))
+    commit([...draft, {
+      plugin,
+      targets,
+      hint: '',
+      fields: defaultFields(catalog?.fields),
+      recordVisible: true,
+    }])
     setSelected(plugin)
     setPreview(null)
   }
@@ -237,7 +473,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     setPreview(next.preview)
   }
 
-  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'instanceId' | 'readOnly' | 'hint'>>): void => {
+  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'targets' | 'hint' | 'fields' | 'recordVisible'>>): void => {
     setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
   }
 
@@ -257,8 +493,21 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
 
   const submit = async (): Promise<void> => {
     if (draft.length === 0 || saving) return
+    for (const item of draft) {
+      const catalog = byPlugin.get(item.plugin)
+      const { issues } = validateFieldValues(catalog?.fields ?? [], item.fields)
+      const issue = issues[0]
+      if (issue !== undefined) {
+        setSelected(item.plugin)
+        setPreview(null)
+        setNotice(issue.message)
+        setNoticeRole('alert')
+        return
+      }
+    }
     setSaving(true)
     setNotice(null)
+    let confirmed = false
     try {
       const response = await fetch('/plugins/workset/confirm', {
         method: 'POST',
@@ -269,9 +518,15 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
           environment: ENV,
           entries: draft.map(item => ({
             plugin: item.plugin,
-            ...(item.instanceId === null ? {} : { instance: { id: item.instanceId } }),
-            ...(item.readOnly ? { readOnly: true } : {}),
-            ...(item.hint.trim() === '' ? {} : { hint: item.hint })
+            ...(item.targets.length === 0 ? {} : {
+              instances: item.targets.map(target => ({
+                id: target.id,
+                ...(target.children === undefined || target.children.length === 0 ? {} : { children: target.children }),
+              })),
+            }),
+            ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
+            ...(Object.keys(item.fields).length === 0 ? {} : { fields: item.fields }),
+            ...(item.recordVisible ? {} : { recordVisible: false }),
           })),
           injectedTools: []
         })
@@ -290,6 +545,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       setHistory(outcome.history)
       setNotice(outcome.notice)
       setNoticeRole(outcome.noticeRole)
+      confirmed = true
     } catch (err) {
       const message = err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '保存失败'
       const outcome = confirmOutcome({ draft, committed, history }, { kind: 'error', message })
@@ -299,111 +555,188 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
       setNoticeRole(outcome.noticeRole)
     } finally {
       setSaving(false)
+      if (confirmed) props.onViewChange?.('record')
     }
   }
 
-  const revChip = record === null
-    ? null
-    : h('span', {
-        style: {
-          padding: '2px 8px',
-          borderRadius: token.radiusSm,
-          border: `${METRICS.stroke}px solid ${token.border}`,
-          fontFamily: "'SFMono-Regular', ui-monospace, monospace",
-          fontSize: 11,
-          color: token.textSecondary
-        }
-      }, `rev ${record.revision}`)
+  const currentSnapshot = (): TemplateSnapshot => ({
+    version: 1,
+    environment: ENV,
+    entries: draft.map(item => ({
+      plugin: item.plugin,
+      instances: item.targets,
+      ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
+      recordVisible: item.recordVisible,
+      fields: item.fields,
+    })),
+  })
 
-  const topbar = h(
-    'header',
-    {
-      style: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        height: mobile ? METRICS.topbarHeightMobile : METRICS.topbarHeight,
-        padding: mobile ? '0 16px' : '0 24px',
-        flex: 'none',
-        borderBottom: `${METRICS.stroke}px solid ${token.border}`
-      }
-    },
-    h(Text, { size: 15, weight: 500 }, '工作集 · 预设'),
-    revChip,
-    h('span', { style: { flex: 1 } }),
-    h('span', { style: { width: mobile ? 140 : 240 } },
-      h(Select, {
-        label: '目标环境',
-        placeholder: '选择环境',
-        value: ENV.id,
-        width: '100%',
-        disabled: true,
-        options: [{ value: ENV.id, label: ENV.displayName, sub: '宿主只提供本机环境' }],
-        onChange: () => {}
-      })
-    )
-  )
+  const openTemplates = async (): Promise<void> => {
+    setTemplateMode('pick')
+    setTemplateError(null)
+    setTemplateLoading(true)
+    try {
+      setTemplateList(await loadTemplates(sessionId))
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '读取模板失败')
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
 
-  const catalog = h(
-    'section',
-    {
-      'aria-label': '插件目录',
-      style: {
-        display: 'flex',
-        flexDirection: 'column',
-        minHeight: 0,
-        background: token.surfacePanel,
-        borderRight: mobile ? 'none' : `${METRICS.stroke}px solid ${token.border}`,
-        borderRadius: mobile ? 0 : 'var(--ws-radius-lg)',
-        width: threeCol || mobile ? undefined : 215
-      }
-    },
-    h('div', { style: { padding: '12px 12px 8px' } },
-      h('input', {
-        value: query,
-        onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
-        placeholder: '搜索插件或工具',
-        'aria-label': '搜索插件或工具',
-        style: {
-          width: '100%',
-          height: METRICS.controlHeight,
-          boxSizing: 'border-box',
-          padding: '0 10px',
-          borderRadius: 'var(--ws-radius-md)',
-          border: `${METRICS.stroke}px solid ${token.border}`,
-          background: token.surfaceInset,
-          color: token.textPrimary,
-          fontFamily: 'inherit',
-          fontSize: 13,
-          outline: 'none'
-        }
+  const openSaveTemplate = (): void => {
+    if (draft.length === 0) {
+      setNotice('先在画布加入插件，再保存为模板')
+      setNoticeRole('alert')
+      return
+    }
+    setTemplateName('')
+    setTemplateNote('')
+    setTemplateError(null)
+    setTemplateMode('save')
+  }
+
+  const saveCurrentTemplate = async (): Promise<void> => {
+    if (templateName.trim() === '' || templateLoading) return
+    setTemplateLoading(true)
+    setTemplateError(null)
+    try {
+      const next = await saveTemplate(sessionId, {
+        name: templateName.trim(),
+        ...(templateNote.trim() === '' ? {} : { note: templateNote.trim() }),
+        snapshot: currentSnapshot(),
       })
-    ),
-    h('ul', { role: 'list', style: { listStyle: 'none', margin: 0, padding: '0 0 8px', overflow: 'auto', minHeight: 0, flex: 1 } },
-      filtered.length === 0
-        ? h('div', { style: { padding: 16 } }, h(Text, { size: 12, tone: 'secondary' }, '没有匹配的插件。'))
-        : filtered.map(entry =>
-            h(CatalogRow, {
-              key: entry.plugin,
-              entry,
-              joined: joined.has(entry.plugin),
-              previewing: preview === entry.plugin,
-              mobile,
-              onToggle: clickRow,
-              onDragStart: () => {},
-              onDragEnd: () => {}
+      setTemplateList(next)
+      setTemplateMode('pick')
+      setNotice(`已保存模板「${templateName.trim()}」`)
+      setNoticeRole('status')
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '保存模板失败')
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
+
+  const applyTemplate = (template: WorksetTemplate): void => {
+    const result = buildTemplateDraft(template, entries, ENV)
+    setTemplateApplying({ template, issues: result.issues })
+    setTemplateMode('apply')
+    setTemplateError(null)
+  }
+
+  const confirmApplyTemplate = (): void => {
+    const applying = templateApplying
+    if (applying === null) return
+    const result = buildTemplateDraft(applying.template, entries, ENV)
+    commit([...result.entries])
+    setSelected(null)
+    setPreview(null)
+    setTemplateMode('closed')
+    setTemplateApplying(null)
+    const count = result.entries.length
+    setNotice(result.issues.length === 0
+      ? `已应用模板「${applying.template.name}」· ${count} 个插件`
+      : `已应用模板「${applying.template.name}」· ${count} 个插件；${templateSummary(result.issues)}`)
+    setNoticeRole(result.issues.length === 0 ? 'status' : 'alert')
+  }
+
+  const removeTemplate = async (template: WorksetTemplate): Promise<void> => {
+    if (!window.confirm(`删除模板「${template.name}」？项目内其他会话也将看不到它。`)) return
+    setTemplateLoading(true)
+    setTemplateError(null)
+    try {
+      setTemplateList(await deleteTemplate(sessionId, template.id))
+      setNotice(`已删除模板「${template.name}」`)
+      setNoticeRole('status')
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '删除模板失败')
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
+
+  // 第一行右侧：方案级操作（模板）→ 分隔 → 目标环境。环境只有一个且不可改，压成 160 宽。
+  const headerActions = h(
+    'div',
+    { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 'none' } },
+    h(Button, {
+      variant: 'text',
+      onClick: () => { void openTemplates() },
+      style: { height: 28, padding: '0 8px' },
+      children: '模板'
+    }),
+    h(Button, {
+      variant: 'text',
+      onClick: openSaveTemplate,
+      style: { height: 28, padding: '0 8px' },
+      children: '保存模板'
+    }),
+    h('span', {
+      'aria-hidden': 'true',
+      style: { width: METRICS.stroke, height: 20, background: token.border, margin: '0 8px', flex: 'none' }
+    }),
+    mobile
+      ? null
+      : h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' } },
+          h(Text, { size: 12, tone: 'secondary' }, '环境'),
+          h('span', { style: { width: 160 }, title: '宿主只提供本机环境' },
+            h(Select, {
+              label: '目标环境',
+              placeholder: '选择环境',
+              value: ENV.id,
+              width: '100%',
+              disabled: true,
+              options: [{ value: ENV.id, label: ENV.displayName }],
+              onChange: () => {}
             })
           )
-    ),
-    h('div', { style: { padding: '8px 12px 12px', borderTop: `${METRICS.stroke}px solid ${token.border}` } },
-      h(Text, { size: 12, tone: 'secondary' }, `${entries.length} 个插件 · ${joined.size} 已加入`))
+        )
   )
+
+  const topbar = h(WorksetTopbar, {
+    view: 'plan',
+    onViewChange: next => props.onViewChange?.(next),
+    mobile,
+    revision: record?.revision ?? null,
+    right: headerActions,
+    bar: h(PlanCommitBar, {
+      mobile,
+      state: planState,
+      notice,
+      noticeRole,
+      stats: footerStats(draft, byPlugin),
+      empty: draft.length === 0,
+      undoable: canUndo(history),
+      saving,
+      onUndo: undo,
+      onReset: reset,
+      onConfirm: () => { void submit() }
+    })
+  })
+
+  const registeredEntries = filtered.filter(entry => entry.source === 'registered')
+  const autoEntries = filtered.filter(entry => entry.source === 'auto')
+  const categoryGroups = groupCatalogByCategory(registeredEntries)
+
+  const catalog = h(CatalogPanel, {
+    query,
+    onQuery: setQuery,
+    registered: categoryGroups,
+    auto: autoEntries,
+    joined,
+    preview,
+    mobile,
+    onRow: clickRow
+  })
 
   const canvas = h(
     'div',
     {
       id: PLAN_CANVAS_ID,
-      style: { display: 'flex', minWidth: 0, minHeight: mobile ? 360 : 0, flex: 1, padding: mobile ? 0 : 16 }
+      // 画布就是第三张卡片：不再套 16px 内缩，三栏顶边 / 底边落在同一条线上。
+      style: { display: 'flex', minWidth: 0, minHeight: mobile ? 360 : 0, flex: 1 }
     },
     h(
       'div',
@@ -438,13 +771,13 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
           y: pos.y,
           selected: selected === item.plugin,
           state: 'normal',
-          instanceId: item.instanceId,
-          hintIneffective: item.hint.trim() !== '' && !item.readOnly ? false : undefined,
+          instanceId: targetSummary(item.targets, targetOptions(entry)),
+          // 「提示未生效」写后读回未接入（D-HINT-ECHO），不传 hintIneffective：恒不显示标记
           onSelect: (plugin: string) => { setSelected(plugin); setPreview(null) },
           onRemove: (plugin: string) => remove(plugin)
         })
       }),
-      h(PlaceholderBlock, { ...placeholderPosition(draft.length, positions), dragOver })
+      h(PlaceholderBlock, { ...slot, dragOver })
       ),
       h(CanvasNote, {}),
       mobile ? null : h(ZoomControls, {
@@ -455,63 +788,51 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     )
   )
 
+  const inspectorEntry = selectedEntry ?? previewEntry
+  const inspectorTargetOptions = targetOptions(inspectorEntry)
+  const inspectorTargetInvalid = selectedDraft?.targets.some(target => !inspectorTargetOptions.some(option => option.value === target.id)) ?? false
+
   const inspector = h(
     'div',
     {
       id: PLAN_INSPECTOR_ID,
       style: {
-        width: mobile ? undefined : 357,
+        width: mobile ? undefined : METRICS.inspectorWidth,
+        boxSizing: 'border-box',
         minHeight: 0,
         overflow: 'auto',
-        borderLeft: mobile ? 'none' : `${METRICS.stroke}px solid ${token.border}`,
-        borderTop: mobile ? `${METRICS.stroke}px solid ${token.border}` : 'none',
+        // 桌面三栏都是卡片：目录栏与检查器都有完整 0.5px 描边 + 12px 圆角；
+        // 移动端检查器贴在页尾，由外层容器的 borderTop 承担分隔，避免出现两条线。
+        border: mobile ? 'none' : `${METRICS.stroke}px solid ${token.border}`,
+        borderRadius: mobile ? 0 : 'var(--ws-radius-md)',
         background: token.surfacePanel
       }
     },
     h(Inspector, {
-      entry: selectedEntry ?? previewEntry,
-      instanceOptions: [],
-      instanceId: selectedDraft?.instanceId ?? null,
-      instanceInvalid: false,
+      entry: inspectorEntry,
+      instanceOptions: inspectorTargetOptions,
+      instanceId: selectedDraft?.targets[0]?.id ?? null,
+      targets: selectedDraft?.targets,
+      instanceInvalid: inspectorTargetInvalid,
       environmentUnreachable: false,
-      readOnly: selectedDraft?.readOnly ?? false,
       hint: selectedDraft?.hint ?? '',
+      fields: (selectedEntry ?? previewEntry)?.fields ?? [],
+      fieldValues: selectedDraft?.fields ?? defaultFields((selectedEntry ?? previewEntry)?.fields),
+      recordVisible: selectedDraft?.recordVisible ?? true,
       frozen: inspectorFrozen({ selected, preview }, saving),
       preview: preview !== null && selected === null,
-      onInstanceChange: (id: string) => { if (selected !== null) update(selected, { instanceId: id }) },
-      onReadOnlyChange: (next: boolean) => { if (selected !== null) update(selected, { readOnly: next }) },
-      onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) }
-    })
-  )
-
-  const footer = h(
-    'footer',
-    {
-      style: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        height: mobile ? METRICS.footerHeightMobile : METRICS.footerHeight,
-        padding: '0 16px',
-        flex: 'none',
-        borderTop: `${METRICS.stroke}px solid ${token.border}`
-      }
-    },
-    h('span', { role: noticeRole, 'aria-live': noticeRole === 'alert' ? 'assertive' : 'polite' },
-      h(Text, { size: 12, tone: 'secondary' },
-        notice ?? (planState === 'confirmed' ? '已确认 · 工具描述与提示已生效' : footerStats(draft, byPlugin)))),
-    h('span', { style: { flex: 1 } }),
-    planState === 'confirmed'
-      ? h(Button, { variant: 'text', onClick: () => props.actions?.openTab?.('record'), children: '查看执行记录' })
-      : null,
-    h(Button, { variant: 'text', onClick: undo, disabled: canUndo(history), children: '撤销' }),
-    planState === 'revising' ? h(Button, { variant: 'text', onClick: reset, children: '放弃修订' }) : null,
-    h(Button, {
-      variant: 'primary',
-      loading: saving,
-      disabled: draft.length === 0,
-      onClick: () => { void submit() },
-      children: planState === 'confirmed' ? '已确认' : planState === 'revising' ? '保存修订' : '确认并开始'
+      onInstanceChange: (id: string) => { if (selected !== null) update(selected, { targets: [{ id, children: [] }] }) },
+      onTargetsChange: (next) => { if (selected !== null) update(selected, { targets: next }) },
+      onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) },
+      onFieldChange: (key: string, value: WorksetPlanFieldValue | undefined) => {
+        if (selected === null) return
+        const current = selectedDraft?.fields ?? {}
+        const next = { ...current }
+        if (value === undefined) delete next[key]
+        else next[key] = value
+        update(selected, { fields: next })
+      },
+      onRecordVisibleChange: (next: boolean) => { if (selected !== null) update(selected, { recordVisible: next }) }
     })
   )
 
@@ -526,7 +847,7 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
               icon: 'plugin-tool-search',
               text: '目录里还没有插件',
               sub: '宿主没有可用的工具，或者工具名不在已知前缀里。',
-              action: h(Button, { variant: 'secondary', onClick: () => props.actions?.openTab?.('record'), children: '先看执行记录' })
+              action: h(Button, { variant: 'secondary', onClick: () => props.onViewChange?.('record'), children: '先看执行记录' })
             }))
         : h(
             'div',
@@ -549,6 +870,28 @@ export function Page(props: PluginPageContext): ReturnType<typeof h> {
     mobile
       ? h('div', { style: { padding: 16, borderTop: `${METRICS.stroke}px solid ${token.border}` } }, inspector)
       : null,
-    footer
+    templateMode !== 'closed'
+      ? h(TemplateDialog, {
+          mode: templateMode,
+          list: templateList,
+          loading: templateLoading,
+          error: templateError,
+          name: templateName,
+          note: templateNote,
+          draftCount: draft.length,
+          applying: templateApplying,
+          onClose: () => {
+            setTemplateMode('closed')
+            setTemplateApplying(null)
+            setTemplateError(null)
+          },
+          onName: setTemplateName,
+          onNote: setTemplateNote,
+          onSave: () => { void saveCurrentTemplate() },
+          onApply: applyTemplate,
+          onDelete: template => { void removeTemplate(template) },
+          onConfirmApply: confirmApplyTemplate,
+        })
+      : null
   )
 }

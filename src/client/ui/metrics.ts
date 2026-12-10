@@ -11,7 +11,7 @@ export const ROW_HEIGHT = {
   gantt: { desktop: 32, mobile: 36 },
   pill: { desktop: 28, mobile: 36 },
   collapsed: { desktop: 36, mobile: 44 },
-  catalog: { desktop: 44, mobile: 48 }
+  catalog: { desktop: 48, mobile: 56 }
 } as const
 
 export const METRICS = {
@@ -22,10 +22,14 @@ export const METRICS = {
   gutter: 24,
   colGap: 20,
 
+  /* 预设页三栏：目录 215 / 画布自适应 / 检查器 357 */
+  catalogWidth: 215,
+  inspectorWidth: 357,
+
   topbarHeight: 56,
   topbarHeightMobile: 48,
-  footerHeight: 64,
-  footerHeightMobile: 56,
+  /* 页头第二行（状态 + 提交动作）；底栏已并入此处，不再有 footerHeight */
+  commitBarHeight: 44,
 
   /* 执行记录页 */
   recordGrid: '1fr 360px',
@@ -103,8 +107,9 @@ export const ELLIPSIS = {
   monoTail: 6,
   monoMaxChars: 20,
   catalogNamePx: 100,
-  blockNamePx: 116,
-  blockInstancePx: 136,
+  /** 方块名 max-width：160 − 内边距 24 − 图标 16 − 间距 8 − 移除按钮 20（含 6px 间隙）= 92 */
+  blockNamePx: 92,
+  blockInstancePx: 106,
   instanceValuePx: 280,
   laneNamePx: 88
 } as const
@@ -126,7 +131,7 @@ export const HINT_LIMIT = {
 /** 虚拟化阈值（功能设计 §8）。 */
 export const VIRTUALIZE_AT = 200
 
-/** 泳道行数 = 插件数，恒定不滚动，不虚拟化。 */
+/** 泳道行数 = 调用数，一行一个块；不虚拟化。 */
 export const LANE_MAX_ROWS = 6
 
 /** 脱敏字段名规则（功能设计 §9）。 */

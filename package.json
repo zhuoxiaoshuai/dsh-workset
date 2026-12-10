@@ -1,10 +1,10 @@
 {
   "name": "dsh-workset",
-  "version": "0.1.7",
+  "version": "0.1.50",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.2-rc.2 <0.3.0"
+    "node": "^22.19.0 || >=24.0.0"
   },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -20,6 +20,9 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
     "lib",
     "src",
     "cordis.patch.yml",
@@ -27,15 +30,11 @@
   ],
   "pluginKit": {
     "pluginId": "workset",
-    "tabId": "plan",
+    "tabId": "workbench",
     "pages": [
       {
-        "id": "plan",
+        "id": "workbench",
         "entry": true
-      },
-      {
-        "id": "record",
-        "entry": false
       }
     ],
     "kind": "custom"

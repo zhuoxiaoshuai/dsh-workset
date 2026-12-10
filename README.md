@@ -15,7 +15,7 @@ DSH 的「工作集」插件：把一次任务要用的插件、实例、环境�
 - **记录页数据派生**：一轮的步骤与调用从日志重算（`src/workset/round.ts`）；请求头只给字段名与字节数（`src/workset/header.ts`）
 - **选项提供方接缝**：`ctx.worksetEntries.register(...)`
 
-页面侧：**执行记录页已按设计补齐**（`src/client/record-page.ts`）：顶栏视图切换 + 轮次下拉、常驻条三态与「回到当前」、>8 步折叠与提示、每步就地展开甘特、检查器三标签（参数/声明/请求头，`record-inspector.ts`）、>200 条虚拟列表、键盘与播报。预设页 `plan` 仍是空页。
+页面侧：**执行记录页已按设计补齐**（`src/client/record-page.ts`）：顶栏视图切换 + 轮次下拉、常驻条三态与「回到当前」、>8 步折叠与提示、每步就地展开甘特、检查器四标签（调用：概览/参数/结果/上下文；步骤：概览/输入/结果/上下文）、>200 条虚拟列表、键盘与播报；结果区消费宿主 typed `ToolResultView` 并提供全文浮层；轮次改动条读宿主 `workspace/changes` 汇总；交付产物可经 `present.open` 打开。预设页 `plan` 仍是空页。
 一致性对照与三处有意偏离见 [docs/ui-conformance.md](docs/ui-conformance.md)。
 
 接口契约见 [docs/host-contract.md](docs/host-contract.md)。
@@ -27,8 +27,8 @@ npm install
 npm run check          # 类型 + 测试 + 构建 + 产物契约
 npm run typecheck
 npm test
-npm pack               # 产出 dsh-workset-0.1.0.tgz
-dsh plugin --profile web add ./dsh-workset-0.1.0.tgz
+npm pack               # 产出 dsh-workset-0.1.48.tgz
+dsh plugin --profile web add ./dsh-workset-0.1.48.tgz
 ```
 
 ## 目录
@@ -47,3 +47,8 @@ test/                   宿主单测 + 页面注册冒烟
 - 写操作只走 JSON 路由；resource 路由只接受 GET/HEAD。
 - guard 内不抛错：采集或判断失败降级为放行并记日志，否则一次异常会拦下全部调用。
 - 记录读取一律过 `parsePlanData`，不信任日志里的旧 payload。
+
+
+## License
+
+[Apache-2.0](LICENSE) © 2026 刘帅卓。第三方组件与品牌图形见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；商标不在本许可范围内。

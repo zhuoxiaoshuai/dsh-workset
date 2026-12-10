@@ -153,7 +153,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactElement {
 /**
  * 横向虚拟化（顺序甘特的轨道区）。
  * 甘特行数通常不到十，行内不虚拟化；这里虚拟化的是「列」= 调用条。
- * 泳道不做虚拟化：行数 = 插件数，恒定不滚动。
+ * 泳道不做虚拟化：行数 = 调用数，不按插件合并。
  */
 export interface HorizontalVirtualProps<T> {
   items: readonly T[]

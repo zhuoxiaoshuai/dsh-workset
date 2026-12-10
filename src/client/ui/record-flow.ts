@@ -30,7 +30,7 @@ export interface CallRecord {
   /** 耗时（ms）。进行中/中断/未落盘时为 null —— 不虚构结束时间 */
   durationMs: number | null
   /** 被拦下时的错误码 */
-  blockCode?: 'ENV_MISMATCH' | 'INSTANCE_MISMATCH' | 'INSTANCE_UNKNOWN' | 'APPROVAL_DENIED'
+  blockCode?: string
   /** 桥接调用经 ctx.tools.execute 不带 log → 未落盘 */
   unlogged?: boolean
 }
@@ -53,6 +53,19 @@ export interface CallPillProps {
   mobile: boolean
   onSelect: (seq: number) => void
   pillRef?: (el: HTMLButtonElement | null) => void
+}
+
+/**
+ * 调用胶囊同时落在步骤框的点击区域里。步骤框的 onClick 会清空 selectedSeq，
+ * 所以调用选择必须阻止冒泡，否则永远只能看到「本步结果」。
+ */
+export function selectCallFromPill(
+  event: { stopPropagation(): void },
+  onSelect: (seq: number) => void,
+  seq: number
+): void {
+  event.stopPropagation()
+  onSelect(seq)
 }
 
 export function CallPill(props: CallPillProps): ReactElement {
@@ -110,7 +123,8 @@ export function CallPill(props: CallPillProps): ReactElement {
       type: 'button',
       'aria-current': props.selected ? 'true' : undefined,
       'aria-describedby': descId,
-      onClick: () => props.onSelect(c.seq),
+      // 调用条位于步骤框的点击区域内；不拦截冒泡会被步骤级选择覆盖成「本步结果」。
+      onClick: (event: { stopPropagation(): void }) => selectCallFromPill(event, props.onSelect, c.seq),
       style: {
         position: 'relative',
         display: 'flex',
@@ -164,6 +178,8 @@ export interface StepNodeProps {
   selectedCallSeq: number | null
   mobile: boolean
   expanded: boolean
+  /** 纵向流程里铺满可用宽度；横向流程保持固定宽度以便并排。 */
+  fill?: boolean
   onSelect: (index: number) => void
   onSelectCall: (seq: number) => void
   onToggleExpand: (index: number) => void
@@ -231,7 +247,9 @@ export function StepNode(props: StepNodeProps): ReactElement {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onSelect(s.index) }
         },
         style: {
-          width: props.expanded ? METRICS.stepWidthExpanded : METRICS.stepWidth,
+          width: props.fill ? '100%' : (props.expanded ? METRICS.stepWidthExpanded : METRICS.stepWidth),
+          maxWidth: props.fill ? 560 : undefined,
+          boxSizing: 'border-box',
           borderRadius: 'var(--dsw-radius-lg, 12px)',
           background: token.surfacePanel,
           border: `${borderWidth}px ${borderStyle} ${borderColor}`,
@@ -309,7 +327,28 @@ export function StepNode(props: StepNodeProps): ReactElement {
  * 箭头 aria-hidden，但条数标注文本必须同时出现在步骤框的 aria-describedby 中，
  * 否则读屏用户丢失「2 条失败结果」。
  */
-export function Edge(props: { label?: { text: string; failed: boolean }; length: number }): ReactElement {
+export function Edge(props: { label?: { text: string; failed: boolean }; length: number; orientation?: 'horizontal' | 'vertical' }): ReactElement {
+  if (props.orientation === 'vertical') {
+    return h(
+      'div',
+      {
+        role: 'presentation',
+        'aria-hidden': 'true',
+        style: { display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0 2px 24px' }
+      },
+      h(
+        'svg',
+        { width: 16, height: 28, viewBox: '0 0 16 28', style: { display: 'block', flex: 'none' } },
+        h('line', { x1: 8, y1: 0, x2: 8, y2: 22, stroke: token.textSecondary, strokeWidth: 1 }),
+        h('polygon', { points: '8,28 5,22 11,22', fill: token.textSecondary })
+      ),
+      props.label
+        ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+            props.label.failed ? h(Icon, { name: 'cross', size: 12, style: { color: token.stateError } }) : null,
+            h(Text, { size: 12, weight: props.label.failed ? 500 : 400, tone: props.label.failed ? 'primary' : 'secondary' }, props.label.text))
+        : null
+    )
+  }
   const L = props.length
   const mid = L / 2
   return h(

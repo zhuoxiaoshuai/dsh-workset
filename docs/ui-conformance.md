@@ -50,7 +50,7 @@
 | 每步「展开甘特」就地铺开，不换视图 | 符合 | `expandedStep` + `StepGantt`；折叠行 `onToggleExpand` 内联铺开（`record-page.ts:454,513-551`、`record-flow.ts:277-300`） | FE §5 L145 |
 | 顶栏整轮视图切换（流程 / 时序） | 符合 | `Segmented` + `view` 状态（`record-page.ts:333-340`） | FE §5 L139 |
 | 轮次下拉：历史轮按页加载 | 偏差（未消解，D3） | `GET /plugins/workset/rounds`（`routes.ts:109-118`）；`listRounds`（`round.ts:267-289`）一次遍历全部事件，无 `before/limit` 分页参数。归类 deferred D-PAGINATION | HOST §1 L58；D3（§6.1） |
-| 时序视图：行 = 插件（≤6）、时间轴 sticky、缩放不改变字号 | 偏差（≤6 行截断未做；其余符合） | 时间轴 sticky top 0、刻度 11px 不随缩放（`record-timeline.ts:57-105`；FE §5 L147）；`LANE_MAX_ROWS=6` 已定义但 `LaneView` 未做 6 行截断 / 上限判断（`record-timeline.ts:379-473`），插件数 >6 时行高累加、可纵向滚动 | FE §5 L146、L173（D-LANE） |
+| 时序视图：时间轴 sticky、缩放不改变字号 | 符合（按用户反馈改为一行一次调用） | 时间轴 sticky top 0、刻度 11px 不随缩放（`record-timeline.ts:57-105`）；`Lanes` 现按 `tool/call` 一行一个块，同插件也分行（`record-page.ts:160-203`）；原 `LANE_MAX_ROWS=6` 插件行上限不再适用 | FE §5 L146、L173（D-LANE 已由新口径覆盖） |
 | 调用 >200 条启用虚拟列表，移动端不降级 | 符合（压测 blocked） | `record-page.ts:50` `VIRTUALIZE_AT=200`；`virtual-list.ts:37-151` 行高 32 固定；200 / 1000 条帧时间、内存、焦点恢复属装机验收 | FE §5 L160；D-LOADTEST（§9） |
 | 检查器固定栏非抽屉；标签条 36px（移动 40） | 符合（移动浮层 deferred） | `record-inspector.ts` `TabBar`；测试 `inspector exposes three tabs and switches wording by level`；移动底部浮层条目见 FE §9 | FE §5 L151；FE §9 L257 |
 | 三标签：参数 / 声明 / 请求头；步骤级首标签叫「输入」 | 符合（步骤级输入补条目缺失） | 调用级「参数 / 声明 / 请求头」、步骤级「输入」按 `level` 切文案（`record-inspector.ts:19-20,211-214`）；步骤级「输入」三类条目（上一步结果条数、本步用户消息、注入集变化）未实现 | FE §5 L150、L162（D-INPUT） |
@@ -102,16 +102,16 @@
 | D4 | 目录靠工具名前缀自动发现：六个插件都没注册 `ctx.worksetEntries.register`，目录会空、预设页不可用；宿主按 `ctx.tools.definitions()` 前缀归组；正式注册一旦出现，注册声明压过自动发现；未识别工具落进「工具」组 | 仍如此。前缀自动发现为过渡兜底；注册优先的合并逻辑在位；六件平行插件包不在本仓库，未注册 | **未消解**。blocked（待对方接入，D-PLUGINS） | `src/workset/discover.ts:21-76` 前缀归组、`:79-95` `mergeCatalog` 注册压过自动发现；测试 `plan-page.test.mjs` `目录自动发现按命名空间归组，未知一律收进「其他工具」`、`正式注册的插件压过自动发现`；HOST §9 B4 | 代价：分组为启发式，未识别工具落「其他工具」；注入集派生为空、实例级核对不生效，guard 当前近乎空转（HOST §3 L109）。触发条件：各插件按 `host-contract.md` §5 声明 `plugin / group / tools / instances / instanceArg / validate` |
 | D5 | 环境只有「本机」：alpha.2/alpha.4 都没有 environments 服务包，宿主只暴露 `ToolExecution.environment`，没有可枚举的环境注册表；预设页顶栏保留环境控件但置灰，固定 `local` | 仍如此。环境选择器固定 `local / 本机`，`disabled: true`；无环境枚举与可达性置灰 | **未消解**。blocked（D-ENV） | `src/workset/types.ts:9` `LOCAL_ENVIRONMENT_ID = 'local'`；`src/client/plan-page.ts:58` `ENV`、`:334-343` Select `disabled: true`；HOST §9 B2 | 代价：跨环境错配只能靠 guard 事后拦截；环境切换确认浮层未实现（FE §4 L129）。触发条件：environments 服务包落地后接枚举与置灰 |
 | D6 | 实例段空态：`WorksetEntry.validate` 只在注册表里，没有 HTTP 出口，预设页拿不到实例有效性；检查器实例控件显示空态，画布方块不出现「实例失效」红点 | 仍如此。`validate` 仅注册表内存态，六条路由无 validate 出口；页面 `instanceOptions: []` / `instanceInvalid: false` / `environmentUnreachable: false` 硬编码 | **未消解**。blocked（D-VALIDATE） | `src/workset/entries.ts:26,58`；`src/workset/routes.ts` 六条路由无实例校验出口；`src/client/plan-page.ts:433-436`；HOST §9 B6 | 代价：失效实例需用户肉眼核对；画布无「实例失效」红点；阻断原因列表不可读、不可定位（backlog P2-17）。触发条件：实例注册表 HTTP 出口落地后接红点与重选文案 |
-| D7 | 预设页与记录页互跳：确认后底栏给「查看执行记录」，记录页空态给「先去配置预设」，两处都走 `actions.openTab('record' | 'plan')` | 仍在，功能在位（保留，非偏离） | **保留（未消解一说不适用；交互链路仍存在）** | `src/client/plan-page.ts:505`「查看执行记录」→ `openTab('record')`；`src/client/plan-page.ts:529` 目录空态「先看执行记录」；`src/client/record-page.ts:438`「先去配置预设」→ `openTab('plan')` | 记录页「无已确认方案」独立分支与去预设动作属 backlog P1-17（FE §8 L233）；互跳链路本身无后续改动 |
+| D7 | 预设页与记录页互跳：确认后进「执行记录」、记录页空态回「先去配置预设」，两处都走 `actions.openTab('record' | 'plan')` | 仍在，功能在位（2026-12-09 底栏合并后，「查看执行记录」按钮取消，改由页头「执行记录」页签承接） | **保留（未消解一说不适用；交互链路仍存在）** | `src/client/view-tabs.ts`「执行记录」页签 → `onViewChange('record')`；`src/client/plan-page.ts` 目录空态「先看执行记录」；`src/client/record-page.ts`「先去配置预设」→ `openTab('plan')` | 记录页「无已确认方案」独立分支与去预设动作属 backlog P1-17（FE §8 L233）；互跳链路本身无后续改动 |
 
-### 6.2 D8 readOnly 未进执行期 guard 强制执行（本轮新增）
+### 6.2 D8 readOnly 未进执行期 guard 强制执行（已消解：条目级只读整体删除）
 
-- **现状**：记录里存了 `readOnly`（`src/workset/types.ts:22-32`），提示段也渲染只读行（`src/workset/prompt.ts:26-29`）；guard 三层（环境 → 实例 → 未声明）不读取 `planned.readOnly`，不据此拦任何写操作。
-- **是否已消解**：**未消解**（明确不做项，design-gap-plan §3.1 D8）。HOST §3 L103 记为缺失。
-- **原因**：插件声明 schema 没有读写工具分类信号；按工具名前缀启发式判定查询 / 写操作会误杀只读查询；契约 §4 三层核对本就没有只读层。只读继续只作为提示段文案与记录字段。
-- **代价**：勾了只读的条目，其工具在环境 / 实例核对通过后仍可执行；只读约束只落在模型提示，不构成硬拦截。
-- **触发条件**：平行插件在声明里补读写工具清单（`READ_ONLY` 工具名集合）后，再在 guard 加只读核对层。
-- **依据**：`src/workset/guard.ts:47-61` 全文件无 `readOnly` 字段访问；`prompt.ts:26-29` 只读行渲染；HOST §3 L103；功能 §4.4 L116。
+- **现状**：条目级「权限 / 只读」段、`WorksetPlanEntry.readOnly`、提示段只读行已于 2026-12-09 全部删除。guard 三层（环境 → 实例 → 未声明）不含只读层，这在删除后成为设计本身。
+- **是否已消解**：**已消解（不再适用）**。原 D8 的前提是"页面提供只读开关但不生效"，开关已不存在。
+- **原因**：插件声明 schema 没有读写工具分类信号；按工具名前缀启发式判定查询 / 写操作会误杀只读查询。写操作限制归插件工具层与审批策略。
+- **代价**：无（不再向用户提供无法兑现的承诺）。
+- **触发条件**：若将来需要"写操作白名单"，应由插件声明按工具给出读写分类，再在 guard 加核对层；不要恢复条目级开关。
+- **依据**：全仓无 `readOnly` 字段访问；`guard.ts` 三层不含只读层。
 
 ### 6.3 D9 确认时未写模型可见 `user/message` 摘要（本轮新增）
 
@@ -145,7 +145,7 @@
   - `点未加入行：进入预览只读态，draft 长度不变`；
   - `点已加入行：选中画布方块，不移除、draft 不变`；
   - `点画布空白：selected 与 preview 同时清空`；
-  - `预览前后底栏统计字符串不变`；
+  - `预览前后提交带统计字符串不变`；
   - `统计只由 draft 推导，预览插件不计入工具数`。
 
 **关联本轮修复**：R-03（`c3be0ac`）预览态恒只读、confirmed 可编辑进 revising；R-04（`5043447`）确认失败回滚草稿；R-06（`466f7bc`）占位块恒留一个。

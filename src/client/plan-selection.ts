@@ -10,6 +10,7 @@
  * 再由 plan-page.ts 把结果接到 useState；这样纯函数可以被单测直接覆盖。
  */
 import type { CatalogEntry } from './ui/plan-canvas.ts'
+import type { WorksetPlanFieldValue } from '../workset/types.ts'
 
 export interface Selection {
   /** 画布上已选中的方块（可编辑实例 / 权限 / 决策提示） */
@@ -46,15 +47,29 @@ export function inspectorFrozen(selection: Selection, planFrozen: boolean): bool
   return selection.preview !== null || planFrozen
 }
 
-/** 草稿条目口径（与 plan-page 的 DraftEntry 四字段一致）。 */
+/** 草稿条目口径（与 plan-page 的 DraftEntry 一致；instanceId 仅为旧测试/旧调用兼容）。 */
 export interface DraftLike {
   readonly plugin: string
-  readonly instanceId: string | null
-  readonly readOnly: boolean
+  readonly targets?: readonly { readonly id: string; readonly children?: readonly string[] }[]
+  readonly instanceId?: string | null
   readonly hint: string
+  readonly fields?: Readonly<Record<string, WorksetPlanFieldValue>>
+  readonly recordVisible?: boolean
 }
 
 export type PlanState = 'draft' | 'confirmed' | 'revising'
+
+function stableFields(fields: Readonly<Record<string, WorksetPlanFieldValue>> | undefined): string {
+  if (fields === undefined) return ''
+  return JSON.stringify(Object.keys(fields).sort().map(key => [key, fields[key]]))
+}
+
+function stableTargets(entry: DraftLike): string {
+  const targets = entry.targets ?? (entry.instanceId === undefined || entry.instanceId === null ? [] : [{ id: entry.instanceId, children: [] }])
+  return JSON.stringify(targets
+    .map(target => [target.id, [...(target.children ?? [])].sort()])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
+}
 
 function sameDraftEntries(a: readonly DraftLike[], b: readonly DraftLike[]): boolean {
   if (a.length !== b.length) return false
@@ -62,13 +77,14 @@ function sameDraftEntries(a: readonly DraftLike[], b: readonly DraftLike[]): boo
     const other = b[index]
     return other !== undefined
       && entry.plugin === other.plugin
-      && entry.instanceId === other.instanceId
-      && entry.readOnly === other.readOnly
+      && stableTargets(entry) === stableTargets(other)
       && entry.hint.trim() === other.hint.trim()
+      && stableFields(entry.fields) === stableFields(other.fields)
+      && (entry.recordVisible !== false) === (other.recordVisible !== false)
   })
 }
 
-/** 草稿与已提交方案是否有差异：按 plugin / instanceId / readOnly / hint 四字段比对。 */
+/** 草稿与已提交方案是否有差异：按插件、实例、提示、业务参数、记录开关比对。 */
 export function isDirty(draft: readonly DraftLike[], committed: readonly DraftLike[]): boolean {
   return !sameDraftEntries(draft, committed)
 }
@@ -99,13 +115,19 @@ export function nextHistoryOnUndo<T>(current: readonly T[]): T[] {
 }
 
 /** 确认动作的两种结果：成功带回方案修订号，失败带回可读错误信息。 */
-export type ConfirmResult =
-  | { readonly kind: 'success'; readonly plan: { readonly revision: number } }
-  | { readonly kind: 'error'; readonly message: string }
+export interface ConfirmResult {
+  readonly kind: 'success'
+  readonly plan: { readonly revision: number }
+}
+export interface ConfirmErrorResult {
+  readonly kind: 'error'
+  readonly message: string
+}
+export type ConfirmOutcomeResult = ConfirmResult | ConfirmErrorResult
 
-export interface ConfirmOutcome {
-  readonly draft: DraftLike[]
-  readonly history: DraftLike[][]
+export type ConfirmOutcome<T extends DraftLike = DraftLike> = {
+  readonly draft: T[]
+  readonly history: T[][]
   readonly notice: string
   readonly noticeRole: 'status' | 'alert'
 }
@@ -114,10 +136,10 @@ export interface ConfirmOutcome {
  * 确认结果收口：成功保持草稿、清空历史、以 status 播报修订号；
  * 失败回滚到已提交草稿、清空历史、以 alert 播报错误，不产生半成品修订。
  */
-export function confirmOutcome(
-  state: { readonly draft: readonly DraftLike[]; readonly committed: readonly DraftLike[]; readonly history: readonly DraftLike[][] },
-  result: ConfirmResult
-): ConfirmOutcome {
+export function confirmOutcome<T extends DraftLike>(
+  state: { readonly draft: readonly T[]; readonly committed: readonly T[]; readonly history: readonly T[][] },
+  result: ConfirmResult | ConfirmErrorResult
+): ConfirmOutcome<T> {
   if (result.kind === 'success') {
     return {
       draft: [...state.draft],

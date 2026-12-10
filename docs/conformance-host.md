@@ -12,9 +12,9 @@
 
 宿主侧六条 JSON 路由、`plugin:workset/plan` 记录形状与读回校验、guard 三层骨架、提示词段（name/order/retirement）、round/rounds/header 派生口径，与 `docs/host-contract.md` 及功能设计 §6/§7 的主体口径一致；`test/host.test.mjs` 18 条断言（改造前快照；R-05/R-07/R-08 新增后当前为 22 条）覆盖记录校验、hint 裁剪、环境/实例 guard、提示段渲染、revision 派生、round 配对与状态优先级、轮次索引、请求头摘要脱敏。
 
-静态比对发现的主要缺口集中在四处：
+静态比对发现的主要缺口集中在四处（其中第 1 条已于 2026-12-09 随条目级只读删除而消解）：
 
-1. **只读（readOnly）口径未进入执行期核对**：记录里存了 `readOnly`，提示段也会渲染，但 guard 不据此拦任何写操作（§3，3.7）。
+1. ~~**只读（readOnly）口径未进入执行期核对**~~：条目级「权限 / 只读」段、`readOnly` 字段与提示段的只读行已删除；guard 不含只读层成为设计本身，不再是缺口。
 2. **实例级核对无转审批（ask）分支**：功能设计 §6.4 允许"拒绝或转审批"，代码 `ToolGuard` 只能放行/拒绝，没有 `{ kind: 'ask' }` 路径（§3，3.8）。
 3. **确认时未写"模型可见 user/message 摘要"**：功能设计 §4.6 确认产出三样，代码只写了记录与提示段（§2，2.10）。
 4. **revision 无幂等键、无并发写锁**：重复提交会追加多条记录；同进程串行下 revision 单调，并发/重入场景存在读到同一旧修订号的窗口（§6，6.2、6.3）。
@@ -100,7 +100,7 @@
 | 功能设计 §6.4 行 312 / host-contract.md §4 行 82 实例层：读 `exec.arguments[instanceArg]` 与方案实例比对，不一致 → `INSTANCE_MISMATCH` | `src/workset/guard.ts:47-60` | 测试 `host.test.mjs`「instance guard distinguishes mismatch from an undeclared instance argument」：`prod-main` vs `order-test-mysql` → `INSTANCE_MISMATCH` | 符合 | 仅对注册表内自报 `instanceArg` 的插件生效；未注册插件不做实例核对 |
 | 功能设计 §6.4 行 313 未声明层：方案要求实例但参数里没有该字段，**返回"提示"而不是拒绝**；host-contract.md §4 行 83 同情形映射为 `INSTANCE_UNKNOWN`（拒绝码） | `src/workset/guard.ts:56-58` | 测试同上：缺 `connection` 参数 → denial `info.code === 'INSTANCE_UNKNOWN'` | 偏差 | 代码按 host-contract 口径直接拒绝；与功能设计 §6.4 第 3 层"提示而非拒绝"冲突。最高效力口径下此处应改为提示/降级，或在设计文档中确认 host-contract 已修订该层语义 |
 | 功能设计 §6.4 行 317 / host-contract.md §4 行 85：拒绝必须带 `info.code`；理由同时写进 `reason` 与 `info.reason` | `src/workset/guard.ts:29-31` | 静态断言：`denial()` 返回 `{ reason, info: { name: 'workset', code, reason } }`；`ToolErrorInfo` 形状 `{ name, code, reason? }`（dsh-tools `contracts.ts:271-276`） | 符合 | 视图可凭 `info.code` 区分"被拦下"与"工具自己报错" |
-| 功能设计 §4.4 行 116：只读项在一致性核对时**按更严口径处理**（只读 = 不允许写操作） | （guard 内无 `readOnly` 读取）`src/workset/guard.ts:47-61`；`readOnly` 仅在 `src/workset/prompt.ts:26-29` 渲染进提示段 | 静态断言：`instanceDenial` 不读 `planned.readOnly`；全 guard 文件无 `readOnly` 字段访问；Grep 确认只读标志不参与任何分支判断 | 缺失 | 勾了"只读"的条目，其写类工具仍可在环境/实例核对通过后执行；更严口径只落在给模型的文字提示上，无执行期强制 |
+| ~~功能设计 §4.4 行 116：只读项按更严口径处理~~ | 已删除：`WorksetPlanEntry.readOnly`、检查器权限段、提示段只读行全部移除；host-contract 同步删除该字段 | 静态断言：全仓无 `readOnly` 字段访问；`guard.ts` 三层不含只读层 | 不适用（设计已删除） | 写操作限制归插件工具层与审批策略，工作集不再声明只读 |
 | 功能设计 §6.4 行 319 / §7 行 335：实例不一致可转人工审批（`tools/pre-execute` 返回 `{ kind: 'ask' }`）；宿主无审批服务时降级为拒绝 | `src/workset/guard.ts:63-79`（无 ask 分支）；`src/index.ts:26` | 静态断言：`ToolGuard` 类型签名只允许 `string \| ToolGuardDenial \| undefined`（dsh-tools `contracts.ts:410`），guard 内不产出 `{ kind: 'ask' }`；全仓无 `kind: 'ask'` | 缺失 | 实例/环境不一致一律直接拒绝，无"转人工一次放行"路径；与设计"拒绝或转审批"的二选一相比，只保留了拒绝一支 |
 | host-contract.md §4 行 77：参数/工具存在性——工具不在注入集则不核对；参数缺实例标识 → `INSTANCE_UNKNOWN` | `src/workset/guard.ts:48-57` | 静态断言：`entries.entryForTool(execution.name)` 找不到声明 → `undefined` 放行（:49）；找到声明且方案有实例、参数缺字段 → `INSTANCE_UNKNOWN`（:57） | 符合 | 工具名反查仅走注册表；自动发现插件不在注册表（D4） |
 | 注册表反查：工具名 → 已登记插件声明 | `src/workset/entries.ts:77-80`；`src/workset/guard.ts:48` | 静态断言：`entryForTool` 遍历 `entry.tools.includes(toolName)` | 符合 | 同一工具名被多个插件声明时取先注册者 |
@@ -117,8 +117,8 @@
 | host-contract.md §3 行 71：段名 `name: 'plugin:workset'` | `src/workset/prompt.ts:12,41` | 静态断言：`PROMPT_SECTION_NAME = 'plugin:workset'`，挂到 `section({ name, ... })` | 符合 | 无 |
 | host-contract.md §3 行 71：`order: 190`（靠后，避免压过 persona 与工具说明）；功能设计 §14 未决 3 当时未定数值 | `src/workset/prompt.ts:13,42` | 静态断言：`PROMPT_SECTION_ORDER = 190`；宿主按 order 升序拼接（dsh-system-prompt `index.d.ts:56-60`） | 符合 | 190 数值来自 host-contract；功能设计仅要求"靠后" |
 | host-contract.md §3 行 72：只在确认后出现；无方案不渲染 | `src/workset/prompt.ts:45-47` | 测试 `host.test.mjs`「prompt section renders the confirmed scope and keeps away from empty plans」：`plan === undefined` → 返回空串 | 符合 | 未确认会话不产生工作集提示文本 |
-| 功能设计 §6.5 行 325：段内容由生效方案计算；拼接顺序固定 | `src/workset/prompt.ts:22-36` | 静态断言行序：① 头部"已确认方案（修订 N）"→ ② 环境行 → ③ 只读行（有时）→ ④ 决策提示小标题 + 逐条 → ⑤ 尾部拦截码与边界声明 | 符合 | 同方案文本确定性渲染（:20 注释） |
-| 功能设计 §4.4 行 124：决策提示逐条进段；条目格式 `插件：提示` | `src/workset/prompt.ts:33` | 测试同上：文本匹配 `/只在订单库查询/`；格式 `- ${entry.plugin}：${entry.hint}`；只读条目渲染 `plugin/instance.id`（:28,29） | 符合 | 无实例条目只读行只显示插件名 |
+| 功能设计 §6.5 行 325：段内容由生效方案计算；拼接顺序固定 | `src/workset/prompt.ts:22-36` | 静态断言行序：① 头部"已确认方案（修订 N）"→ ② 环境行 → ③ 决策提示小标题 + 逐条 → ④ 尾部拦截码与边界声明 | 符合 | 同方案文本确定性渲染（:20 注释） |
+| 功能设计 §4.4 行 124：决策提示逐条进段；条目格式 `插件：提示` | `src/workset/prompt.ts:33` | 测试同上：文本匹配 `/只在订单库查询/`；格式 `- ${entry.plugin}：${entry.hint}` | 符合 | 只读行已随条目级只读删除 |
 | 功能设计 §9 行 374：提示独立成段、限 200 字、明确边界；空值不进段 | `src/workset/types.ts:51-56`；`src/workset/prompt.ts:30-34` | 静态断言：`normalizeHint` 截断 200、空白丢弃；段内以"决策提示（用户原话，仅在本任务内有效）"小标题与尾部边界声明隔开 | 符合 | 提示与其他指令不混排 |
 | host-contract.md §3 行 73 / 功能设计 §6.5 行 327：方案不变不改写，避免请求前缀变化导致 prompt 缓存失效 | `src/workset/prompt.ts:20,43-47` | 静态断言：`text` 每次装配按当前方案重算；同方案值产出同字符串（确定性），不做逐轮增量改写 | 符合（静态）；前缀缓存真实命中情况 blocked，见 §9 B1 | 未做文本快照缓存；方案未变时输出稳定 |
 | host-contract.md §3 行 72：退出时带 `retirement` 文案 | `src/workset/prompt.ts:49` | 静态断言：`retirement: '工作集方案已取消，此前的环境与实例约束不再生效。'`；`PromptSection.retirement` 类型存在（dsh-system-prompt `index.d.ts:79-87`） | 符合 | 段注销后向曾接纳该段的会话发退役通知 |

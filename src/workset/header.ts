@@ -55,6 +55,21 @@ function collect(prefix: string, value: unknown, into: HeaderField[]): void {
 }
 
 /**
+ * 把请求头工具声明裁到当前上下文相关工具。
+ * 详情页只展示当前调用/当前步骤用到的工具；未传 tools 表示保留全量。
+ */
+export function scopeHeaderTools(
+  header: HeaderSummary,
+  tools: readonly string[] | undefined,
+): HeaderSummary {
+  if (tools === undefined) return header
+  const names = new Set(tools)
+  const visible = header.tools.filter(tool => names.has(tool.name))
+  if (visible.length === header.tools.length) return header
+  return { ...header, toolCount: visible.length, tools: visible }
+}
+
+/**
  * 取 `seq` 之前（含）最新的请求头快照并摘要；`seq` 缺省取最后一条。
  * 没有请求头事件时返回空摘要，页面给空态。
  */

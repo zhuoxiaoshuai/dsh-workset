@@ -1,46 +1,13 @@
 /**
  * 目录自动发现（过渡方案）。
  *
- * 六个插件目前都没有注册 `worksetEntries`，目录会空着、预设页无法使用。
- * 这里按工具名的命名空间（第一个 `.` 或 `_` 之前那一段）把它们归组：
- * `api.status` / `request.get` → 接口调试，`env.list` → 远程执行……
- *
- * 归不进已知插件的工具统一进「其他工具」一行 —— 一行一个插件是设计的口径，
- * 绝不能把每个陌生工具名都摊成一行（那会让目录变成 27 行原生名字）。
- *
- * 样式与技术细节归插件自己声明；一旦插件接上 `ctx.worksetEntries.register`，
- * 本函数的结果会被注册声明替换。
+ * 插件没有注册 `worksetEntries` 时，按工具名的命名空间（第一个 `.` 或 `_` 之前
+ * 那一段）归组，**不按插件硬编码**。一个命名空间一行：`team.spawn` → `auto:team`，
+ * `database_query` → `auto:database`。插件一旦注册，正式声明会替换掉同插件自动项；
+ * 未注册的工具始终有地方出现，也不会因为新增插件而改这里。
  */
-import type { WorksetEntryDeclaration } from './entries.ts'
-
-interface GroupRule {
-  readonly plugin: string
-  readonly group: string
-}
-
-const NAMESPACE_RULES: Record<string, GroupRule> = {
-  database: { plugin: 'dsh-database', group: '数据' },
-  db: { plugin: 'dsh-database', group: '数据' },
-  sql: { plugin: 'dsh-database', group: '数据' },
-  remote: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  shell: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  exec: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  terminal: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  env: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  process: { plugin: 'dsh-remote-exec', group: '代码与执行' },
-  code: { plugin: 'dsh-code-search', group: '代码与执行' },
-  tool: { plugin: 'dsh-tool-search', group: '工具' },
-  catalog: { plugin: 'dsh-tool-search', group: '工具' },
-  api: { plugin: 'dsh-api-workbench', group: '接口' },
-  request: { plugin: 'dsh-api-workbench', group: '接口' },
-  http: { plugin: 'dsh-api-workbench', group: '接口' },
-  chart: { plugin: 'dsh-visualization', group: '工具' },
-  diagram: { plugin: 'dsh-visualization', group: '工具' },
-  visual: { plugin: 'dsh-visualization', group: '工具' }
-}
-
-/** 归不进已知插件的一切，收成一行。 */
-const OTHER: GroupRule = { plugin: 'other', group: '工具' }
+import type { WorksetEntryDeclaration, WorksetFieldDeclaration, WorksetInstanceDeclaration } from './entries.ts'
+import { instancesOf } from './entries.ts'
 
 /** 自己注册的工具不进目录（工作集本身不是可编排对象）。 */
 const OWN_NAMESPACE = 'workset'
@@ -48,7 +15,15 @@ const OWN_NAMESPACE = 'workset'
 export interface DeclaredCatalog {
   readonly plugin: string
   readonly group: string
+  readonly label?: string
+  readonly category?: string
+  readonly order?: number
   readonly tools: readonly string[]
+  readonly fields?: readonly WorksetFieldDeclaration[]
+  readonly instances?: readonly WorksetInstanceDeclaration[]
+  readonly instanceArg?: string
+  /** 正式注册或自动发现。 */
+  readonly source: 'registered' | 'auto'
   readonly auto?: boolean
 }
 
@@ -58,21 +33,30 @@ function namespaceOf(toolName: string): string {
 }
 
 export function discoverGroups(names: readonly string[]): readonly DeclaredCatalog[] {
-  const buckets = new Map<string, { plugin: string; group: string; tools: string[] }>()
+  const buckets = new Map<string, { tools: string[] }>()
   for (const name of names) {
     const namespace = namespaceOf(name)
     if (namespace === OWN_NAMESPACE) continue
-    const rule = NAMESPACE_RULES[namespace] ?? OTHER
-    let bucket = buckets.get(rule.plugin)
+    let bucket = buckets.get(namespace)
     if (bucket === undefined) {
-      bucket = { plugin: rule.plugin, group: rule.group, tools: [] }
-      buckets.set(rule.plugin, bucket)
+      bucket = { tools: [] }
+      buckets.set(namespace, bucket)
     }
     if (!bucket.tools.includes(name)) bucket.tools.push(name)
   }
-  return [...buckets.values()]
-    .filter(bucket => bucket.tools.length > 0)
-    .map(bucket => ({ plugin: bucket.plugin, group: bucket.group, tools: bucket.tools, auto: true }))
+  return [...buckets.entries()]
+    .filter(([, bucket]) => bucket.tools.length > 0)
+    .map(([namespace, bucket]) => ({
+      plugin: `auto:${namespace}`,
+      group: '自动发现',
+      // 命名空间本身是标识符；尾部再拼「工具」会和行内「N 个工具」重复成「load 工具 1 个工具」。
+      label: namespace,
+      category: '自动发现',
+      order: 1000,
+      tools: bucket.tools,
+      source: 'auto' as const,
+      auto: true
+    }))
 }
 
 /** 正式注册的声明优先；自动发现只补没有注册过的插件。 */
@@ -80,17 +64,23 @@ export function mergeCatalog(
   declared: readonly WorksetEntryDeclaration[],
   discovered: readonly DeclaredCatalog[]
 ): readonly DeclaredCatalog[] {
-  const seen = new Set(declared.map(entry => entry.plugin))
+  const registeredTools = new Set(declared.flatMap(entry => entry.tools))
   const out: DeclaredCatalog[] = declared.map(entry => ({
     plugin: entry.plugin,
     group: entry.group,
+    ...(entry.label === undefined ? {} : { label: entry.label }),
+    ...(entry.category === undefined ? {} : { category: entry.category }),
+    ...(entry.order === undefined ? {} : { order: entry.order }),
     tools: entry.tools,
-    ...(entry.instanceArg === undefined ? {} : { instanceArg: entry.instanceArg })
+    fields: entry.fields ?? [],
+    instances: instancesOf(entry),
+    ...(entry.instanceArg === undefined ? {} : { instanceArg: entry.instanceArg }),
+    source: 'registered'
   }))
   for (const entry of discovered) {
-    if (seen.has(entry.plugin)) continue
-    seen.add(entry.plugin)
-    out.push(entry)
+    const tools = entry.tools.filter(tool => !registeredTools.has(tool))
+    if (tools.length === 0) continue
+    out.push({ ...entry, tools })
   }
   return out
 }

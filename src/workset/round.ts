@@ -4,12 +4,34 @@
  * 原则（与前端落地方案 §5 一致）：
  * - 只读日志，不另立存储；页面刷新即重算，不做增量补丁。
  * - 时间统一换算成"相对本轮起点"的毫秒；缺开始时间就不编结束时间。
- * - 调用与结果按 callId 配对；没结果时只有在步骤已收口后才判为中断。
+ * - 调用与结果按 callId 配对；没结果时在步骤或轮次已收口后判为中断。
+ * - 调用级只放轻摘要；结果正文、审批、PTC、产物由详情接口按 seq 懒加载。
  */
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { TokenUsage } from '@deepseek-ai/dsh-llm'
+import { capDeclaration, declarationFrom, type ToolDeclaration, type ToolDeclarationSource } from './declaration.ts'
+import { buildDeclarationHistory } from './declaration-history.ts'
 
-const BLOCK_CODES = ['ENV_MISMATCH', 'INSTANCE_MISMATCH', 'INSTANCE_UNKNOWN', 'APPROVAL_DENIED'] as const
-export type BlockCode = (typeof BLOCK_CODES)[number]
+export type { ToolDeclaration, ToolParam, ToolDeclarationSource } from './declaration.ts'
+export { declarationFrom } from './declaration.ts'
+
+/**
+ * 被工作集/审批拦下的错误码。`APPROVAL_DENIED` 是旧日志兼容；alpha.2 的真实码是
+ * APPROVAL_REJECTED / APPROVAL_CANCELLED / APPROVAL_UNAVAILABLE。
+ */
+export const BLOCK_CODES = [
+  'ENV_MISMATCH',
+  'INSTANCE_MISMATCH',
+  'INSTANCE_UNKNOWN',
+  'PARAM_MISMATCH',
+  'PARAM_MISSING',
+  'APPROVAL_REJECTED',
+  'APPROVAL_CANCELLED',
+  'APPROVAL_UNAVAILABLE',
+  'APPROVAL_DENIED',
+] as const
+export type BlockCode = (typeof BLOCK_CODES)[number] | string
+export type BlockKind = 'guard' | 'approval'
 
 export interface RoundCallView {
   readonly seq: number
@@ -19,24 +41,17 @@ export interface RoundCallView {
   readonly startedAt: number | null
   readonly durationMs: number | null
   readonly blockCode?: BlockCode
-  /** 参数原文（已按 MAX_ARG_CHARS 截断），供详情面板展示。 */
+  readonly blockKind?: BlockKind
+  /** 参数原文（已按 MAX_ARG_CHARS 截断），供列表兜底展示；完整参数走详情接口。 */
   readonly argsRaw?: string
-  /** 失败原因：错误名 + 宿主给的用户可读 reason。 */
-  readonly failure?: { readonly name: string; readonly reason?: string }
-  /** 工具注册时的声明（只读展示用）。 */
+  /** 失败原因：错误名、错误码 + 宿主给的用户可读 reason。 */
+  readonly failure?: { readonly name: string; readonly code?: string; readonly reason?: string }
+  /** 调用时点的工具声明（由 attachDeclarations 补），不是当前注册表。 */
   readonly declaration?: ToolDeclaration
-}
-
-export interface ToolParam {
-  readonly name: string
-  readonly type: string
-  readonly required: boolean
-  readonly description?: string
-}
-
-export interface ToolDeclaration {
-  readonly description: string
-  readonly params: readonly ToolParam[]
+  readonly declarationSource?: ToolDeclarationSource
+  /** 结果事件的 seq / 模型可见内容字节数；结果正文不在列表层。 */
+  readonly resultSeq?: number
+  readonly resultBytes?: number
 }
 
 export interface RoundStepView {
@@ -46,6 +61,8 @@ export interface RoundStepView {
   readonly durationMs: number | null
   readonly calls: readonly RoundCallView[]
   readonly edgeLabel?: { readonly text: string; readonly failed: boolean }
+  /** 本步 assistant/message 上报的用量；只能归因到整步，不能归因单次工具。 */
+  readonly usage?: TokenUsage
 }
 
 export interface RoundView {
@@ -57,6 +74,10 @@ export interface RoundView {
   readonly durationMs: number | null
   readonly steps: readonly RoundStepView[]
   readonly totals: { readonly calls: number; readonly failed: number; readonly blocked: number }
+  /** 本轮 `workspace/changes` 事件的 seq；P2 由页面再取汇总，不把文件清单塞进列表。 */
+  readonly changes?: { readonly seq: number }
+  /** turn/end 的 reason.kind；没有收口时缺省。 */
+  readonly endReason?: string
 }
 
 /** 参数原文上限，超出只留前段（页面不需要完整参数）。 */
@@ -70,9 +91,27 @@ export function truncateArgs(raw: string, max: number = MAX_ARG_CHARS): string {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function blockCodeOf(error: unknown): BlockCode | undefined {
-  if (!isObject(error) || typeof error.code !== 'string') return undefined
-  return BLOCK_CODES.find(code => code === error.code)
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).length
+}
+
+/** 结果正文的模型可见字节数；只用于列表摘要，不把正文带出日志层。 */
+function resultBytesOf(message: Record<string, unknown>): number {
+  const content = Array.isArray(message.content) ? message.content : []
+  return utf8Bytes(JSON.stringify(content))
+}
+
+function blockOf(error: unknown): { code: string; kind: BlockKind } | undefined {
+  if (!isObject(error) || typeof error.code !== 'string' || !error.code) return undefined
+  const code = error.code
+  const name = typeof error.name === 'string' ? error.name : ''
+  // name 是宿主给出的失败身份：workset / ApprovalError 优先，缺 name 的旧日志再按码兜底。
+  if (name === 'workset') return { code, kind: 'guard' }
+  if (name === 'ApprovalError') return { code, kind: 'approval' }
+  if ((BLOCK_CODES as readonly string[]).includes(code)) {
+    return { code, kind: code.startsWith('APPROVAL_') ? 'approval' : 'guard' }
+  }
+  return undefined
 }
 
 interface Pairing {
@@ -82,10 +121,13 @@ interface Pairing {
   readonly callSeq: number
   readonly callTime: number
   readonly argsRaw?: string
+  resultSeq?: number
+  resultBytes?: number
   resultTime?: number
   isError: boolean
   blockCode?: BlockCode
-  failure?: { name: string; reason?: string }
+  blockKind?: BlockKind
+  failure?: { name: string; code?: string; reason?: string }
 }
 
 /** 最近一轮的编号：以 turn/start、step/start、tool/call 三种事件里出现的最大 turn 为准。 */
@@ -97,6 +139,13 @@ export function latestTurn(events: readonly SessionEvent[]): number | null {
     if (latest === null || data.turn > latest) latest = data.turn
   }
   return latest
+}
+
+function turnEndReasonOf(event: SessionEvent | undefined): string | undefined {
+  if (event === undefined) return undefined
+  const data = event.data as unknown
+  if (!isObject(data) || !isObject(data.reason)) return undefined
+  return typeof data.reason.kind === 'string' ? data.reason.kind : undefined
 }
 
 export function deriveRound(events: readonly SessionEvent[], turn?: number | null): RoundView {
@@ -113,15 +162,19 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
 
   let turnStart: SessionEvent | undefined
   let turnEnd: SessionEvent | undefined
+  let changes: SessionEvent | undefined
   for (const event of inTurn) {
     if (event.type === 'turn/start' && turnStart === undefined) turnStart = event
     if (event.type === 'turn/end') turnEnd = event
+    if ((event as { readonly type: string }).type === 'workspace/changes') changes = event
   }
   const origin = (turnStart ?? inTurn[0])?.time ?? 0
   const rel = (time: number): number => Math.max(0, time - origin)
+  const turnEnded = turnEnd !== undefined
 
   const stepStart = new Map<number, number>()
   const stepEnd = new Map<number, number>()
+  const usage = new Map<number, TokenUsage>()
   const pairs = new Map<string, Pairing>()
   const order: Pairing[] = []
 
@@ -134,6 +187,11 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
     }
     if (event.type === 'step/end') {
       stepEnd.set(data.step, event.time)
+      continue
+    }
+    if (event.type === 'assistant/message') {
+      const reported = isObject(data.usage) ? data.usage as unknown as TokenUsage : undefined
+      if (reported !== undefined) usage.set(data.step, reported)
       continue
     }
     if (event.type === 'tool/call') {
@@ -157,13 +215,18 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       if (message === undefined || typeof message.toolCallId !== 'string') continue
       const pairing = pairs.get(message.toolCallId)
       if (pairing === undefined) continue
+      pairing.resultSeq = event.seq
+      pairing.resultBytes = resultBytesOf(message)
       pairing.resultTime = event.time
       if (message.isError === true) pairing.isError = true
-      pairing.blockCode = blockCodeOf(data.error)
+      const block = blockOf(data.error)
+      pairing.blockCode = block?.code
+      pairing.blockKind = block?.kind
       if (isObject(data.error)) {
         const name = typeof data.error.name === 'string' ? data.error.name : 'Error'
+        const code = typeof data.error.code === 'string' ? data.error.code : undefined
         const reason = typeof data.error.reason === 'string' ? data.error.reason : undefined
-        pairing.failure = { name, ...(reason === undefined ? {} : { reason }) }
+        pairing.failure = { name, ...(code === undefined ? {} : { code }), ...(reason === undefined ? {} : { reason }) }
       }
     }
   }
@@ -183,6 +246,9 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
 
   for (const index of stepNumbers) {
     const stepCalls = order.filter(pairing => pairing.step === index)
+    // 只有文本、没有工具调用的收口步骤（典型是本轮最后一段回答）不是工作流节点；
+    // 留在流程里会变成一个没有内容、也没有耗时的空框。
+    if (stepCalls.length === 0) continue
     const start = stepStart.get(index)
     const end = stepEnd.get(index)
     let failedInStep = 0
@@ -195,7 +261,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
         ? 'blocked'
         : pairing.resultTime !== undefined
           ? (pairing.isError ? 'failed' : 'success')
-          : end !== undefined
+          : (end !== undefined || turnEnded)
             ? 'interrupted'
             : 'running'
       calls += 1
@@ -211,8 +277,11 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
         startedAt: rel(pairing.callTime),
         durationMs: pairing.resultTime === undefined ? null : Math.max(0, pairing.resultTime - pairing.callTime),
         ...(pairing.blockCode === undefined ? {} : { blockCode: pairing.blockCode }),
+        ...(pairing.blockKind === undefined ? {} : { blockKind: pairing.blockKind }),
         ...(pairing.argsRaw === undefined ? {} : { argsRaw: pairing.argsRaw }),
         ...(pairing.failure === undefined ? {} : { failure: pairing.failure }),
+        ...(pairing.resultSeq === undefined ? {} : { resultSeq: pairing.resultSeq }),
+        ...(pairing.resultBytes === undefined ? {} : { resultBytes: pairing.resultBytes }),
       }
     })
 
@@ -233,6 +302,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       startedAt: start === undefined ? null : rel(start),
       durationMs: start === undefined || end === undefined ? null : Math.max(0, end - start),
       calls: rendered,
+      ...(usage.has(index) ? { usage: usage.get(index) } : {}),
       ...(previous === undefined ? {} : { edgeLabel: edgeOf(previous) }),
     }
     steps.push(view)
@@ -240,6 +310,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
   }
 
   const open = turnEnd === undefined
+  const endReason = turnEndReasonOf(turnEnd)
 
   return {
     turn: target,
@@ -249,6 +320,8 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
     durationMs: turnEnd === undefined ? null : Math.max(0, turnEnd.time - origin),
     steps,
     totals: { calls, failed: failedTotal, blocked: blockedTotal },
+    ...(changes === undefined ? {} : { changes: { seq: changes.seq } }),
+    ...(endReason === undefined ? {} : { endReason }),
   }
 }
 
@@ -294,40 +367,36 @@ export function listRounds(events: readonly SessionEvent[]): readonly RoundIndex
     })
 }
 
-/** 给已派生的调用补上工具声明；找不到声明的调用保持原样（页面给空态）。 */
-export function attachDeclarations(round: RoundView, lookup: (tool: string) => ToolDeclaration | undefined): RoundView {
+/**
+ * 给已派生的调用补上调用时点的工具声明。
+ * - 有 events 时按日志重放，区分 header / addition / removed / missing；
+ * - 无 events 时保留旧行为，用当前注册表兜底（source=registry）。
+ */
+export function attachDeclarations(
+  round: RoundView,
+  lookup: (tool: string) => ToolDeclaration | undefined,
+  events?: readonly SessionEvent[],
+): RoundView {
+  const at = events === undefined ? undefined : buildDeclarationHistory(events, lookup)
   return {
     ...round,
     steps: round.steps.map(step => ({
       ...step,
       calls: step.calls.map(call => {
-        const declaration = lookup(call.tool)
-        return declaration === undefined ? call : { ...call, declaration }
+        const found = at === undefined
+          ? (() => {
+              const declaration = lookup(call.tool)
+              return declaration === undefined
+                ? { source: 'missing' as const }
+                : { declaration: capDeclaration(declaration), source: 'registry' as const }
+            })()
+          : at(call.seq, call.tool)
+        return {
+          ...call,
+          ...(found.declaration === undefined ? {} : { declaration: capDeclaration(found.declaration) }),
+          declarationSource: found.source,
+        }
       })
     }))
   }
-}
-
-/** 把工具定义收敛成只读声明（参数表来自 JSON Schema 的 properties/required）。 */
-export function declarationFrom(definition: { description?: string; parameters?: unknown } | undefined): ToolDeclaration | undefined {
-  if (definition === undefined) return undefined
-  const description = typeof definition.description === 'string' ? definition.description : ''
-  const parameters = definition.parameters
-  const params: ToolParam[] = []
-  if (isObject(parameters)) {
-    const properties = isObject(parameters.properties) ? parameters.properties : {}
-    const requiredRaw = Array.isArray(parameters.required) ? parameters.required : []
-    for (const [name, schema] of Object.entries(properties)) {
-      const record = isObject(schema) ? schema : {}
-      const type = typeof record.type === 'string' ? record.type : (isObject(record.items) ? 'array' : 'unknown')
-      params.push({
-        name,
-        type,
-        required: requiredRaw.includes(name),
-        ...(typeof record.description === 'string' ? { description: record.description } : {})
-      })
-    }
-  }
-  if (description === '' && params.length === 0) return undefined
-  return { description, params }
 }

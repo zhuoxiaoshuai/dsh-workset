@@ -14,24 +14,34 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 
 /**
- * 遍历全部日志：合法方案按 `revision` 最大者生效；修订号并列时取日志中更靠后的一条。
- * 坏记录被 `parsePlanData` 丢弃，不参与比较；不从尾部命中即返回。
+ * 取 `seq` 时点生效的方案：只读该事件之前（含）的方案记录，按 revision 最大者生效；
+ * 修订号并列时取日志中更靠后的一条。用于详情页回答“这次调用当时受什么方案约束”。
  */
-export function latestPlan(session: Session): WorksetPlanData | undefined {
-  const events = session.snapshotEvents()
+export function planAt(session: Session, seq: number): { readonly plan: WorksetPlanData; readonly seq: number } | undefined {
   let best: WorksetPlanData | undefined
   let bestRevision = -1
-  for (const event of events) {
+  let bestSeq = -1
+  for (const event of session.snapshotEvents()) {
+    if (event.seq > seq) continue
     const record = pluginRecordOf(event)
     if (record === undefined || record.type !== PLAN_RECORD_TYPE) continue
     const plan = parsePlanData(record.data)
     if (plan === undefined) continue
-    if (best === undefined || plan.revision >= bestRevision) {
+    if (best === undefined || plan.revision > bestRevision || (plan.revision === bestRevision && event.seq > bestSeq)) {
       best = plan
       bestRevision = plan.revision
+      bestSeq = event.seq
     }
   }
-  return best
+  return best === undefined ? undefined : { plan: best, seq: bestSeq }
+}
+
+/**
+ * 遍历全部日志：合法方案按 `revision` 最大者生效；修订号并列时取日志中更靠后的一条。
+ * 坏记录被 `parsePlanData` 丢弃，不参与比较；不从尾部命中即返回。
+ */
+export function latestPlan(session: Session): WorksetPlanData | undefined {
+  return planAt(session, Number.MAX_SAFE_INTEGER)?.plan
 }
 
 export class PlanStore {

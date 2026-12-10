@@ -14,6 +14,9 @@ export const HINT_LIMIT = 200
 /** 记录类型：`plugin:` + 小写斜杠分段。 */
 export const PLAN_RECORD_TYPE = 'plugin:workset/plan'
 
+/** 业务参数的 JSON 标量/字符串数组；与服务端注册声明共享同一形状。 */
+export type WorksetPlanFieldValue = string | number | boolean | readonly string[]
+
 export interface WorksetEnvironment {
   readonly id: string
   readonly displayName?: string
@@ -21,14 +24,22 @@ export interface WorksetEnvironment {
 
 export interface WorksetPlanInstance {
   readonly id: string
+  /** 目标下的子选项，例如 MySQL 连接下的数据库名；缺省表示使用目标默认。 */
+  readonly children?: readonly string[]
 }
 
 export interface WorksetPlanEntry {
   readonly plugin: string
+  /** 兼容旧记录：第一条目标；新代码读 `instances`。 */
   readonly instance?: WorksetPlanInstance
-  readonly readOnly?: boolean
+  /** 多选目标；同插件可同时选中多个连接/中间件。 */
+  readonly instances?: readonly WorksetPlanInstance[]
   /** 用户填的决策提示，进入系统提示词段。 */
   readonly hint?: string
+  /** 插件自定义业务参数；确认时按当前注册 schema 校验。 */
+  readonly fields?: Readonly<Record<string, WorksetPlanFieldValue>>
+  /** 预设级开关：该插件是否出现在执行记录里；缺省显示。 */
+  readonly recordVisible?: boolean
 }
 
 export interface WorksetPlanData {
@@ -63,17 +74,78 @@ export function parseEnvironment(value: unknown): WorksetEnvironment | undefined
   return { id, ...(displayName === undefined ? {} : { displayName }) }
 }
 
+/** Parse one business-parameter bag; invalid values are dropped, unknown keys are kept for confirm-time pruning. */
+export function parsePlanFields(value: unknown): Readonly<Record<string, WorksetPlanFieldValue>> | undefined {
+  if (!isRecord(value)) return undefined
+  const fields: Record<string, WorksetPlanFieldValue> = {}
+  for (const [key, raw] of Object.entries(value)) {
+    if (!key.trim() || key.length > 80) continue
+    if (typeof raw === 'string') {
+      if (raw.length <= 5000) fields[key] = raw
+      continue
+    }
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      fields[key] = raw
+      continue
+    }
+    if (typeof raw === 'boolean') {
+      fields[key] = raw
+      continue
+    }
+    if (Array.isArray(raw) && raw.every(item => typeof item === 'string' && item.length <= 500)) {
+      fields[key] = [...new Set(raw.map(item => item.trim()).filter(Boolean))]
+    }
+  }
+  return Object.keys(fields).length === 0 ? undefined : fields
+}
+
+/** 稳定序列化：键排序后再比较，避免对象插入顺序造成假 dirty。 */
+export function stableFields(fields: Readonly<Record<string, WorksetPlanFieldValue>> | undefined): string {
+  if (fields === undefined) return ''
+  return JSON.stringify(Object.keys(fields).sort().map(key => [key, fields[key]]))
+}
+
+/** Parse one plan target; children are database/schema names under the target. */
+export function parsePlanInstance(value: unknown): WorksetPlanInstance | undefined {
+  if (!isRecord(value) || !nonEmptyString(value.id)) return undefined
+  const id = value.id.trim()
+  const children = Array.isArray(value.children)
+    ? [...new Set(value.children
+        .filter(nonEmptyString)
+        .map(item => item.trim())
+        .filter(item => item.length <= 200))]
+        .slice(0, 200)
+    : []
+  return { id, ...(children.length === 0 ? {} : { children }) }
+}
+
+function planInstancesOf(value: unknown): readonly WorksetPlanInstance[] {
+  if (!isRecord(value)) return []
+  const raw = Array.isArray(value.instances)
+    ? value.instances
+    : isRecord(value.instance) ? [value.instance] : []
+  const targets: WorksetPlanInstance[] = []
+  for (const item of raw) {
+    const target = parsePlanInstance(item)
+    if (target === undefined || targets.some(existing => existing.id === target.id)) continue
+    targets.push(target)
+  }
+  return targets.slice(0, 64)
+}
+
 /** Parse one plan entry; an entry without a plugin name is unusable. */
 export function parsePlanEntry(value: unknown): WorksetPlanEntry | undefined {
   if (!isRecord(value) || !nonEmptyString(value.plugin)) return undefined
   const plugin = value.plugin.trim()
-  const inst = isRecord(value.instance) && nonEmptyString(value.instance.id) ? { id: value.instance.id.trim() } : undefined
+  const instances = planInstancesOf(value)
   const hint = normalizeHint(value.hint)
+  const fields = parsePlanFields(value.fields)
   return {
     plugin,
-    ...(inst === undefined ? {} : { instance: inst }),
-    ...(typeof value.readOnly === 'boolean' ? { readOnly: value.readOnly } : {}),
+    ...(instances.length === 0 ? {} : { instance: instances[0], instances }),
     ...(hint === undefined ? {} : { hint }),
+    ...(fields === undefined ? {} : { fields }),
+    ...(value.recordVisible === false ? { recordVisible: false } : {}),
   }
 }
 
@@ -113,34 +185,49 @@ export interface PlanInputShape {
 
 interface NormalizedEntry {
   readonly plugin: string
-  readonly instanceId: string | null
-  readonly readOnly: boolean
+  readonly targets: string
   readonly hint: string
+  readonly fields: string
+  readonly recordVisible: boolean
+}
+
+/** 多目标兼容读取：新记录读 `instances`，旧记录回退单 `instance`。 */
+export function instancesFor(entry: WorksetPlanEntry): readonly WorksetPlanInstance[] {
+  return entry.instances ?? (entry.instance === undefined ? [] : [entry.instance])
+}
+
+function stableTargets(entry: WorksetPlanEntry): string {
+  const targets = instancesFor(entry)
+  return JSON.stringify(targets
+    .map(target => [target.id, [...(target.children ?? [])].sort()])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
 }
 
 function normalizePlanEntries(entries: readonly WorksetPlanEntry[]): NormalizedEntry[] {
   return entries
     .map(entry => ({
       plugin: entry.plugin,
-      instanceId: entry.instance?.id ?? null,
-      readOnly: entry.readOnly === true,
-      hint: normalizeHint(entry.hint) ?? ''
+      targets: stableTargets(entry),
+      hint: normalizeHint(entry.hint) ?? '',
+      fields: stableFields(entry.fields),
+      recordVisible: entry.recordVisible !== false,
     }))
     .sort((a, b) => a.plugin === b.plugin
-      ? (a.instanceId ?? '').localeCompare(b.instanceId ?? '')
+      ? a.targets.localeCompare(b.targets)
       : a.plugin.localeCompare(b.plugin))
 }
 
 function samePlanEntry(a: NormalizedEntry, b: NormalizedEntry): boolean {
   return a.plugin === b.plugin
-    && a.instanceId === b.instanceId
-    && a.readOnly === b.readOnly
+    && a.targets === b.targets
     && a.hint.trim() === b.hint.trim()
+    && a.fields === b.fields
+    && a.recordVisible === b.recordVisible
 }
 
 /**
  * 两条方案是否实质相同：环境 id 一致；条目按 插件 + 实例 归一排序后逐项比对
- * 实例 / 只读 / 提示；注入工具按集合比较（顺序无关）。`undefined` 视为首次确认，不短路。
+ * 实例 / 提示 / 业务参数 / 记录开关；注入工具按集合比较（顺序无关）。`undefined` 视为首次确认，不短路。
  */
 export function isSamePlan(a: WorksetPlanData | undefined, b: PlanInputShape): boolean {
   if (a === undefined) return false
