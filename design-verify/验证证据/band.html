@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="./host-design-platform.css">
+<style>html,body{margin:0;padding:0}.probe{position:absolute;left:-9999px;width:40px;height:20px}</style>
+</head>
+<body>
+<div id="stage"></div>
+<pre id="out">SEARCHING</pre>
+<script>
+'use strict'
+function parseColor(str){
+  const s=String(str).trim()
+  let m=/^rgba?\(([^)]+)\)$/i.exec(s)
+  if(m){const p=m[1].split(/[,/\s]+/).filter(x=>x.length>0);return{r:+p[0],g:+p[1],b:+p[2],a:p.length>3?+p[3]:1}}
+  m=/^color\(srgb\s+([^)]+)\)$/i.exec(s)
+  if(m){const p=m[1].split(/[/\s]+/).filter(x=>x.length>0);return{r:Math.round(+p[0]*255),g:Math.round(+p[1]*255),b:Math.round(+p[2]*255),a:p.length>3?+p[3]:1}}
+  if(s==='transparent')return{r:0,g:0,b:0,a:0}
+  m=/^#([0-9a-f]{6})$/i.exec(s)
+  if(m){const n=parseInt(m[1],16);return{r:(n>>16)&255,g:(n>>8)&255,b:n&255,a:1}}
+  throw new Error('unparseable: '+s)
+}
+function relLum(c){const ch=v=>{const s=v/255;return s<=0.04045?s/12.92:Math.pow((s+0.055)/1.055,2.4)};return 0.2126*ch(c.r)+0.7152*ch(c.g)+0.0722*ch(c.b)}
+function contrast(a,b){const la=relLum(a),lb=relLum(b);return (Math.max(la,lb)+0.05)/(Math.min(la,lb)+0.05)}
+function lin(v){const s=v/255;return s<=0.04045?s/12.92:Math.pow((s+0.055)/1.055,2.4)}
+function toLab(c){const r=lin(c.r),g=lin(c.g),b=lin(c.b)
+  const X=(0.4124564*r+0.3575761*g+0.1804375*b)/0.95047
+  const Y=(0.2126729*r+0.7151522*g+0.0721750*b)/1.0
+  const Z=(0.0193339*r+0.1191920*g+0.9503041*b)/1.08883
+  const f=t=>(t>0.008856?Math.cbrt(t):7.787*t+16/116)
+  const fx=f(X),fy=f(Y),fz=f(Z)
+  return{L:116*fy-16,a:500*(fx-fy),b:200*(fy-fz)}}
+function dE(p,q){const a=toLab(p),b=toLab(q);return Math.sqrt((a.L-b.L)**2+(a.a-b.a)**2+(a.b-b.b)**2)}
+const CVD={protan:[[0.152286,1.052583,-0.204868],[0.114503,0.786281,0.099216],[-0.003882,-0.048116,1.051998]],
+deutan:[[0.367322,0.860646,-0.227968],[0.280085,0.672501,0.047413],[-0.011820,0.042940,0.968881]],
+tritan:[[1.255528,-0.076749,-0.178779],[-0.078411,0.930809,0.147602],[0.004733,0.691367,0.303900]]}
+function sim(c,k){const M=CVD[k];const r=lin(c.r),g=lin(c.g),b=lin(c.b)
+  const l=[M[0][0]*r+M[0][1]*g+M[0][2]*b,M[1][0]*r+M[1][1]*g+M[1][2]*b,M[2][0]*r+M[2][1]*g+M[2][2]*b]
+  const e=v=>{const cl=Math.max(0,Math.min(1,v));const s=cl<=0.0031308?cl*12.92:1.055*Math.pow(cl,1/2.4)-0.055;return Math.round(s*255)}
+  return{r:e(l[0]),g:e(l[1]),b:e(l[2]),a:1}}
+function worstDE(a,b){return Math.min(dE(a,b),dE(sim(a,'protan'),sim(b,'protan')),dE(sim(a,'deutan'),sim(b,'deutan')),dE(sim(a,'tritan'),sim(b,'tritan')))}
+function hueDeg(c){const r=c.r/255,g=c.g/255,b=c.b/255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);const d=mx-mn
+  if(d===0)return 0;let h;if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4
+  h*=60;if(h<0)h+=360;return h}
+function hsl2rgb(h,s,l){const c=(1-Math.abs(2*l-1))*s;const hp=h/60;const x=c*(1-Math.abs(hp%2-1))
+  let r=0,g=0,b=0
+  if(hp>=0&&hp<1){r=c;g=x}else if(hp<2){r=x;g=c}else if(hp<3){g=c;b=x}
+  else if(hp<4){g=x;b=c}else if(hp<5){r=x;b=c}else{r=c;b=x}
+  const m=l-c/2
+  return{r:Math.round((r+m)*255),g:Math.round((g+m)*255),b:Math.round((b+m)*255),a:1}}
+function hex(c){const f=v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0');return '#'+f(c.r)+f(c.g)+f(c.b)}
+function rd(n){return Math.round(n*100)/100}
+const stage=document.getElementById('stage')
+function tok(n){const el=document.createElement('div');el.className='probe';el.style.background=`var(${n})`;stage.appendChild(el);return parseColor(getComputedStyle(el).backgroundColor)}
+function readTokens(){
+  const H='--dsw-alias-'
+  return{bgBase:tok(H+'bg-base'),cardFill:tok(H+'card-fill'),ghost:tok(H+'button-ghost-active-fill'),
+    layer3:tok(H+'bg-layer-3'),ghostHover:tok(H+'button-ghost-active-hover'),
+    err:tok(H+'state-error-primary'),warn:tok(H+'state-warn-primary'),ok:tok(H+'state-success-primary'),
+    biz:tok(H+'state-business-primary'),done:tok(H+'state-done-primary'),chartTools:tok(H+'chart-tools'),
+    chartMsg:tok(H+'chart-messages'),chartSys:tok(H+'chart-system')}
+}
+// 硬约束：宿主全部 5 个 state-* 状态色（error/warn/success/business/done）
+const HARD_HOST=['err','warn','ok','biz','done']
+// 软约束：宿主 3 个 chart-* 图表色（本插件不用，但宿主图表可能同屏）
+const SOFT_HOST=['chartTools','chartMsg','chartSys']
+// 分组色出现形态：2px 竖条 / 16px 图标 / 8px 圆点，落在这 5 个表面上
+const HARD_BGS=['bgBase','cardFill','ghost','layer3','ghostHover']
+const MIN_HOST=15, MIN_PEER=15, MIN_C=3.0, MIN_SAT=50
+
+// 宿主已占色相带：0 / 31-38 / 142 / 213-221 / 255-262
+// 4 个分组各锁一个宿主空闲带，组内再按明度/饱和度搜
+const BANDS={data:[70,105],api:[285,315],code:[320,350],tool:[160,195]}
+
+function bandCandidates(tk,band){
+  const out=[]
+  for(let h=band[0];h<=band[1];h+=2){
+    for(let s=MIN_SAT;s<=100;s+=5){
+      for(let l=12;l<=92;l+=2){
+        const c=hsl2rgb(h,s/100,l/100)
+        let minC=Infinity,minCk=''
+        for(const k of HARD_BGS){const v=contrast(c,tk[k]);if(v<minC){minC=v;minCk=k}}
+        if(minC<MIN_C)continue
+        let minH=Infinity,minHk=''
+        for(const k of HARD_HOST){const v=worstDE(c,tk[k]);if(v<minH){minH=v;minHk=k}}
+        if(minH<MIN_HOST)continue
+        let minS=Infinity,minSk=''
+        for(const k of SOFT_HOST){const v=worstDE(c,tk[k]);if(v<minS){minS=v;minSk=k}}
+        out.push({c,hex:hex(c),h,s,l,minC:rd(minC),minCk,minH:rd(minH),minHk,minS:rd(minS),minSk})
+      }
+    }
+  }
+  return out
+}
+
+function run(){
+  const res={}
+  for(const th of ['light','dark']){
+    if(th==='dark')document.body.setAttribute('data-ds-dark-theme','')
+    else document.body.removeAttribute('data-ds-dark-theme')
+    const tk=readTokens()
+    const pools={}
+    for(const k in BANDS)pools[k]=bandCandidates(tk,BANDS[k])
+    // 逐层贪心：data -> api -> code -> tool，每步取「与已选最小 ΔE」与「与宿主硬约束最小 ΔE」两者短板最大者
+    const keys=['data','api','code','tool']
+    const chosen=[]
+    const trace=[]
+    // 审美偏好：明度落在「读得出是颜色」的区间，避免被优化器推到近黑/近白（那会读成「禁用」）
+    const lTarget=th==='light'?36:70
+    for(const k of keys){
+      let pick=null,bestScore=-Infinity
+      for(const cand of pools[k]){
+        let minP=Infinity
+        for(const x of chosen){const v=worstDE(cand.c,x.c);if(v<minP)minP=v}
+        if(minP<MIN_PEER)continue
+        // 全部硬约束已满足；此处只做审美排序：明度离目标近、饱和度适中、ΔE 余量够
+        const margin=Math.min(cand.minH,minP===Infinity?cand.minH:minP)
+        const lPen=Math.abs(cand.l-lTarget)/40
+        const sPen=Math.abs(cand.s-75)/50
+        const score=Math.min(margin,25)-lPen*10-sPen*4
+        if(score>bestScore){bestScore=score;pick=Object.assign({},cand,{slot:k,minP:rd(minP)})}
+      }
+      if(!pick){trace.push({slot:k,result:'NO CANDIDATE'});break}
+      chosen.push(pick)
+      trace.push({slot:k,hex:pick.hex,h:pick.h,s:pick.s,l:pick.l,minC:pick.minC,minCk:pick.minCk,minH:pick.minH,minHk:pick.minHk,minS:pick.minS,minSk:pick.minSk,minP:pick.minP,score:rd(bestScore)})
+    }
+    // 整组复核
+    let minPeer=Infinity,pair=''
+    for(let i=0;i<chosen.length;i++)for(let j=i+1;j<chosen.length;j++){
+      const v=worstDE(chosen[i].c,chosen[j].c);if(v<minPeer){minPeer=v;pair=chosen[i].hex+'/'+chosen[j].hex}
+    }
+    let minHost=Infinity,hk=''
+    for(const x of chosen){if(x.minH<minHost){minHost=x.minH;hk=x.hex+' vs '+x.minHk}}
+    res[th]={tokens:Object.fromEntries(Object.keys(tk).map(k=>[k,hex(tk[k])])),
+      poolSizes:Object.fromEntries(keys.map(k=>[k,pools[k].length])),
+      chosen:trace,groupMinPeer:rd(minPeer),groupMinPeerPair:pair,groupMinHost:rd(minHost),groupMinHostKey:hk}
+  }
+  document.body.removeAttribute('data-ds-dark-theme')
+  document.getElementById('out').textContent='RESULT_JSON_START'+JSON.stringify(res)+'RESULT_JSON_END'
+}
+try{run()}catch(e){document.getElementById('out').textContent='RESULT_JSON_START'+JSON.stringify({error:String(e&&e.stack||e)})+'RESULT_JSON_END'}
+</script>
+</body>
+</html>

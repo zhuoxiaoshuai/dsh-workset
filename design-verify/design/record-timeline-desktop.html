@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>插件工作集 · 执行记录 · 泳道与甘特 · 桌面 1280</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-page">
+
+  <div class="ws-devbar">
+    <span>设计稿 · 执行记录页 · 时序视图（泳道 + 顺序甘特）· 桌面 1280</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换浅/深</button>
+  </div>
+
+  <header class="ws-topbar">
+    <span class="ws-t-page">执行记录</span>
+    <span class="ws-t-body ws-num" style="display:inline-flex;align-items:center;gap:6px">
+      <span>3 步 · 22 次调用 ·</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;font-weight:500">
+        <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>2 失败
+      </span>
+    </span>
+    <span style="flex:1 1 auto"></span>
+    <div class="ws-seg">
+      <span class="ws-seg-item">流程</span>
+      <span class="ws-seg-item is-on">时序</span>
+    </div>
+    <div class="ws-input" style="width:140px">
+      <span>第 3 轮</span>
+      <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+    </div>
+  </header>
+
+  <div class="ws-livebar">
+    <span class="ws-dot8"></span>
+    <span class="ws-t-row">正在执行</span>
+    <span class="ws-t-aux-mono">#6</span>
+    <span class="ws-t-body">远程执行</span>
+    <span class="ws-t-aux-mono">remote_exec</span>
+    <span class="ws-t-aux-mono ws-text-2 ws-num">2.0s</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-btn ws-btn-text ws-btn-back">回到当前</span>
+  </div>
+
+  <div class="ws-grid-record">
+    <section aria-label="时序视图" style="min-width:0">
+
+      <!-- 时间轴 28 sticky -->
+      <div class="ws-axis">
+        <div style="width:120px;flex:0 0 120px"></div>
+        <div class="ws-axis-track">
+          <div class="ws-axis-base" style="width:100%"></div>
+          <div class="ws-tick" style="left:0"></div><div class="ws-tick-label" style="left:0">0s</div>
+          <div class="ws-tick ws-tick-minor" style="left:48px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:96px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:144px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:192px"></div>
+          <div class="ws-tick" style="left:240px"></div><div class="ws-tick-label" style="left:240px">5s</div>
+          <div class="ws-tick ws-tick-minor" style="left:288px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:336px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:384px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:432px"></div>
+          <div class="ws-tick" style="left:480px"></div><div class="ws-tick-label" style="left:480px">10s</div>
+          <div class="ws-tick ws-tick-minor" style="left:528px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:576px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:624px"></div>
+          <div class="ws-tick ws-tick-minor" style="left:672px"></div>
+          <div class="ws-tick" style="left:720px"></div><div class="ws-tick-label" style="left:720px">15s</div>
+        </div>
+      </div>
+
+      <!-- 泳道：行数 = 插件数，恒定不滚动 -->
+      <div class="ws-tl" style="position:relative">
+
+        <!-- 审批竖带：贯穿全部行 -->
+        <div class="ws-approval" style="left:120px;margin-left:296px;width:56px"></div>
+        <div class="ws-approval-cap" style="left:120px;margin-left:288px">
+          <span style="color:var(--ws-warn);display:inline-flex" data-ic="pause" data-ic-size="12"></span>
+          <span>等待审批 · 12.0s</span>
+        </div>
+
+        <!-- 当前线 -->
+        <div class="ws-nowline" style="left:120px;margin-left:600px"></div>
+        <div class="ws-nowcap" style="left:120px;margin-left:600px">当前</div>
+
+        <div class="ws-lane">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-data" data-ic="database"></span>
+            <span class="ws-ln ws-ell">数据库</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-data" style="left:24px;width:96px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">database_catalog</span>
+            </div>
+            <div class="ws-lblock ws-g-data" style="left:432px;width:120px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">database_query</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-lane">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-api" data-ic="api"></span>
+            <span class="ws-ln ws-ell">接口</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-api" style="left:144px;width:72px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">api_run</span>
+            </div>
+            <div class="ws-lblock ws-g-api is-failed" style="left:240px;width:48px">
+              <span class="ws-lbar ws-bar"></span>
+              <span style="color:var(--ws-err);display:inline-flex;position:relative" data-ic="cross" data-ic-size="12"></span>
+            </div>
+            <div class="ws-lblock ws-g-api is-failed" style="left:296px;width:4px"></div>
+          </div>
+        </div>
+
+        <div class="ws-lane">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-code" data-ic="terminal"></span>
+            <span class="ws-ln ws-ell">远程执行</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-code is-selected" style="left:360px;width:88px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">remote_exec</span>
+            </div>
+            <div class="ws-lblock ws-g-code is-running" style="left:456px;width:144px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">remote_exec</span>
+            </div>
+            <div class="ws-lblock ws-g-code is-blocked" style="left:620px;width:56px">
+              <span class="ws-lbar ws-bar"></span>
+              <span style="display:inline-flex;position:relative" data-ic="blocked" data-ic-size="12"></span>
+            </div>
+            <div class="ws-lblock ws-g-code is-interrupted" style="left:690px;width:64px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">中断</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-lane">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-code" data-ic="codesearch"></span>
+            <span class="ws-ln ws-ell">代码搜索</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-code" style="left:96px;width:40px">
+              <span class="ws-lbar ws-bar"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-lane">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-tool" data-ic="toolsearch"></span>
+            <span class="ws-ln ws-ell">工具搜索</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-tool is-unlogged" style="left:192px;width:88px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell ws-text-2">未落盘</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-lane" style="border-bottom:none">
+          <div class="ws-lane-head">
+            <span class="ws-mark ws-g-tool" data-ic="draw"></span>
+            <span class="ws-ln ws-ell">画图</span>
+          </div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-tool" style="left:520px;width:64px">
+              <span class="ws-lbar ws-bar"></span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="ws-caption" style="padding:8px 0">
+        泳道行高 40 · 块高 24 · 最小宽 4 · 行数 = 插件数恒定不滚动 · 不画全宽网格 · 块宽 &lt; 72px 不显示文字
+      </div>
+
+      <!-- 顺序甘特：行高 32 -->
+      <div style="margin-top:16px">
+        <div class="ws-t-sect" style="margin-bottom:8px">顺序甘特</div>
+        <div class="ws-gantt-row">
+          <div class="ws-gantt-head"><span class="ws-seq">#5</span><span class="ws-tn ws-ell">api_run</span></div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-api" style="top:4px;left:144px;width:72px">
+              <span class="ws-lbar ws-bar"></span>
+            </div>
+          </div>
+        </div>
+        <div class="ws-gantt-row">
+          <div class="ws-gantt-head"><span class="ws-seq">#6</span><span class="ws-tn ws-ell">remote_exec</span></div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-code is-running" style="top:4px;left:456px;width:144px">
+              <span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">remote_exec</span>
+            </div>
+          </div>
+        </div>
+        <div class="ws-gantt-row" style="border-bottom:none">
+          <div class="ws-gantt-head"><span class="ws-seq">#7</span><span class="ws-tn ws-ell">remote_exec</span></div>
+          <div class="ws-lane-track">
+            <div class="ws-lblock ws-g-code is-blocked" style="top:4px;left:620px;width:56px">
+              <span class="ws-lbar ws-bar"></span>
+            </div>
+          </div>
+        </div>
+        <div class="ws-caption">甘特行高 32 · 行首 56 放 #序号（11px mono）+ 工具名（12px mono）</div>
+      </div>
+
+    </section>
+
+    <!-- 检查器 360 -->
+    <aside class="ws-panel" aria-label="检查器" style="overflow:hidden">
+      <div class="ws-tabs">
+        <span class="ws-tab is-on">参数</span>
+        <span class="ws-tab">声明 <span class="ws-tabn">12</span></span>
+        <span class="ws-tab">请求头</span>
+      </div>
+      <div style="padding:16px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+          <span data-ic="blocked" data-ic-size="12"></span>
+          <span class="ws-t-row">被拦下 · INSTANCE_MISMATCH</span>
+        </div>
+        <p class="ws-insp-desc">工具未执行：预设实例与调用参数不一致。</p>
+        <span class="ws-btn ws-btn-text">去修订预设</span>
+
+        <div class="ws-param" style="margin-top:16px">
+          <span class="k">"instance"</span>: <span>"order-test-mysql"</span>,
+          <span class="k">"sql"</span>: <span>"SELECT id, total FROM orders WHERE id = ?"</span>
+        </div>
+        <div class="ws-caption">单行超 80 字符横向滚动，不换行不省略</div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

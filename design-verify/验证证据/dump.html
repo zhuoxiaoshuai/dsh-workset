@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<title>workset contrast verify</title>
+<link rel="stylesheet" href="./host-design-platform.css">
+<link rel="stylesheet" href="./host-focus.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { font: 13px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  .probe { position: absolute; left: -9999px; top: 0; width: 40px; height: 20px; }
+  .swatch { display: inline-block; width: 40px; height: 20px; }
+  #out { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }
+</style>
+<style>
+.ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #4d7c0f);
+  --ws-group-api: var(--dsw-workset-group-api, #a21caf);
+  --ws-group-code: var(--dsw-workset-group-code, #881337);
+  --ws-group-tool: var(--dsw-workset-group-tool, #115e59);
+  --ws2-group-data: var(--dsw-workset-group-data, #1d3409);
+  --ws2-group-api: var(--dsw-workset-group-api, #a11795);
+  --ws2-group-code: var(--dsw-workset-group-code, #aa1852);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #209780);
+}
+body[data-ds-dark-theme] .ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #a3e635);
+  --ws-group-api: var(--dsw-workset-group-api, #e879f9);
+  --ws-group-code: var(--dsw-workset-group-code, #fda4af);
+  --ws-group-tool: var(--dsw-workset-group-tool, #5eead4);
+  --ws2-group-data: var(--dsw-workset-group-data, #daf471);
+  --ws2-group-api: var(--dsw-workset-group-api, #f5b8e6);
+  --ws2-group-code: var(--dsw-workset-group-code, #fda5b7);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #d2f9ec);
+}
+</style></head>
+<body>
+<!-- 探针：每个探针声明一组 background/color，由 JS 读取 getComputedStyle 的解析结果 -->
+<div id="stage"><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-error-secondary); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent); color: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: color-mix(in srgb, var(--dsw-alias-label-secondary) 18%, var(--dsw-alias-card-fill)); color: var(--dsw-alias-label-primary);"></div><div class="ws-root"><div class="probe" style="background: var(--ws-group-data);"></div><div class="probe" style="background: var(--ws2-group-data);"></div><div class="probe" style="background: var(--ws-group-api);"></div><div class="probe" style="background: var(--ws2-group-api);"></div><div class="probe" style="background: var(--ws-group-code);"></div><div class="probe" style="background: var(--ws2-group-code);"></div><div class="probe" style="background: var(--ws-group-tool);"></div><div class="probe" style="background: var(--ws2-group-tool);"></div></div><div class="probe" style="background: var(--dsw-alias-bg-base);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-1);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-2);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-3);"></div><div class="probe" style="background: var(--dsw-alias-card-fill);"></div><div class="probe" style="background: var(--dsw-alias-card-fill-hover);"></div><div class="probe" style="background: var(--dsw-alias-card-tile-fill);"></div><div class="probe" style="background: var(--dsw-alias-bg-skeleton);"></div><div class="probe" style="background: var(--dsw-alias-button-ghost-active-fill);"></div><div class="probe" style="background: var(--dsw-alias-button-ghost-active-hover);"></div><div class="probe" style="background: var(--dsw-alias-interactive-bg-hover);"></div><div class="probe" style="background: var(--dsw-alias-interactive-bg-active);"></div><div class="probe" style="background: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: var(--dsw-alias-label-secondary);"></div><div class="probe" style="background: var(--dsw-alias-label-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-label-caption);"></div><div class="probe" style="background: var(--dsw-alias-label-dimmed);"></div><div class="probe" style="background: var(--dsw-alias-border-l1);"></div><div class="probe" style="background: var(--dsw-alias-border-l2);"></div><div class="probe" style="background: var(--dsw-alias-border-l3);"></div><div class="probe" style="background: var(--dsw-alias-border-l4);"></div><div class="probe" style="background: var(--dsw-alias-border-selected);"></div><div class="probe" style="background: var(--dsw-alias-state-error-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-error-secondary);"></div><div class="probe" style="background: var(--dsw-alias-state-success-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-success-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-secondary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-label);"></div><div class="probe" style="background: var(--dsw-alias-state-business-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-business-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-done-primary);"></div><div class="probe" style="background: var(--dsw-alias-chart-messages);"></div><div class="probe" style="background: var(--dsw-alias-chart-system);"></div><div class="probe" style="background: var(--dsw-alias-chart-tools);"></div><div class="probe" style="background: var(--dsw-alias-bg-base);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-1);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-2);"></div><div class="probe" style="background: var(--dsw-alias-bg-layer-3);"></div><div class="probe" style="background: var(--dsw-alias-card-fill);"></div><div class="probe" style="background: var(--dsw-alias-card-fill-hover);"></div><div class="probe" style="background: var(--dsw-alias-card-tile-fill);"></div><div class="probe" style="background: var(--dsw-alias-bg-skeleton);"></div><div class="probe" style="background: var(--dsw-alias-button-ghost-active-fill);"></div><div class="probe" style="background: var(--dsw-alias-button-ghost-active-hover);"></div><div class="probe" style="background: var(--dsw-alias-interactive-bg-hover);"></div><div class="probe" style="background: var(--dsw-alias-interactive-bg-active);"></div><div class="probe" style="background: var(--dsw-alias-label-primary);"></div><div class="probe" style="background: var(--dsw-alias-label-secondary);"></div><div class="probe" style="background: var(--dsw-alias-label-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-label-caption);"></div><div class="probe" style="background: var(--dsw-alias-label-dimmed);"></div><div class="probe" style="background: var(--dsw-alias-border-l1);"></div><div class="probe" style="background: var(--dsw-alias-border-l2);"></div><div class="probe" style="background: var(--dsw-alias-border-l3);"></div><div class="probe" style="background: var(--dsw-alias-border-l4);"></div><div class="probe" style="background: var(--dsw-alias-border-selected);"></div><div class="probe" style="background: var(--dsw-alias-state-error-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-error-secondary);"></div><div class="probe" style="background: var(--dsw-alias-state-success-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-success-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-secondary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-warn-label);"></div><div class="probe" style="background: var(--dsw-alias-state-business-primary);"></div><div class="probe" style="background: var(--dsw-alias-state-business-tertiary);"></div><div class="probe" style="background: var(--dsw-alias-state-done-primary);"></div><div class="probe" style="background: var(--dsw-alias-chart-messages);"></div><div class="probe" style="background: var(--dsw-alias-chart-system);"></div><div class="probe" style="background: var(--dsw-alias-chart-tools);"></div></div>
+<pre id="out">RESULT_JSON_START{"light":{"failFill":{"host state-error-secondary":{"bg":"#f25a5a","fg":"#0f1115","ratio":5.75},"mix errPrimary 8% + card-fill":{"bg":"#f9e8e8","fg":"#0f1115","ratio":15.96},"mix errPrimary 8% + bg-base":{"bg":"#fdecec","fg":"#0f1115","ratio":16.54},"mix errPrimary 12% + card-fill":{"bg":"#f8dede","fg":"#0f1115","ratio":14.84},"mix errPrimary 12% + bg-base":{"bg":"#fde3e3","fg":"#0f1115","ratio":15.54},"mix errPrimary 16% + card-fill":{"bg":"#f8d5d5","fg":"#0f1115","ratio":13.92},"mix errPrimary 16% + bg-base":{"bg":"#fcd9d9","fg":"#0f1115","ratio":14.46},"mix errPrimary 20% + card-fill":{"bg":"#f7cccc","fg":"#0f1115","ratio":13.02},"mix errPrimary 20% + bg-base":{"bg":"#fbd0d0","fg":"#0f1115","ratio":13.53},"mix errPrimary 24% + card-fill":{"bg":"#f7c3c3","fg":"#0f1115","ratio":12.19},"mix errPrimary 24% + bg-base":{"bg":"#fac6c6","fg":"#0f1115","ratio":12.56},"mix errPrimary 32% + card-fill":{"bg":"#f6b0b0","fg":"#0f1115","ratio":10.58},"mix errPrimary 32% + bg-base":{"bg":"#f9b3b3","fg":"#0f1115","ratio":10.91},"mix errPrimary 16% + bg-layer-2":{"bg":"#fcd9d9","fg":"#0f1115","ratio":14.46}},"failStroke":{"errPrimary on mix 12%":{"bg":"#f8dede","stroke":"#ec1313","ratio":3.53},"errPrimary on mix 16%":{"bg":"#f8d5d5","stroke":"#ec1313","ratio":3.31},"errPrimary on mix 20%":{"bg":"#f7cccc","stroke":"#ec1313","ratio":3.1},"errPrimary on mix 24%":{"bg":"#f7c3c3","stroke":"#ec1313","ratio":2.9},"errPrimary on card-fill":{"bg":"#fafafa","stroke":"#ec1313","ratio":4.31},"errPrimary on bg-base":{"bg":"#ffffff","stroke":"#ec1313","ratio":4.5}},"blockFill":{"bizPrimary 12% + card-fill":{"bg":"#e4eaf8","textRatio":15.68,"secondaryRatio":4.81,"vsCard":1.15,"vsBase":1.21},"bizPrimary 16% + card-fill":{"bg":"#dce5f7","textRatio":14.93,"secondaryRatio":4.58,"vsCard":1.21,"vsBase":1.27},"bizPrimary 20% + card-fill":{"bg":"#d5e0f6","textRatio":14.24,"secondaryRatio":4.37,"vsCard":1.27,"vsBase":1.33},"bizPrimary 24% + card-fill":{"bg":"#cedaf5","textRatio":13.47,"secondaryRatio":4.13,"vsCard":1.34,"vsBase":1.4}},"approvalBand":{"raw":"rgba(245,158,11,0.12)","onCard":"#f9efdd","onBase":"#fef3e2","warnPrimaryOnCard":1.89,"labelPrimaryOnCard":16.59,"labelSecondaryOnCard":5.09,"warnLabelOnCard":2.45,"bandVsCard":1.09},"norecordFill":{"bg":"#dedfe0","textRatio":14.16,"vsCard":1.28},"surfaces":{"bg-base":"#ffffff","bg-layer-1":"#ffffff","bg-layer-2":"#ffffff","bg-layer-3":"#ffffff","card-fill":"#fafafa","card-fill-hover":"#f5f5f5","card-tile-fill (on card-fill)":"#fdfdfd","card-tile-fill (on bg-base)":"#ffffff","bg-skeleton (on card-fill)":"#f0f0f0","bg-skeleton (on bg-base)":"#f5f5f5","ghost-active-fill":"#ebeef2","ghost-active-hover":"#e9ecf2","interactive-hover (on card-fill)":"#edeeef","interactive-active (on card-fill)":"#e5e6e8","interactive-active (on ghost-active-fill)":"#d7dbe1"},"surfacePairs":{"bg-base  vs  card-fill":1.04,"bg-base  vs  bg-layer-1":1,"bg-base  vs  bg-layer-2":1,"bg-base  vs  bg-layer-3":1,"card-fill  vs  bg-layer-3":1.04,"card-fill  vs  ghost-active-fill":1.11,"card-fill  vs  ghost-active-hover":1.13,"bg-base  vs  ghost-active-fill":1.16,"card-fill  vs  bg-skeleton (on card-fill)":1.09,"card-fill  vs  card-tile-fill (on card-fill)":1.02,"card-fill  vs  interactive-hover (on card-fill)":1.11,"card-fill  vs  interactive-active (on card-fill)":1.2,"ghost-active-fill  vs  interactive-active (on ghost-active-fill)":1.19,"ghost-active-fill  vs  ghost-active-hover":1.02,"bg-base  vs  card-fill-hover":1.09},"borders":{"borderL1":{"onCard":1.09,"onBase":1.09,"onGhostActive":1.09},"borderL2":{"onCard":1.25,"onBase":1.25,"onGhostActive":1.25},"borderL3":{"onCard":1.31,"onBase":1.32,"onGhostActive":1.31},"borderL4":{"onCard":1.45,"onBase":1.45,"onGhostActive":1.44},"borderSelected":{"onCard":2.05,"onBase":2.13,"onGhostActive":1.83}},"text":{"label-primary":{"bg-base":18.9,"card-fill":18.1,"bg-layer-2":18.9,"bg-layer-3":18.9,"ghost-active-fill":16.24,"ghost-active-hover":15.97},"label-secondary":{"bg-base":5.8,"card-fill":5.56,"bg-layer-2":5.8,"bg-layer-3":5.8,"ghost-active-fill":4.98,"ghost-active-hover":4.9},"label-tertiary":{"bg-base":3.71,"card-fill":3.55,"bg-layer-2":3.71,"bg-layer-3":3.71,"ghost-active-fill":3.18,"ghost-active-hover":3.13},"label-caption":{"bg-base":2.13,"card-fill":2.05,"bg-layer-2":2.13,"bg-layer-3":2.13,"ghost-active-fill":1.83,"ghost-active-hover":1.8},"label-dimmed":{"bg-base":1.26,"card-fill":1.21,"bg-layer-2":1.26,"bg-layer-3":1.26,"ghost-active-fill":1.08,"ghost-active-hover":1.07}},"stateColors":{"state-error-primary":{"hex":"#ec1313","hue":0,"onBase":4.5,"onCard":4.31,"onGhostActive":3.86},"state-error-secondary":{"hex":"#f25a5a","hue":0,"onBase":3.29,"onCard":3.15,"onGhostActive":2.83},"state-success-primary":{"hex":"#22c55e","hue":142,"onBase":2.28,"onCard":2.18,"onGhostActive":1.96},"state-warn-primary":{"hex":"#f59e0b","hue":38,"onBase":2.15,"onCard":2.06,"onGhostActive":1.85},"state-warn-secondary":{"hex":"#f7ad31","hue":38,"onBase":1.91,"onCard":1.83,"onGhostActive":1.64},"state-warn-label":{"hex":"#dd8629","hue":31,"onBase":2.79,"onCard":2.68,"onGhostActive":2.4},"state-business-primary":{"hex":"#4176e6","hue":221,"onBase":4.23,"onCard":4.06,"onGhostActive":3.64},"state-done-primary":{"hex":"#7c3aed","hue":262,"onBase":5.7,"onCard":5.46,"onGhostActive":4.9},"chart-messages":{"hex":"#4d93f8","hue":215,"onBase":3.07,"onCard":2.94,"onGhostActive":2.64},"chart-system":{"hex":"#adb2b8","hue":213,"onBase":2.13,"onCard":2.05,"onGhostActive":1.83},"chart-tools":{"hex":"#a78bfa","hue":255,"onBase":2.72,"onCard":2.61,"onGhostActive":2.34}},"stateSurfaces":{"state-success-tertiary":{"hex":"#e6faed","labelPrimary":17.33,"labelSecondary":5.32,"vsCard":1.04},"state-warn-tertiary":{"hex":"#fef5e7","labelPrimary":17.48,"labelSecondary":5.37,"vsCard":1.04},"state-business-tertiary":{"hex":"#e4edfd","labelPrimary":16.04,"labelSecondary":4.92,"vsCard":1.13},"state-error-secondary":{"hex":"#f25a5a","labelPrimary":5.75,"labelSecondary":1.76,"vsCard":3.15}},"groups":{"data":{"hex":"#4d7c0f","hue":86,"onBase":4.99,"onCard":4.78,"onGhostActive":4.29,"onLayer3":4.99,"minDeltaE":{"error":{"normal":107.37,"prot":15.16,"deut":18.86,"trit":113.09,"worst":15.16},"warn":{"normal":67.3,"prot":25.39,"deut":41.48,"trit":68.81,"worst":25.39},"success":{"normal":37.93,"prot":25.23,"deut":23.81,"trit":36.77,"worst":23.81},"business":{"normal":122.26,"prot":114.07,"deut":110.37,"trit":24.55,"worst":24.55},"done":{"normal":160.46,"prot":133.19,"deut":123.23,"trit":32.59,"worst":32.59},"chartTools":{"normal":121.94,"prot":109.48,"deut":98.01,"trit":30.71,"worst":30.71}}},"api":{"hex":"#a21caf","hue":295,"onBase":6.32,"onCard":6.06,"onGhostActive":5.43,"onLayer3":6.32,"minDeltaE":{"error":{"normal":106.34,"prot":99.61,"deut":104.54,"trit":71.94,"worst":71.94},"warn":{"normal":134.31,"prot":130.71,"deut":121.73,"trit":37.42,"worst":37.42},"success":{"normal":159.36,"prot":112.52,"deut":82.7,"trit":96.67,"worst":82.7},"business":{"normal":51.32,"prot":18.07,"deut":23.82,"trit":75.91,"worst":18.07},"done":{"normal":31.83,"prot":25.64,"deut":37.88,"trit":49.15,"worst":25.64},"chartTools":{"normal":41.34,"prot":28.29,"deut":22.97,"trit":53.53,"worst":22.97}}},"code":{"hex":"#881337","hue":342,"onBase":9.57,"onCard":9.17,"onGhostActive":8.22,"onLayer3":9.57,"minDeltaE":{"error":{"normal":57.64,"prot":46.54,"deut":50.49,"trit":48.43,"worst":46.54},"warn":{"normal":81.43,"prot":84.56,"deut":72.25,"trit":40.63,"worst":40.63},"success":{"normal":121.43,"prot":71.65,"deut":40.75,"trit":110.25,"worst":40.75},"business":{"normal":81.3,"prot":66.96,"deut":83.58,"trit":94.68,"worst":66.96},"done":{"normal":92.3,"prot":82.87,"deut":96.07,"trit":72.6,"worst":72.6},"chartTools":{"normal":73.22,"prot":67.9,"deut":74.8,"trit":74.99,"worst":67.9}}},"tool":{"hex":"#115e59","hue":176,"onBase":7.58,"onCard":7.27,"onGhostActive":6.52,"onLayer3":7.58,"minDeltaE":{"error":{"normal":116.19,"prot":43.21,"deut":69.8,"trit":124.58,"worst":43.21},"warn":{"normal":98.64,"prot":77.14,"deut":89.82,"trit":81.74,"worst":77.14},"success":{"normal":67.79,"prot":61.65,"deut":53.44,"trit":39,"worst":39},"business":{"normal":74.37,"prot":61.89,"deut":62.23,"trit":23.44,"worst":23.44},"done":{"normal":116.28,"prot":80.39,"deut":75,"trit":35.05,"worst":35.05},"chartTools":{"normal":80.73,"prot":60.37,"deut":55.03,"trit":40.1,"worst":40.1}}}},"groupPairs":{"data vs api":{"normal":139.12,"prot":111.48,"deut":87.66,"trit":65.06,"worst":65.06},"data vs code":{"normal":91.47,"prot":60.91,"deut":31.69,"trit":76.8,"worst":31.69},"data vs tool":{"normal":53.88,"prot":55.72,"deut":51.6,"trit":14.54,"worst":14.54},"api vs code":{"normal":62.34,"prot":58.07,"deut":59.96,"trit":31.58,"worst":31.58},"api vs tool":{"normal":101.36,"prot":56.82,"deut":38.48,"trit":73.03,"worst":38.48},"code vs tool":{"normal":73.7,"prot":14.77,"deut":21.68,"trit":85.39,"worst":14.77}},"groups2":{"data":{"hex":"#1d3409","hue":92,"contrast":{"bgBase":13.57,"cardFill":13,"ghostActive":11.66,"layer3":13.57,"ghostHover":11.47},"hostHard":{"error":25.13,"warn":65.54,"success":52.03,"business":44.22,"done":38.73},"hostSoft":{"chartTools":50.38,"chartMsg":52.96,"chartSys":54.15},"minContrast":11.47,"minContrastOn":"ghostHover","minHostHard":25.13,"minHostHardKey":"error"},"api":{"hex":"#a11795","hue":305,"contrast":{"bgBase":6.84,"cardFill":6.55,"ghostActive":5.87,"layer3":6.84,"ghostHover":5.78},"hostHard":{"error":63.98,"warn":36.5,"success":70.98,"business":25.2,"done":37.89},"hostSoft":{"chartTools":31.69,"chartMsg":31.81,"chartSys":40.49},"minContrast":5.78,"minContrastOn":"ghostHover","minHostHard":25.2,"minHostHardKey":"business"},"code":{"hex":"#aa1852","hue":336,"contrast":{"bgBase":7.09,"cardFill":6.79,"ghostActive":6.09,"layer3":7.09,"ghostHover":5.99},"hostHard":{"error":38.84,"warn":37.01,"success":35.98,"business":57.33,"done":74.25},"hostSoft":{"chartTools":57.89,"chartMsg":57.52,"chartSys":34.43},"minContrast":5.99,"minContrastOn":"ghostHover","minHostHard":35.98,"minHostHardKey":"success"},"tool":{"hex":"#209780","hue":168,"contrast":{"bgBase":3.62,"cardFill":3.47,"ghostActive":3.11,"layer3":3.62,"ghostHover":3.06},"hostHard":{"error":40.16,"warn":63.07,"success":16.64,"business":17.11,"done":43.94},"hostSoft":{"chartTools":38.3,"chartMsg":15.53,"chartSys":18.04},"minContrast":3.06,"minContrastOn":"ghostHover","minHostHard":16.64,"minHostHardKey":"success"}},"group2Pairs":{"data vs api":{"normal":102.71,"prot":73.67,"deut":55.97,"trit":67.03,"worst":55.97},"data vs code":{"normal":80.69,"prot":35.98,"deut":24.92,"trit":81.5,"worst":24.92},"data vs tool":{"normal":46.29,"prot":43.15,"deut":41.63,"trit":46.12,"worst":41.63},"api vs code":{"normal":41.13,"prot":38.12,"deut":41.73,"trit":26.29,"worst":26.29},"api vs tool":{"normal":110.26,"prot":59.86,"deut":32.78,"trit":91.21,"worst":32.78},"code vs tool":{"normal":97.8,"prot":33.3,"deut":17.35,"trit":106.54,"worst":17.35}},"theme":{"darkAttr":false,"bgBase":"#ffffff","cardFill":"#fafafa","labelPrimary":"#0f1115","labelSecondary":"#61666b","colorMixSupported":true}},"dark":{"failFill":{"host state-error-secondary":{"bg":"#f25a5a","fg":"#f9fafb","ratio":3.15},"mix errPrimary 8% + card-fill":{"bg":"#322627","fg":"#f9fafb","ratio":13.93},"mix errPrimary 8% + bg-base":{"bg":"#271b1c","fg":"#f9fafb","ratio":15.95},"mix errPrimary 12% + card-fill":{"bg":"#3a282a","fg":"#f9fafb","ratio":13.25},"mix errPrimary 12% + bg-base":{"bg":"#301d1f","fg":"#f9fafb","ratio":15.21},"mix errPrimary 16% + card-fill":{"bg":"#422a2c","fg":"#f9fafb","ratio":12.57},"mix errPrimary 16% + bg-base":{"bg":"#382022","fg":"#f9fafb","ratio":14.38},"mix errPrimary 20% + card-fill":{"bg":"#4b2c2e","fg":"#f9fafb","ratio":11.83},"mix errPrimary 20% + bg-base":{"bg":"#412324","fg":"#f9fafb","ratio":13.48},"mix errPrimary 24% + card-fill":{"bg":"#532f30","fg":"#f9fafb","ratio":11.06},"mix errPrimary 24% + bg-base":{"bg":"#4a2627","fg":"#f9fafb","ratio":12.58},"mix errPrimary 32% + card-fill":{"bg":"#643335","fg":"#f9fafb","ratio":9.72},"mix errPrimary 32% + bg-base":{"bg":"#5c2b2c","fg":"#f9fafb","ratio":10.94},"mix errPrimary 16% + bg-layer-2":{"bg":"#4c3335","fg":"#f9fafb","ratio":10.97}},"failStroke":{"errPrimary on mix 12%":{"bg":"#3a282a","stroke":"#f25a5a","ratio":4.21},"errPrimary on mix 16%":{"bg":"#422a2c","stroke":"#f25a5a","ratio":3.99},"errPrimary on mix 20%":{"bg":"#4b2c2e","stroke":"#f25a5a","ratio":3.76},"errPrimary on mix 24%":{"bg":"#532f30","stroke":"#f25a5a","ratio":3.51},"errPrimary on card-fill":{"bg":"#212123","stroke":"#f25a5a","ratio":4.89},"errPrimary on bg-base":{"bg":"#151517","stroke":"#f25a5a","ratio":5.55}},"blockFill":{"bizPrimary 12% + card-fill":{"bg":"#2c313d","textRatio":12.45,"secondaryRatio":8.64,"vsCard":1.24,"vsBase":1.4},"bizPrimary 16% + card-fill":{"bg":"#2f3746","textRatio":11.45,"secondaryRatio":7.94,"vsCard":1.34,"vsBase":1.52},"bizPrimary 20% + card-fill":{"bg":"#333c4f","textRatio":10.58,"secondaryRatio":7.34,"vsCard":1.45,"vsBase":1.65},"bizPrimary 24% + card-fill":{"bg":"#364258","textRatio":9.67,"secondaryRatio":6.71,"vsCard":1.59,"vsBase":1.8}},"approvalBand":{"raw":"rgba(245,158,11,0.12)","onCard":"#3a3020","onBase":"#302516","warnPrimaryOnCard":6.01,"labelPrimaryOnCard":12.36,"labelSecondaryOnCard":8.57,"warnLabelOnCard":4.62,"bandVsCard":1.24},"norecordFill":{"bg":"#404143","textRatio":9.78,"vsCard":1.57},"surfaces":{"bg-base":"#151517","bg-layer-1":"#232324","bg-layer-2":"#2c2c2e","bg-layer-3":"#353638","card-fill":"#212123","card-fill-hover":"#292929","card-tile-fill (on card-fill)":"#2c2c2e","card-tile-fill (on bg-base)":"#212123","bg-skeleton (on card-fill)":"#333335","bg-skeleton (on bg-base)":"#28282a","ghost-active-fill":"#43454a","ghost-active-hover":"#61666b","interactive-hover (on card-fill)":"#333335","interactive-active (on card-fill)":"#404042","interactive-active (on ghost-active-fill)":"#5d5f63"},"surfacePairs":{"bg-base  vs  card-fill":1.13,"bg-base  vs  bg-layer-1":1.16,"bg-base  vs  bg-layer-2":1.31,"bg-base  vs  bg-layer-3":1.51,"card-fill  vs  bg-layer-3":1.33,"card-fill  vs  ghost-active-fill":1.68,"card-fill  vs  ghost-active-hover":2.77,"bg-base  vs  ghost-active-fill":1.9,"card-fill  vs  bg-skeleton (on card-fill)":1.27,"card-fill  vs  card-tile-fill (on card-fill)":1.15,"card-fill  vs  interactive-hover (on card-fill)":1.27,"card-fill  vs  interactive-active (on card-fill)":1.56,"ghost-active-fill  vs  interactive-active (on ghost-active-fill)":1.5,"ghost-active-fill  vs  ghost-active-hover":1.65,"bg-base  vs  card-fill-hover":1.25},"borders":{"borderL1":{"onCard":1.19,"onBase":1.16,"onGhostActive":1.19},"borderL2":{"onCard":1.45,"onBase":1.41,"onGhostActive":1.42},"borderL3":{"onCard":1.67,"onBase":1.62,"onGhostActive":1.59},"borderL4":{"onCard":1.92,"onBase":1.87,"onGhostActive":1.78},"borderSelected":{"onCard":7.53,"onBase":8.54,"onGhostActive":4.49}},"text":{"label-primary":{"bg-base":17.45,"card-fill":15.38,"bg-layer-2":13.34,"bg-layer-3":11.57,"ghost-active-fill":9.18,"ghost-active-hover":5.55},"label-secondary":{"bg-base":12.11,"card-fill":10.67,"bg-layer-2":9.25,"bg-layer-3":8.03,"ghost-active-fill":6.37,"ghost-active-hover":3.85},"label-tertiary":{"bg-base":8.54,"card-fill":7.53,"bg-layer-2":6.53,"bg-layer-3":5.67,"ghost-active-fill":4.49,"ghost-active-hover":2.72},"label-caption":{"bg-base":4.92,"card-fill":4.34,"bg-layer-2":3.76,"bg-layer-3":3.26,"ghost-active-fill":2.59,"ghost-active-hover":1.57},"label-dimmed":{"bg-base":1.9,"card-fill":1.68,"bg-layer-2":1.45,"bg-layer-3":1.26,"ghost-active-fill":1,"ghost-active-hover":1.65}},"stateColors":{"state-error-primary":{"hex":"#f25a5a","hue":0,"onBase":5.55,"onCard":4.89,"onGhostActive":2.92},"state-error-secondary":{"hex":"#f25a5a","hue":0,"onBase":5.55,"onCard":4.89,"onGhostActive":2.92},"state-success-primary":{"hex":"#22c55e","hue":142,"onBase":8,"onCard":7.05,"onGhostActive":4.21},"state-warn-primary":{"hex":"#f59e0b","hue":38,"onBase":8.49,"onCard":7.48,"onGhostActive":4.47},"state-warn-secondary":{"hex":"#f7ad31","hue":38,"onBase":9.53,"onCard":8.4,"onGhostActive":5.01},"state-warn-label":{"hex":"#dd8629","hue":31,"onBase":6.53,"onCard":5.75,"onGhostActive":3.43},"state-business-primary":{"hex":"#7aaaff","hue":218,"onBase":7.83,"onCard":6.91,"onGhostActive":4.12},"state-done-primary":{"hex":"#a78bfa","hue":255,"onBase":6.7,"onCard":5.91,"onGhostActive":3.53},"chart-messages":{"hex":"#4d93f8","hue":215,"onBase":5.94,"onCard":5.24,"onGhostActive":3.13},"chart-system":{"hex":"#adb2b8","hue":213,"onBase":8.54,"onCard":7.53,"onGhostActive":4.49},"chart-tools":{"hex":"#a78bfa","hue":255,"onBase":6.7,"onCard":5.91,"onGhostActive":3.53}},"stateSurfaces":{"state-success-tertiary":{"hex":"#233c2c","labelPrimary":11.46,"labelSecondary":7.95,"vsCard":1.34},"state-warn-tertiary":{"hex":"#27241f","labelPrimary":14.79,"labelSecondary":10.26,"vsCard":1.04},"state-business-tertiary":{"hex":"#34415b","labelPrimary":9.79,"labelSecondary":6.79,"vsCard":1.57},"state-error-secondary":{"hex":"#f25a5a","labelPrimary":3.15,"labelSecondary":2.18,"vsCard":4.89}},"groups":{"data":{"hex":"#a3e635","hue":83,"onBase":12.09,"onCard":10.66,"onGhostActive":6.36,"onLayer3":8.02,"minDeltaE":{"error":{"normal":114.57,"prot":74.94,"deut":36.47,"trit":101.44,"worst":36.47},"warn":{"normal":69.98,"prot":23.3,"deut":10.84,"trit":69.4,"worst":10.84},"success":{"normal":39.28,"prot":37.76,"deut":35.78,"trit":27.96,"worst":27.96},"business":{"normal":132.08,"prot":129.52,"deut":118.67,"trit":27.87,"worst":27.87},"done":{"normal":149.69,"prot":140.9,"deut":121.29,"trit":34.39,"worst":34.39},"chartTools":{"normal":149.69,"prot":140.9,"deut":121.29,"trit":34.39,"worst":34.39}}},"api":{"hex":"#e879f9","hue":292,"onBase":7.41,"onCard":6.53,"onGhostActive":3.9,"onLayer3":4.92,"minDeltaE":{"error":{"normal":78.02,"prot":74.45,"deut":79.55,"trit":46.63,"worst":46.63},"warn":{"normal":126.89,"prot":124.57,"deut":116.21,"trit":24.23,"worst":24.23},"success":{"normal":150.03,"prot":104.31,"deut":77.34,"trit":86.13,"worst":77.34},"business":{"normal":53.74,"prot":13.13,"deut":8.31,"trit":74.03,"worst":8.31},"done":{"normal":27.34,"prot":0.44,"deut":11.59,"trit":42.02,"worst":0.44},"chartTools":{"normal":27.34,"prot":0.44,"deut":11.59,"trit":42.02,"worst":0.44}}},"code":{"hex":"#fda4af","hue":353,"onBase":9.64,"onCard":8.5,"onGhostActive":5.07,"onLayer3":6.4,"minDeltaE":{"error":{"normal":37.89,"prot":27.74,"deut":29.88,"trit":43.99,"worst":27.74},"warn":{"normal":68.13,"prot":69.04,"deut":62.68,"trit":14.13,"worst":14.13},"success":{"normal":101.43,"prot":48.22,"deut":25.88,"trit":83.92,"worst":25.88},"business":{"normal":61.73,"prot":45.06,"deut":62.64,"trit":74.56,"worst":45.06},"done":{"normal":61.1,"prot":56.27,"deut":65.42,"trit":44.92,"worst":44.92},"chartTools":{"normal":61.1,"prot":56.27,"deut":65.42,"trit":44.92,"worst":44.92}}},"tool":{"hex":"#5eead4","hue":171,"onBase":12.33,"onCard":10.87,"onGhostActive":6.49,"onLayer3":8.18,"minDeltaE":{"error":{"normal":109.4,"prot":39.65,"deut":46.17,"trit":131.04,"worst":39.65},"warn":{"normal":101.63,"prot":68.42,"deut":79.21,"trit":99.32,"worst":68.42},"success":{"normal":47.37,"prot":47.11,"deut":42.49,"trit":16.96,"worst":16.96},"business":{"normal":70.18,"prot":51.24,"deut":47.84,"trit":24.35,"worst":24.35},"done":{"normal":95.13,"prot":63.65,"deut":51.02,"trit":53.52,"worst":51.02},"chartTools":{"normal":95.13,"prot":63.65,"deut":51.02,"trit":53.52,"worst":51.02}}}},"groupPairs":{"data vs api":{"normal":160.54,"prot":141.05,"deut":110.5,"trit":65.04,"worst":65.04},"data vs code":{"normal":103.15,"prot":84.82,"deut":56.28,"trit":60.44,"worst":56.28},"data vs tool":{"normal":73.79,"prot":80.3,"deut":72.34,"trit":30.79,"worst":30.79},"api vs code":{"normal":60.88,"prot":56.41,"deut":54.39,"trit":14.15,"worst":14.15},"api vs tool":{"normal":114.73,"prot":63.88,"deut":39.57,"trit":91.75,"worst":39.57},"code vs tool":{"normal":78.17,"prot":15.94,"deut":16.76,"trit":89.46,"worst":15.94}},"groups2":{"data":{"hex":"#daf471","hue":72,"contrast":{"bgBase":14.9,"cardFill":13.13,"ghostActive":7.84,"layer3":9.88,"ghostHover":4.74},"hostHard":{"error":34.53,"warn":24.65,"success":24.62,"business":42.31,"done":34.17},"hostSoft":{"chartTools":34.17,"chartMsg":46.6,"chartSys":21.67},"minContrast":4.74,"minContrastOn":"ghostHover","minHostHard":24.62,"minHostHardKey":"success"},"api":{"hex":"#f5b8e6","hue":315,"contrast":{"bgBase":11.19,"cardFill":9.86,"ghostActive":5.89,"layer3":7.42,"ghostHover":3.56},"hostHard":{"error":47.6,"warn":29.59,"success":49.66,"business":25.46,"done":33.33},"hostSoft":{"chartTools":33.33,"chartMsg":38.32,"chartSys":13.25},"minContrast":3.56,"minContrastOn":"ghostHover","minHostHard":25.46,"minHostHardKey":"business"},"code":{"hex":"#fda5b7","hue":348,"contrast":{"bgBase":9.76,"cardFill":8.61,"ghostActive":5.14,"layer3":6.48,"ghostHover":3.1},"hostHard":{"error":30.47,"warn":15.38,"success":29.54,"business":41.74,"done":43.99},"hostSoft":{"chartTools":43.99,"chartMsg":53.34,"chartSys":1.82},"minContrast":3.1,"minContrastOn":"ghostHover","minHostHard":15.38,"minHostHardKey":"warn"},"tool":{"hex":"#d2f9ec","hue":160,"contrast":{"bgBase":16.07,"cardFill":14.16,"ghostActive":8.45,"layer3":10.66,"ghostHover":5.11},"hostHard":{"error":47.47,"warn":70.42,"success":37.56,"business":31.81,"done":35.54},"hostSoft":{"chartTools":35.54,"chartMsg":37.69,"chartSys":22.35},"minContrast":5.11,"minContrastOn":"ghostHover","minHostHard":31.81,"minHostHardKey":"business"}},"group2Pairs":{"data vs api":{"normal":93.21,"prot":85.63,"deut":69.37,"trit":32.08,"worst":32.08},"data vs code":{"normal":84.06,"prot":69.86,"deut":50.45,"trit":45.14,"worst":45.14},"data vs tool":{"normal":58.6,"prot":61.28,"deut":56.31,"trit":16.64,"worst":16.64},"api vs code":{"normal":20.01,"prot":18.48,"deut":20.34,"trit":15.22,"worst":15.22},"api vs tool":{"normal":49.03,"prot":28.89,"deut":16.87,"trit":44.22,"worst":16.87},"code vs tool":{"normal":53.03,"prot":23.66,"deut":16.84,"trit":58.66,"worst":16.84}},"theme":{"darkAttr":true,"bgBase":"#151517","cardFill":"#212123","labelPrimary":"#f9fafb","labelSecondary":"#cfd3d6","colorMixSupported":true}},"hostOverride":{"light":["#010203","#a21caf","#881337","#115e59"],"dark":["#010203","#e879f9","#fda4af","#5eead4"]}}RESULT_JSON_END</pre>
+<script>
+'use strict'
+
+/* ---------- 颜色解析与合成 ---------- */
+function parseColor(str) {
+  const s = String(str).trim()
+  // rgb(r, g, b) / rgba(r, g, b, a) / rgb(r g b / a)
+  let m = /^rgba?\(([^)]+)\)$/i.exec(s)
+  if (m) {
+    const parts = m[1].split(/[,/\s]+/).filter(p => p.length > 0)
+    const a = parts.length > 3 ? Number(parts[3]) : 1
+    return { r: Number(parts[0]), g: Number(parts[1]), b: Number(parts[2]), a: a }
+  }
+  // color(srgb r g b / a)
+  m = /^color\(srgb\s+([^)]+)\)$/i.exec(s)
+  if (m) {
+    const parts = m[1].split(/[/\s]+/).filter(p => p.length > 0)
+    const a = parts.length > 3 ? Number(parts[3]) : 1
+    return {
+      r: Math.round(Number(parts[0]) * 255),
+      g: Math.round(Number(parts[1]) * 255),
+      b: Math.round(Number(parts[2]) * 255),
+      a: a
+    }
+  }
+  if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 }
+  throw new Error('unparseable color: ' + s)
+}
+
+/** 把带 alpha 的前景色合成到不透明底色上 */
+function composite(fg, bg) {
+  const a = fg.a
+  if (a >= 1) return { r: fg.r, g: fg.g, b: fg.b, a: 1 }
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1
+  }
+}
+
+function toHex(c) {
+  const h = v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')
+  return '#' + h(c.r) + h(c.g) + h(c.b)
+}
+
+/* ---------- WCAG 对比度 ---------- */
+function relLuminance(c) {
+  const ch = v => {
+    const s = v / 255
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+}
+
+function contrast(a, b) {
+  const la = relLuminance(a)
+  const lb = relLuminance(b)
+  const hi = Math.max(la, lb)
+  const lo = Math.min(la, lb)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/* ---------- Lab / ΔE ---------- */
+function srgbToLinear(v) {
+  const s = v / 255
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+}
+
+function toLab(c) {
+  const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b)
+  const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+  const Y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.0
+  const Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+  const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+  const fx = f(X), fy = f(Y), fz = f(Z)
+  return { L: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) }
+}
+
+function deltaE76(p, q) {
+  const a = toLab(p), b = toLab(q)
+  return Math.sqrt((a.L - b.L) ** 2 + (a.a - b.a) ** 2 + (a.b - b.b) ** 2)
+}
+
+/* ---------- Machado 2009 色觉障碍矩阵（severity 1.0） ---------- */
+const CVD = {
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998]
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.011820, 0.042940, 0.968881]
+  ],
+  tritan: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.303900]
+  ]
+}
+
+function simulate(c, kind) {
+  const M = CVD[kind]
+  const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b)
+  const lin = [
+    M[0][0] * r + M[0][1] * g + M[0][2] * b,
+    M[1][0] * r + M[1][1] * g + M[1][2] * b,
+    M[2][0] * r + M[2][1] * g + M[2][2] * b
+  ]
+  const enc = v => {
+    const cl = Math.max(0, Math.min(1, v))
+    const s = cl <= 0.0031308 ? cl * 12.92 : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055
+    return Math.round(s * 255)
+  }
+  return { r: enc(lin[0]), g: enc(lin[1]), b: enc(lin[2]), a: 1 }
+}
+
+function hueDeg(c) {
+  const r = c.r / 255, g = c.g / 255, b = c.b / 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b)
+  const d = max - min
+  if (d === 0) return 0
+  let h
+  if (max === r) h = ((g - b) / d) % 6
+  else if (max === g) h = (b - r) / d + 2
+  else h = (r - g) / d + 4
+  h *= 60
+  if (h < 0) h += 360
+  return h
+}
+
+/* ---------- 探针机制 ---------- */
+const stage = document.getElementById('stage')
+const probes = {}
+
+function probe(name, bgExpr, fgExpr) {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = bgExpr
+  el.style.color = fgExpr
+  stage.appendChild(el)
+  probes[name] = el
+  return el
+}
+
+/** 读回浏览器实际解析后的颜色（color-mix 已由浏览器求值） */
+function read(name) {
+  const cs = getComputedStyle(probes[name])
+  return { bg: parseColor(cs.backgroundColor), fg: parseColor(cs.color) }
+}
+
+function token(name) {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = `var(${name})`
+  stage.appendChild(el)
+  return parseColor(getComputedStyle(el).backgroundColor)
+}
+
+/* ---------- 声明全部探针 ---------- */
+const H = '--dsw-alias-'
+
+// 基底 token：每次 measure() 重新读取（主题切换后值会变，不能缓存）
+let T = {}
+function readTokens() {
+  T = {
+    bgBase: token(H + 'bg-base'),
+    bgLayer1: token(H + 'bg-layer-1'),
+    bgLayer2: token(H + 'bg-layer-2'),
+    bgLayer3: token(H + 'bg-layer-3'),
+    cardFill: token(H + 'card-fill'),
+    cardFillHover: token(H + 'card-fill-hover'),
+    cardTileFill: token(H + 'card-tile-fill'),
+    bgSkeleton: token(H + 'bg-skeleton'),
+    ghostActiveFill: token(H + 'button-ghost-active-fill'),
+    ghostActiveHover: token(H + 'button-ghost-active-hover'),
+    interactiveHover: token(H + 'interactive-bg-hover'),
+    interactiveActive: token(H + 'interactive-bg-active'),
+    labelPrimary: token(H + 'label-primary'),
+    labelSecondary: token(H + 'label-secondary'),
+    labelTertiary: token(H + 'label-tertiary'),
+    labelCaption: token(H + 'label-caption'),
+    labelDimmed: token(H + 'label-dimmed'),
+    borderL1: token(H + 'border-l1'),
+    borderL2: token(H + 'border-l2'),
+    borderL3: token(H + 'border-l3'),
+    borderL4: token(H + 'border-l4'),
+    borderSelected: token(H + 'border-selected'),
+    errPrimary: token(H + 'state-error-primary'),
+    errSecondary: token(H + 'state-error-secondary'),
+    okPrimary: token(H + 'state-success-primary'),
+    okTertiary: token(H + 'state-success-tertiary'),
+    warnPrimary: token(H + 'state-warn-primary'),
+    warnSecondary: token(H + 'state-warn-secondary'),
+    warnTertiary: token(H + 'state-warn-tertiary'),
+    warnLabel: token(H + 'state-warn-label'),
+    bizPrimary: token(H + 'state-business-primary'),
+    bizTertiary: token(H + 'state-business-tertiary'),
+    donePrimary: token(H + 'state-done-primary'),
+    chartMessages: token(H + 'chart-messages'),
+    chartSystem: token(H + 'chart-system'),
+    chartTools: token(H + 'chart-tools')
+  }
+}
+
+// B：失败底色候选。背景用 color-mix 实测，看浏览器真实求值结果
+const FAIL_MIX = [8, 12, 16, 20, 24, 32]
+FAIL_MIX.forEach(p => {
+  probe('fail-mix-card-' + p, `color-mix(in srgb, var(${H}state-error-primary) ${p}%, var(${H}card-fill))`, `var(${H}label-primary)`)
+  probe('fail-mix-base-' + p, `color-mix(in srgb, var(${H}state-error-primary) ${p}%, var(${H}bg-base))`, `var(${H}label-primary)`)
+})
+probe('fail-host-secondary', `var(${H}state-error-secondary)`, `var(${H}label-primary)`)
+probe('fail-host-tertiary-mix', `color-mix(in srgb, var(${H}state-error-primary) 16%, var(${H}bg-layer-2))`, `var(${H}label-primary)`)
+
+// 块底（--ws-block-fill 候选）
+;[12, 16, 20, 24].forEach(p => {
+  probe('block-mix-' + p, `color-mix(in srgb, var(${H}state-business-primary) ${p}%, var(${H}card-fill))`, `var(${H}label-primary)`)
+})
+// 审批竖带
+probe('approval-band', `color-mix(in srgb, var(${H}state-warn-primary) 12%, transparent)`, `var(${H}label-primary)`)
+// 中断开口段
+probe('norecord-mix', `color-mix(in srgb, var(${H}label-secondary) 18%, var(${H}card-fill))`, `var(${H}label-primary)`)
+
+/* ---------- 4 个自建分组色 ---------- */
+// 关键：自建色必须浅深两套，按 body[data-ds-dark-theme] 选择器分别声明。
+// 这里用真实 <style> + 真实选择器验证「浅深两套 + 可被宿主覆盖」机制在浏览器里成立。
+// --ws-group-*        = Phase 2 原方案（实测不达标，保留作对照）
+// --ws2-group-*       = Phase 3 实机求解出的达标方案
+const GROUP_CSS = `
+.ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #4d7c0f);
+  --ws-group-api: var(--dsw-workset-group-api, #a21caf);
+  --ws-group-code: var(--dsw-workset-group-code, #881337);
+  --ws-group-tool: var(--dsw-workset-group-tool, #115e59);
+  --ws2-group-data: var(--dsw-workset-group-data, #1d3409);
+  --ws2-group-api: var(--dsw-workset-group-api, #a11795);
+  --ws2-group-code: var(--dsw-workset-group-code, #aa1852);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #209780);
+}
+body[data-ds-dark-theme] .ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #a3e635);
+  --ws-group-api: var(--dsw-workset-group-api, #e879f9);
+  --ws-group-code: var(--dsw-workset-group-code, #fda4af);
+  --ws-group-tool: var(--dsw-workset-group-tool, #5eead4);
+  --ws2-group-data: var(--dsw-workset-group-data, #daf471);
+  --ws2-group-api: var(--dsw-workset-group-api, #f5b8e6);
+  --ws2-group-code: var(--dsw-workset-group-code, #fda5b7);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #d2f9ec);
+}
+`
+const groupStyleEl = document.createElement('style')
+groupStyleEl.textContent = GROUP_CSS
+document.head.appendChild(groupStyleEl)
+
+const groupRoot = document.createElement('div')
+groupRoot.className = 'ws-root'
+stage.appendChild(groupRoot)
+
+const GROUP_KEYS = ['data', 'api', 'code', 'tool']
+const groupProbes = {}
+const group2Probes = {}
+GROUP_KEYS.forEach(k => {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = `var(--ws-group-${k})`
+  groupRoot.appendChild(el)
+  groupProbes[k] = el
+  const el2 = document.createElement('div')
+  el2.className = 'probe'
+  el2.style.background = `var(--ws2-group-${k})`
+  groupRoot.appendChild(el2)
+  group2Probes[k] = el2
+})
+
+/** 读回分组色：走真实 CSS 变量级联，不是硬编码 hex */
+function readGroupColor(k) {
+  return parseColor(getComputedStyle(groupProbes[k]).backgroundColor)
+}
+function readGroup2Color(k) {
+  return parseColor(getComputedStyle(group2Probes[k]).backgroundColor)
+}
+
+/* ---------- 输出 ---------- */
+function r2(n) { return Math.round(n * 100) / 100 }
+
+function measure() {
+  readTokens()
+  const out = {}
+
+  // B 组：失败底色 + label-primary 文字
+  out.failFill = {}
+  out.failFill['host state-error-secondary'] = (() => {
+    const { bg, fg } = read('fail-host-secondary')
+    return { bg: toHex(bg), fg: toHex(fg), ratio: r2(contrast(bg, fg)) }
+  })()
+  FAIL_MIX.forEach(p => {
+    const a = read('fail-mix-card-' + p)
+    const b = read('fail-mix-base-' + p)
+    out.failFill[`mix errPrimary ${p}% + card-fill`] = { bg: toHex(a.bg), fg: toHex(a.fg), ratio: r2(contrast(a.bg, a.fg)) }
+    out.failFill[`mix errPrimary ${p}% + bg-base`] = { bg: toHex(b.bg), fg: toHex(b.fg), ratio: r2(contrast(b.bg, b.fg)) }
+  })
+  const c = read('fail-host-tertiary-mix')
+  out.failFill['mix errPrimary 16% + bg-layer-2'] = { bg: toHex(c.bg), fg: toHex(c.fg), ratio: r2(contrast(c.bg, c.fg)) }
+
+  // 失败底上的描边 / 图标可见性（errPrimary 作 12px 图标、0.5px 描边）
+  out.failStroke = {}
+  ;[12, 16, 20, 24].forEach(p => {
+    const { bg } = read('fail-mix-card-' + p)
+    out.failStroke[`errPrimary on mix ${p}%`] = {
+      bg: toHex(bg),
+      stroke: toHex(T.errPrimary),
+      ratio: r2(contrast(bg, T.errPrimary))
+    }
+  })
+  out.failStroke['errPrimary on card-fill'] = { bg: toHex(T.cardFill), stroke: toHex(T.errPrimary), ratio: r2(contrast(T.cardFill, T.errPrimary)) }
+  out.failStroke['errPrimary on bg-base'] = { bg: toHex(T.bgBase), stroke: toHex(T.errPrimary), ratio: r2(contrast(T.bgBase, T.errPrimary)) }
+
+  // 块底
+  out.blockFill = {}
+  ;[12, 16, 20, 24].forEach(p => {
+    const { bg } = read('block-mix-' + p)
+    out.blockFill[`bizPrimary ${p}% + card-fill`] = {
+      bg: toHex(bg),
+      textRatio: r2(contrast(bg, T.labelPrimary)),
+      secondaryRatio: r2(contrast(bg, T.labelSecondary)),
+      vsCard: r2(contrast(bg, T.cardFill)),
+      vsBase: r2(contrast(bg, T.bgBase))
+    }
+  })
+
+  // 审批带（透明底，合成到 card-fill 与 bg-base 上）
+  const band = read('approval-band')
+  out.approvalBand = {
+    raw: `rgba(${Math.round(band.bg.r)},${Math.round(band.bg.g)},${Math.round(band.bg.b)},${r2(band.bg.a)})`,
+    onCard: toHex(composite(band.bg, T.cardFill)),
+    onBase: toHex(composite(band.bg, T.bgBase)),
+    warnPrimaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.warnPrimary)),
+    labelPrimaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.labelPrimary)),
+    labelSecondaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.labelSecondary)),
+    warnLabelOnCard: r2(contrast(composite(band.bg, T.cardFill), T.warnLabel)),
+    bandVsCard: r2(contrast(composite(band.bg, T.cardFill), T.cardFill))
+  }
+
+  const nr = read('norecord-mix')
+  out.norecordFill = { bg: toHex(nr.bg), textRatio: r2(contrast(nr.bg, T.labelPrimary)), vsCard: r2(contrast(nr.bg, T.cardFill)) }
+
+  // C 组：表面层级
+  const surf = {
+    'bg-base': T.bgBase,
+    'bg-layer-1': T.bgLayer1,
+    'bg-layer-2': T.bgLayer2,
+    'bg-layer-3': T.bgLayer3,
+    'card-fill': T.cardFill,
+    'card-fill-hover': T.cardFillHover,
+    'card-tile-fill (on card-fill)': composite(T.cardTileFill, T.cardFill),
+    'card-tile-fill (on bg-base)': composite(T.cardTileFill, T.bgBase),
+    'bg-skeleton (on card-fill)': composite(T.bgSkeleton, T.cardFill),
+    'bg-skeleton (on bg-base)': composite(T.bgSkeleton, T.bgBase),
+    'ghost-active-fill': T.ghostActiveFill,
+    'ghost-active-hover': T.ghostActiveHover,
+    'interactive-hover (on card-fill)': composite(T.interactiveHover, T.cardFill),
+    'interactive-active (on card-fill)': composite(T.interactiveActive, T.cardFill),
+    'interactive-active (on ghost-active-fill)': composite(T.interactiveActive, T.ghostActiveFill)
+  }
+  out.surfaces = {}
+  Object.keys(surf).forEach(k => { out.surfaces[k] = toHex(surf[k]) })
+
+  out.surfacePairs = {}
+  const pairs = [
+    ['bg-base', 'card-fill'],
+    ['bg-base', 'bg-layer-1'],
+    ['bg-base', 'bg-layer-2'],
+    ['bg-base', 'bg-layer-3'],
+    ['card-fill', 'bg-layer-3'],
+    ['card-fill', 'ghost-active-fill'],
+    ['card-fill', 'ghost-active-hover'],
+    ['bg-base', 'ghost-active-fill'],
+    ['card-fill', 'bg-skeleton (on card-fill)'],
+    ['card-fill', 'card-tile-fill (on card-fill)'],
+    ['card-fill', 'interactive-hover (on card-fill)'],
+    ['card-fill', 'interactive-active (on card-fill)'],
+    ['ghost-active-fill', 'interactive-active (on ghost-active-fill)'],
+    ['ghost-active-fill', 'ghost-active-hover'],
+    ['bg-base', 'card-fill-hover']
+  ]
+  pairs.forEach(([a, b]) => {
+    out.surfacePairs[`${a}  vs  ${b}`] = r2(contrast(surf[a], surf[b]))
+  })
+
+  // 描边（合成到 card-fill 与 bg-base）
+  out.borders = {}
+  ;['borderL1', 'borderL2', 'borderL3', 'borderL4', 'borderSelected'].forEach(k => {
+    out.borders[k] = {
+      onCard: r2(contrast(composite(T[k], T.cardFill), T.cardFill)),
+      onBase: r2(contrast(composite(T[k], T.bgBase), T.bgBase)),
+      onGhostActive: r2(contrast(composite(T[k], T.ghostActiveFill), T.ghostActiveFill))
+    }
+  })
+
+  // 文字
+  out.text = {}
+  const textTokens = {
+    'label-primary': T.labelPrimary,
+    'label-secondary': T.labelSecondary,
+    'label-tertiary': T.labelTertiary,
+    'label-caption': T.labelCaption,
+    'label-dimmed': T.labelDimmed
+  }
+  const textBgs = {
+    'bg-base': T.bgBase,
+    'card-fill': T.cardFill,
+    'bg-layer-2': T.bgLayer2,
+    'bg-layer-3': T.bgLayer3,
+    'ghost-active-fill': T.ghostActiveFill,
+    'ghost-active-hover': T.ghostActiveHover
+  }
+  Object.keys(textTokens).forEach(tk => {
+    out.text[tk] = {}
+    Object.keys(textBgs).forEach(bk => {
+      out.text[tk][bk] = r2(contrast(textTokens[tk], textBgs[bk]))
+    })
+  })
+
+  // 状态色作图标 / 描边
+  out.stateColors = {}
+  const stateTokens = {
+    'state-error-primary': T.errPrimary,
+    'state-error-secondary': T.errSecondary,
+    'state-success-primary': T.okPrimary,
+    'state-warn-primary': T.warnPrimary,
+    'state-warn-secondary': T.warnSecondary,
+    'state-warn-label': T.warnLabel,
+    'state-business-primary': T.bizPrimary,
+    'state-done-primary': T.donePrimary,
+    'chart-messages': T.chartMessages,
+    'chart-system': T.chartSystem,
+    'chart-tools': T.chartTools
+  }
+  Object.keys(stateTokens).forEach(k => {
+    const c = stateTokens[k]
+    out.stateColors[k] = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      onBase: r2(contrast(c, T.bgBase)),
+      onCard: r2(contrast(c, T.cardFill)),
+      onGhostActive: r2(contrast(c, T.ghostActiveFill))
+    }
+  })
+
+  // 状态浅底 + label-primary 文字
+  out.stateSurfaces = {}
+  const stateSurfs = {
+    'state-success-tertiary': T.okTertiary,
+    'state-warn-tertiary': T.warnTertiary,
+    'state-business-tertiary': T.bizTertiary,
+    'state-error-secondary': T.errSecondary
+  }
+  Object.keys(stateSurfs).forEach(k => {
+    out.stateSurfaces[k] = {
+      hex: toHex(stateSurfs[k]),
+      labelPrimary: r2(contrast(stateSurfs[k], T.labelPrimary)),
+      labelSecondary: r2(contrast(stateSurfs[k], T.labelSecondary)),
+      vsCard: r2(contrast(stateSurfs[k], T.cardFill))
+    }
+  })
+
+  // 分组色：对比度 + 色相 + 与宿主状态色 ΔE（含 CVD）
+  const groupHex = {}
+  GROUP_KEYS.forEach(k => { groupHex[k] = readGroupColor(k) })
+  out.groups = {}
+  Object.keys(groupHex).forEach(k => {
+    const c = groupHex[k]
+    const row = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      onBase: r2(contrast(c, T.bgBase)),
+      onCard: r2(contrast(c, T.cardFill)),
+      onGhostActive: r2(contrast(c, T.ghostActiveFill)),
+      onLayer3: r2(contrast(c, T.bgLayer3))
+    }
+    // 与宿主状态色的最小 ΔE
+    const hostRef = {
+      error: T.errPrimary,
+      warn: T.warnPrimary,
+      success: T.okPrimary,
+      business: T.bizPrimary,
+      done: T.donePrimary,
+      chartTools: T.chartTools
+    }
+    row.minDeltaE = {}
+    Object.keys(hostRef).forEach(hk => {
+      const normal = deltaE76(c, hostRef[hk])
+      const prot = deltaE76(simulate(c, 'protan'), simulate(hostRef[hk], 'protan'))
+      const deut = deltaE76(simulate(c, 'deutan'), simulate(hostRef[hk], 'deutan'))
+      const trit = deltaE76(simulate(c, 'tritan'), simulate(hostRef[hk], 'tritan'))
+      row.minDeltaE[hk] = {
+        normal: r2(normal),
+        prot: r2(prot),
+        deut: r2(deut),
+        trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    })
+    out.groups[k] = row
+  })
+
+  // 分组色两两之间的 ΔE（色觉障碍下能否互相区分）
+  out.groupPairs = {}
+  const gk = Object.keys(groupHex)
+  for (let i = 0; i < gk.length; i++) {
+    for (let j = i + 1; j < gk.length; j++) {
+      const a = groupHex[gk[i]], b = groupHex[gk[j]]
+      const normal = deltaE76(a, b)
+      const prot = deltaE76(simulate(a, 'protan'), simulate(b, 'protan'))
+      const deut = deltaE76(simulate(a, 'deutan'), simulate(b, 'deutan'))
+      const trit = deltaE76(simulate(a, 'tritan'), simulate(b, 'tritan'))
+      out.groupPairs[`${gk[i]} vs ${gk[j]}`] = {
+        normal: r2(normal), prot: r2(prot), deut: r2(deut), trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    }
+  }
+
+  // ===== Phase 3 求解出的达标方案（--ws2-group-*）=====
+  const g2 = {}
+  GROUP_KEYS.forEach(k => { g2[k] = readGroup2Color(k) })
+  const hostRefAll = {
+    error: T.errPrimary,
+    warn: T.warnPrimary,
+    success: T.okPrimary,
+    business: T.bizPrimary,
+    done: T.donePrimary,
+    chartTools: T.chartTools,
+    chartMsg: T.chartMessages,
+    chartSys: T.chartSystem
+  }
+  const surfBgs = {
+    bgBase: T.bgBase,
+    cardFill: T.cardFill,
+    ghostActive: T.ghostActiveFill,
+    layer3: T.bgLayer3,
+    ghostHover: T.ghostActiveHover
+  }
+  out.groups2 = {}
+  GROUP_KEYS.forEach(k => {
+    const c = g2[k]
+    const row = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      contrast: {},
+      hostHard: {},
+      hostSoft: {}
+    }
+    Object.keys(surfBgs).forEach(bk => { row.contrast[bk] = r2(contrast(c, surfBgs[bk])) })
+    let minC = Infinity, minCk = ''
+    Object.keys(row.contrast).forEach(bk => { if (row.contrast[bk] < minC) { minC = row.contrast[bk]; minCk = bk } })
+    row.minContrast = minC
+    row.minContrastOn = minCk
+    const HARD = ['error', 'warn', 'success', 'business', 'done']
+    let minH = Infinity, minHk = ''
+    Object.keys(hostRefAll).forEach(hk => {
+      const v = Math.min(
+        deltaE76(c, hostRefAll[hk]),
+        deltaE76(simulate(c, 'protan'), simulate(hostRefAll[hk], 'protan')),
+        deltaE76(simulate(c, 'deutan'), simulate(hostRefAll[hk], 'deutan')),
+        deltaE76(simulate(c, 'tritan'), simulate(hostRefAll[hk], 'tritan'))
+      )
+      if (HARD.indexOf(hk) >= 0) { row.hostHard[hk] = r2(v); if (v < minH) { minH = v; minHk = hk } }
+      else row.hostSoft[hk] = r2(v)
+    })
+    row.minHostHard = r2(minH)
+    row.minHostHardKey = minHk
+    out.groups2[k] = row
+  })
+  out.group2Pairs = {}
+  for (let i = 0; i < GROUP_KEYS.length; i++) {
+    for (let j = i + 1; j < GROUP_KEYS.length; j++) {
+      const a = g2[GROUP_KEYS[i]], b = g2[GROUP_KEYS[j]]
+      const normal = deltaE76(a, b)
+      const prot = deltaE76(simulate(a, 'protan'), simulate(b, 'protan'))
+      const deut = deltaE76(simulate(a, 'deutan'), simulate(b, 'deutan'))
+      const trit = deltaE76(simulate(a, 'tritan'), simulate(b, 'tritan'))
+      out.group2Pairs[`${GROUP_KEYS[i]} vs ${GROUP_KEYS[j]}`] = {
+        normal: r2(normal), prot: r2(prot), deut: r2(deut), trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    }
+  }
+
+  out.theme = {
+    darkAttr: document.body.hasAttribute('data-ds-dark-theme'),
+    bgBase: toHex(T.bgBase),
+    cardFill: toHex(T.cardFill),
+    labelPrimary: toHex(T.labelPrimary),
+    labelSecondary: toHex(T.labelSecondary),
+    colorMixSupported: CSS.supports('color', 'color-mix(in srgb, red 10%, blue)')
+  }
+  return out
+}
+
+function run() {
+  const results = {}
+  // 浅色
+  document.body.removeAttribute('data-ds-dark-theme')
+  results.light = measure()
+  // 深色
+  document.body.setAttribute('data-ds-dark-theme', '')
+  results.dark = measure()
+  document.body.removeAttribute('data-ds-dark-theme')
+
+  // 宿主覆盖机制验证：宿主在 body 上声明 --dsw-workset-group-*，插件自建色必须让位
+  const overrideStyle = document.createElement('style')
+  overrideStyle.textContent = 'body { --dsw-workset-group-data: rgb(1, 2, 3); }'
+  document.head.appendChild(overrideStyle)
+  results.hostOverride = {
+    light: GROUP_KEYS.map(k => toHex(readGroupColor(k))),
+    dark: (() => {
+      document.body.setAttribute('data-ds-dark-theme', '')
+      const v = GROUP_KEYS.map(k => toHex(readGroupColor(k)))
+      document.body.removeAttribute('data-ds-dark-theme')
+      return v
+    })()
+  }
+  overrideStyle.remove()
+
+  document.getElementById('out').textContent = 'RESULT_JSON_START' + JSON.stringify(results) + 'RESULT_JSON_END'
+}
+
+try {
+  run()
+} catch (err) {
+  document.getElementById('out').textContent = 'RESULT_JSON_START' + JSON.stringify({ error: String(err && err.stack || err) }) + 'RESULT_JSON_END'
+}
+</script>
+
+
+</body></html>

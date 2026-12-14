@@ -39,6 +39,7 @@ src/workset/            方案形状与校验、记录读写、guard、提示词
 src/client/index.ts     两页注册（plan 带输入框入口，record 不带）
 src/client/pages/       两页占位组件
 test/                   宿主单测 + 页面注册冒烟
+design-verify/          设计与验证材料归档（方案文档、设计稿、截图、验证证据；不参与 typecheck、构建与打包）
 ```
 
 ## 约束

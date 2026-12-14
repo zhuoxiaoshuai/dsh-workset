@@ -1,0 +1,583 @@
+<!doctype html><html style="color-scheme:light"><head><meta charset="utf-8">
+<style>/* Base variables referenced by the token sheets and component CSS but defined
+ * upstream (deepsuite theme/global.css) — supplied here so the composite
+ * --dsw-font-* variables resolve and motion rides the upstream curve. Code
+ * font stack deliberately omits a bare `monospace` tail (Windows CJK falls
+ * back to SimSun otherwise). */
+:root {
+  --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --dsw-font-family: var(--dsh-font-family-text-default);
+  --dsw-font-family-brand: 'Montserrat', var(--dsh-font-family-text-default);
+  --dsh-font-family-code-default: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas,
+    'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei';
+  --ds-font-family-code: var(--dsh-font-family-code-default);
+  --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-transition-duration: 0.2s;
+  --ds-transition-duration-fast: 0.1s;
+  --ds-transition-duration-slow: 0.3s;
+  --dsw-radius-xs: 4px;
+  --dsw-radius-sm: 8px;
+  --dsw-radius-md: 12px;
+  --dsw-radius-lg: 16px;
+  --dsw-radius-xl: 20px;
+  --dsw-radius-panel: 28px;
+}
+
+/* User font lists (--dsh-font-family-text/-code, written on body by the theme
+ * boot script and ThemePresenter) lead the built-in stacks. An unset list
+ * falls back to the built-in stack itself; the repeated families are inert. */
+body {
+  --dsw-font-family: var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
+  --ds-font-family-code: var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
+}
+
+[data-dsh-automatic-focus]:focus,
+[data-dsh-automatic-focus]:focus:focus-visible {
+  outline: none;
+}
+</style><style>/* Figma font-weight 510 (an SF Pro variable-font weight) always renders as
+   font-weight: 500 in this UI — non-variable webfonts snap intermediate
+   weights unpredictably across platforms. */
+body {
+  --dsw-static-amber-100: rgb(254, 245, 231);
+  --dsw-static-amber-400: rgb(247, 173, 49);
+  --dsw-static-amber-500: rgb(245, 158, 11);
+  --dsw-static-amber-600: rgb(221, 134, 41);
+  --dsw-static-amber-900: rgb(39, 36, 31);
+  --dsw-static-blue-100: rgb(219, 234, 254);
+  --dsw-static-blue-300: rgb(147, 197, 253);
+  --dsw-static-blue-400: rgb(96, 165, 250);
+  --dsw-static-blue-450: rgb(77, 147, 248);
+  --dsw-static-blue-500: rgb(59, 130, 246);
+  --dsw-static-blue-50: rgb(239, 246, 255);
+  --dsw-static-blue-50p: rgb(234, 243, 255);
+  --dsw-static-blue-600: rgb(37, 99, 235);
+  --dsw-static-blue-75: rgb(229, 240, 255);
+  --dsw-static-blue-800: rgb(30, 64, 175);
+  --dsw-static-blue-900: rgb(14, 48, 116);
+  --dsw-static-blue-950: rgb(23, 37, 84);
+  --dsw-static-deepseek-100: rgb(228, 237, 253);
+  --dsw-static-deepseek-200: rgb(211, 226, 255);
+  --dsw-static-deepseek-300: rgb(183, 200, 254);
+  /* Brightened from the platform rgb(103, 158, 254) at the designer's request: legibility on the dark toast surface. */
+  --dsw-static-deepseek-400: rgb(122, 170, 255);
+  --dsw-static-deepseek-450: rgb(86, 134, 254);
+  --dsw-static-deepseek-500: rgb(65, 118, 230);
+  --dsw-static-deepseek-50: rgb(237, 243, 254);
+  --dsw-static-deepseek-600: rgb(72, 104, 178);
+  --dsw-static-deepseek-700-delete: rgb(47, 76, 143);
+  --dsw-static-deepseek-800: rgb(52, 65, 91);
+  --dsw-static-deepseek-900: rgb(40, 49, 66);
+  --dsw-static-green-100: rgb(230, 250, 237);
+  --dsw-static-green-400: rgb(78, 209, 126);
+  --dsw-static-green-500: rgb(34, 197, 94);
+  --dsw-static-green-500-a08: rgb(34 197 94 / 8%);
+  --dsw-static-green-500-a12: rgb(34 197 94 / 12%);
+  --dsw-static-green-900: rgb(35, 60, 44);
+  --dsw-static-neutral-00: rgb(255, 255, 255);
+  --dsw-static-neutral-1000: rgb(0, 0, 0);
+  --dsw-static-neutral-100: rgb(245, 245, 245);
+  --dsw-static-neutral-150: rgb(237, 237, 237);
+  --dsw-static-neutral-200: rgb(229, 229, 229);
+  --dsw-static-neutral-250: rgb(220, 220, 220);
+  --dsw-static-neutral-300: rgb(212, 212, 212);
+  --dsw-static-neutral-400: rgb(162, 164, 166);
+  --dsw-static-neutral-500: rgb(127, 130, 135);
+  --dsw-static-neutral-50: rgb(250, 250, 250);
+  --dsw-static-neutral-550: rgb(101, 103, 107);
+  --dsw-static-neutral-600: rgb(84, 85, 87);
+  --dsw-static-neutral-700: rgb(60, 60, 61);
+  --dsw-static-neutral-800: rgb(41, 41, 41);
+  --dsw-static-neutral-850: rgb(33, 33, 35);
+  --dsw-static-neutral-900: rgb(15, 15, 15);
+  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
+  --dsw-static-neutral-bluish-1000: rgb(15, 17, 21);
+  --dsw-static-neutral-bluish-100: rgb(235, 238, 242);
+  --dsw-static-neutral-bluish-150: rgb(233, 236, 242);
+  --dsw-static-neutral-bluish-200: rgb(225, 229, 238);
+  --dsw-static-neutral-bluish-300: rgb(207, 211, 214);
+  --dsw-static-neutral-bluish-310: rgb(202, 210, 219);
+  --dsw-static-neutral-bluish-400: rgb(173, 178, 184);
+  --dsw-static-neutral-bluish-500: rgb(151, 157, 166);
+  --dsw-static-neutral-bluish-50: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-55: rgb(245, 247, 250);
+  --dsw-static-neutral-bluish-600: rgb(129, 133, 140);
+  --dsw-static-neutral-bluish-60: rgb(245, 246, 247);
+  --dsw-static-neutral-bluish-700: rgb(97, 102, 107);
+  --dsw-static-neutral-bluish-750: rgb(67, 69, 74);
+  --dsw-static-neutral-bluish-75: rgb(241, 243, 245);
+  --dsw-static-neutral-bluish-800: rgb(53, 54, 56);
+  --dsw-static-neutral-bluish-850: rgb(44, 44, 46);
+  --dsw-static-neutral-bluish-875: rgb(35, 35, 36);
+  --dsw-static-neutral-bluish-900: rgb(27, 27, 28);
+  --dsw-static-neutral-bluish-90: rgb(237, 240, 244);
+  --dsw-static-neutral-bluish-950: rgb(21, 21, 23);
+  --dsw-static-red-100: rgb(254, 226, 226);
+  --dsw-static-red-400: rgb(242, 90, 90);
+  --dsw-static-red-400-a12: rgb(242 90 90 / 12%);
+  --dsw-static-red-500: rgb(239, 68, 68);
+  --dsw-static-red-50: rgb(254, 242, 242);
+  --dsw-static-red-600: rgb(236, 19, 19);
+  --dsw-static-red-600-a08: rgb(236 19 19 / 8%);
+  --dsw-static-red-900: rgb(87, 12, 12);
+  --dsw-static-violet-400: rgb(167, 139, 250);
+  --dsw-static-violet-600: rgb(124, 58, 237);
+}
+
+body[data-ds-dark-theme] {
+  --dsw-static-amber-100: rgb(254, 245, 231);
+  --dsw-static-amber-400: rgb(247, 173, 49);
+  --dsw-static-amber-500: rgb(245, 158, 11);
+  --dsw-static-amber-600: rgb(221, 134, 41);
+  --dsw-static-amber-900: rgb(39, 36, 31);
+  --dsw-static-blue-100: rgb(219, 234, 254);
+  --dsw-static-blue-300: rgb(147, 197, 253);
+  --dsw-static-blue-400: rgb(96, 165, 250);
+  --dsw-static-blue-450: rgb(77, 147, 248);
+  --dsw-static-blue-500: rgb(59, 130, 246);
+  --dsw-static-blue-50: rgb(239, 246, 255);
+  --dsw-static-blue-50p: rgb(234, 243, 255);
+  --dsw-static-blue-600: rgb(37, 99, 235);
+  --dsw-static-blue-75: rgb(229, 240, 255);
+  --dsw-static-blue-800: rgb(30, 64, 175);
+  --dsw-static-blue-900: rgb(14, 48, 116);
+  --dsw-static-blue-950: rgb(23, 37, 84);
+  --dsw-static-deepseek-100: rgb(228, 237, 253);
+  --dsw-static-deepseek-200: rgb(211, 226, 255);
+  --dsw-static-deepseek-300: rgb(183, 200, 254);
+  /* Brightened from the platform rgb(103, 158, 254) at the designer's request: legibility on the dark toast surface. */
+  --dsw-static-deepseek-400: rgb(122, 170, 255);
+  --dsw-static-deepseek-450: rgb(86, 134, 254);
+  --dsw-static-deepseek-500: rgb(65, 118, 230);
+  --dsw-static-deepseek-50: rgb(237, 243, 254);
+  --dsw-static-deepseek-600: rgb(72, 104, 178);
+  --dsw-static-deepseek-700-delete: rgb(47, 76, 143);
+  --dsw-static-deepseek-800: rgb(52, 65, 91);
+  --dsw-static-deepseek-900: rgb(40, 49, 66);
+  --dsw-static-green-100: rgb(230, 250, 237);
+  --dsw-static-green-400: rgb(78, 209, 126);
+  --dsw-static-green-500: rgb(34, 197, 94);
+  --dsw-static-green-500-a08: rgb(34 197 94 / 8%);
+  --dsw-static-green-500-a12: rgb(34 197 94 / 12%);
+  --dsw-static-green-900: rgb(35, 60, 44);
+  --dsw-static-neutral-00: rgb(255, 255, 255);
+  --dsw-static-neutral-1000: rgb(0, 0, 0);
+  --dsw-static-neutral-100: rgb(245, 245, 245);
+  --dsw-static-neutral-150: rgb(237, 237, 237);
+  --dsw-static-neutral-200: rgb(229, 229, 229);
+  --dsw-static-neutral-250: rgb(220, 220, 220);
+  --dsw-static-neutral-300: rgb(212, 212, 212);
+  --dsw-static-neutral-400: rgb(162, 164, 166);
+  --dsw-static-neutral-500: rgb(127, 130, 135);
+  --dsw-static-neutral-50: rgb(250, 250, 250);
+  --dsw-static-neutral-550: rgb(101, 103, 107);
+  --dsw-static-neutral-600: rgb(84, 85, 87);
+  --dsw-static-neutral-700: rgb(60, 60, 61);
+  --dsw-static-neutral-800: rgb(41, 41, 41);
+  --dsw-static-neutral-850: rgb(33, 33, 35);
+  --dsw-static-neutral-900: rgb(15, 15, 15);
+  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
+  --dsw-static-neutral-bluish-1000: rgb(15, 17, 21);
+  --dsw-static-neutral-bluish-100: rgb(235, 238, 242);
+  --dsw-static-neutral-bluish-150: rgb(233, 236, 242);
+  --dsw-static-neutral-bluish-200: rgb(225, 229, 238);
+  --dsw-static-neutral-bluish-300: rgb(207, 211, 214);
+  --dsw-static-neutral-bluish-310: rgb(202, 210, 219);
+  --dsw-static-neutral-bluish-400: rgb(173, 178, 184);
+  --dsw-static-neutral-bluish-500: rgb(151, 157, 166);
+  --dsw-static-neutral-bluish-50: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-55: rgb(245, 247, 250);
+  --dsw-static-neutral-bluish-600: rgb(129, 133, 140);
+  --dsw-static-neutral-bluish-60: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-700: rgb(97, 102, 107);
+  --dsw-static-neutral-bluish-750: rgb(67, 69, 74);
+  --dsw-static-neutral-bluish-75: rgb(241, 243, 245);
+  --dsw-static-neutral-bluish-800: rgb(53, 54, 56);
+  --dsw-static-neutral-bluish-850: rgb(44, 44, 46);
+  --dsw-static-neutral-bluish-875: rgb(35, 35, 36);
+  --dsw-static-neutral-bluish-900: rgb(27, 27, 28);
+  --dsw-static-neutral-bluish-90: rgb(237, 240, 244);
+  --dsw-static-neutral-bluish-950: rgb(21, 21, 23);
+  --dsw-static-red-100: rgb(254, 226, 226);
+  --dsw-static-red-400: rgb(242, 90, 90);
+  --dsw-static-red-400-a12: rgb(242 90 90 / 12%);
+  --dsw-static-red-500: rgb(239, 68, 68);
+  --dsw-static-red-50: rgb(254, 242, 242);
+  --dsw-static-red-600: rgb(236, 19, 19);
+  --dsw-static-red-600-a08: rgb(236 19 19 / 8%);
+  --dsw-static-red-900: rgb(87, 12, 12);
+  --dsw-static-violet-400: rgb(167, 139, 250);
+  --dsw-static-violet-600: rgb(124, 58, 237);
+}
+
+body {
+  --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-bg-document-selection: color-mix(in srgb, var(--dsw-static-blue-500) 40%, transparent);
+  --dsw-alias-bg-presentation-stage: var(--dsw-static-neutral-1000);
+  --dsw-alias-label-document-preview: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-layer-1: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.24);
+  --dsw-alias-bg-mask-2: rgba(0, 0, 0, 0.12);
+  --dsw-alias-bg-mask-3: rgba(0, 0, 0, 0.48);
+  --dsw-alias-bg-mask-photo: rgba(0, 0, 0, 0.88);
+  --dsw-alias-bg-mask-drop: rgba(255, 255, 255, 0.7);
+  --dsw-alias-bg-module-platform: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-appearance-selected-fill: var(--dsw-alias-button-ghost-active-fill);
+  --dsw-alias-appearance-selected-border: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-multi-select: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-bg-overlay: var(--dsw-static-neutral-bluish-150);
+  --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-inverted2: rgba(0, 0, 0, 0);
+  --dsw-alias-border-inverted: rgba(0, 0, 0, 0);
+  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-l2-darkmode-thin: rgba(0, 0, 0, 0.1);
+  --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
+  --dsw-alias-border-l3: rgba(0, 0, 0, 0.12);
+  --dsw-alias-border-l4: rgba(0, 0, 0, 0.16);
+  --dsw-alias-border-selected: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-brand-primary-invert: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: rgb(65, 118, 230);
+  --dsw-alias-brand-primary: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-brand-text: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-button-contrast-fill: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-button-elevated-fill: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-button-floating-fill: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-button-floating-hover: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-button-ghost-active-border: var(--dsw-static-neutral-bluish-500);
+  --dsw-alias-button-ghost-active-fill: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-ghost-active-hover: var(--dsw-static-neutral-bluish-150);
+  --dsw-alias-button-info-fill: var(--dsw-static-deepseek-500);
+  --dsw-alias-button-info-hover: var(--dsw-static-deepseek-400);
+  --dsw-alias-button-primary-dimmed: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-tool-bar-fill-invisible: rgba(31, 31, 31, 0.36);
+  --dsw-alias-button-tool-bar-fill: rgba(84, 85, 87, 0.5);
+  --dsw-alias-button-tool-bar-hover: rgba(84, 85, 87, 0.6);
+  --dsw-alias-card-fill: var(--dsw-static-neutral-50);
+  --dsw-alias-card-fill-hover: var(--dsw-static-neutral-100);
+  --dsw-alias-card-tile-fill: color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent);
+  --dsw-alias-chart-messages: var(--dsw-static-blue-450);
+  --dsw-alias-chart-system: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-chart-tools: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-hovercard-label-primary: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-hovercard-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-hovercard-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-hovercard-state-done: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-state-error: var(--dsw-static-red-400);
+  --dsw-alias-illustration-background: var(--dsw-static-neutral-bluish-55);
+  --dsw-alias-illustration-backing: var(--dsw-static-neutral-bluish-310);
+  --dsw-alias-illustration-detail: var(--dsw-static-neutral-bluish-310);
+  --dsw-alias-illustration-inset: var(--dsw-alias-illustration-surface);
+  --dsw-alias-illustration-shadow: var(--dsw-alias-illustration-surface);
+  --dsw-alias-illustration-surface: var(--dsw-static-neutral-bluish-90);
+  --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
+  --dsw-alias-interactive-bg-hover-accent: rgba(38, 49, 72, 0.14);
+  --dsw-alias-interactive-bg-hover-danger: rgba(236, 19, 19, 0.05);
+  --dsw-alias-interactive-bg-hover-solid: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06);
+  --dsw-alias-json-tree-hover: rgb(60 64 67 / 4%);
+  --dsw-alias-json-tree-icon: #5f6368;
+  --dsw-alias-json-tree-keyword: #1c00cf;
+  --dsw-alias-json-tree-number: #1c00cf;
+  --dsw-alias-json-tree-property: #881391;
+  --dsw-alias-json-tree-punctuation: #202124;
+  --dsw-alias-json-tree-string: #c41a16;
+  --dsw-alias-label-caption: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-label-deep-diving: color-mix(in srgb, var(--dsw-static-deepseek-500) 70%, var(--dsw-static-blue-950));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, var(--dsw-static-deepseek-500) 30%, var(--dsw-static-blue-950));
+  --dsw-alias-label-dimmed: var(--dsw-static-neutral-bluish-200);
+  --dsw-alias-label-on-color: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-bluish: var(--dsw-static-blue-900);
+  --dsw-alias-label-primary-dimmed: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-label-primary-foreground: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-inverted: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-label-secondary: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-label-shimmer: color-mix(in srgb, var(--dsw-static-neutral-1000) 30%, transparent);
+  --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-menu-icon: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-link: var(--dsw-static-deepseek-500);
+  --dsw-alias-markdown-citation: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-markdown-code-block-banner: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-markdown-code-block: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-markdown-inline-code: var(--dsw-static-neutral-50);
+  --dsw-alias-markdown-placeholder: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-markdown-tag: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-scrollbar-bg-l1: var(--dsw-static-neutral-200);
+  --dsw-alias-scrollbar-bg-l2: var(--dsw-static-neutral-200);
+  --dsw-alias-scrollbar-hover-l1: var(--dsw-static-neutral-300);
+  --dsw-alias-scrollbar-hover-l2: var(--dsw-static-neutral-300);
+  --dsw-alias-state-business-primary: var(--dsw-static-deepseek-500);
+  --dsw-alias-state-business-tertiary: var(--dsw-static-deepseek-100);
+  --dsw-alias-code-diff-added: var(--dsw-static-green-500-a08);
+  --dsw-alias-code-diff-deleted: var(--dsw-static-red-600-a08);
+  --dsw-alias-file-diff-added-bg: rgb(230, 244, 231);
+  --dsw-alias-file-diff-added-gutter: rgb(237, 247, 237);
+  --dsw-alias-file-diff-added-marker: rgb(1, 162, 65);
+  --dsw-alias-file-diff-deleted-bg: rgb(252, 230, 226);
+  --dsw-alias-file-diff-deleted-gutter: rgb(253, 236, 233);
+  --dsw-alias-file-diff-deleted-marker: rgb(186, 39, 35);
+  --dsw-alias-state-done-primary: var(--dsw-static-violet-600);
+  --dsw-alias-state-error-primary: var(--dsw-static-red-600);
+  --dsw-alias-state-error-secondary: var(--dsw-static-red-400);
+  --dsw-alias-state-idle-primary: var(--dsw-static-neutral-300);
+  --dsw-alias-state-success-primary: var(--dsw-static-green-500);
+  --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
+  --dsw-alias-state-success-tertiary: var(--dsw-static-green-100);
+  --dsw-alias-state-warn-label: var(--dsw-static-amber-600);
+  --dsw-alias-state-warn-primary: var(--dsw-static-amber-500);
+  --dsw-alias-state-warn-secondary: var(--dsw-static-amber-400);
+  --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-100);
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-toast-action: var(--dsw-static-deepseek-400);
+  --dsw-alias-toast-bg: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-toast-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%);
+  --dsw-alias-tooltip-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-trajectory-accent: var(--dsw-static-blue-500);
+  --dsw-alias-turn-trigger-bg: var(--dsw-alias-markdown-code-block);
+  --dsw-alias-turn-trigger-bg-hover: var(--dsw-alias-interactive-bg-hover);
+  --dsw-specific-bubble-highlight: var(--dsw-static-deepseek-200);
+  --dsw-specific-bubble: var(--dsw-static-deepseek-50);
+  /* Black 8% in both palettes: the upload card keeps its original track value. */
+  --dsw-specific-file-upload-track: rgba(0, 0, 0, 0.08);
+  --dsw-specific-guide-hero: var(--dsw-static-neutral-200);
+  --dsw-specific-sidebar-right-flash: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  --dsw-specific-input-major: var(--dsw-static-neutral-bluish-00);
+  --dsw-specific-login-input: var(--dsw-static-neutral-bluish-50);
+  --dsw-menu-surface-fill: rgba(252, 253, 254, 0.7);
+  --dsw-alias-menu-group-header-fill: rgba(248, 249, 250, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: var(--dsw-static-neutral-bluish-60);
+  --dsw-specific-sidebar-fill: var(--dsw-static-neutral-bluish-50);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--dsw-static-deepseek-100);
+  --dsw-specific-sidebar-nav-item-active: var(--dsw-static-neutral-bluish-100);
+  --dsw-specific-tip: var(--dsw-static-neutral-bluish-60);
+
+  background-color: var(--dsw-alias-bg-base);
+}
+
+body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-bg-document-selection: color-mix(in srgb, var(--dsw-static-blue-500) 40%, transparent);
+  --dsw-alias-bg-presentation-stage: var(--dsw-static-neutral-1000);
+  --dsw-alias-label-document-preview: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-bg-layer-1: var(--dsw-static-neutral-bluish-875);
+  --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.5);
+  --dsw-alias-bg-mask-2: rgba(0, 0, 0, 0.2);
+  --dsw-alias-bg-mask-3: rgba(0, 0, 0, 0.48);
+  --dsw-alias-bg-mask-photo: rgba(0, 0, 0, 0.88);
+  --dsw-alias-bg-mask-drop: rgba(39, 39, 48, 0.7);
+  --dsw-alias-bg-module-platform: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-appearance-selected-fill: var(--dsw-alias-button-ghost-active-fill);
+  --dsw-alias-appearance-selected-border: var(--dsw-static-neutral-bluish-500);
+  --dsw-alias-bg-multi-select: var(--dsw-static-neutral-850);
+  --dsw-alias-bg-overlay: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
+  --dsw-alias-border-inverted2: rgba(255, 255, 255, 0.08);
+  --dsw-alias-border-inverted: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l1: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l2-darkmode-thin: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+  --dsw-alias-border-l3: rgba(255, 255, 255, 0.16);
+  --dsw-alias-border-l4: rgba(255, 255, 255, 0.2);
+  --dsw-alias-border-selected: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-brand-primary-invert: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--dsw-static-deepseek-450);
+  --dsw-alias-brand-primary: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-brand-text: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-button-contrast-fill: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-button-elevated-fill: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-floating-fill: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-button-floating-hover: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-button-ghost-active-border: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-button-ghost-active-fill: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-ghost-active-hover: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-button-info-fill: var(--dsw-static-deepseek-400);
+  --dsw-alias-button-info-hover: var(--dsw-static-deepseek-500);
+  --dsw-alias-button-primary-dimmed: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-tool-bar-fill-invisible: rgba(31, 31, 31, 0.36);
+  --dsw-alias-button-tool-bar-fill: rgba(84, 85, 87, 0.5);
+  --dsw-alias-button-tool-bar-hover: rgba(84, 85, 87, 0.6);
+  --dsw-alias-card-fill: var(--dsw-static-neutral-850);
+  --dsw-alias-card-fill-hover: var(--dsw-static-neutral-800);
+  --dsw-alias-card-tile-fill: color-mix(in srgb, var(--dsw-static-neutral-00) 5%, transparent);
+  --dsw-alias-chart-messages: var(--dsw-static-blue-450);
+  --dsw-alias-chart-system: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-chart-tools: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-hovercard-label-primary: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-hovercard-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-hovercard-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-hovercard-state-done: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-state-error: var(--dsw-static-red-400);
+  --dsw-alias-illustration-background: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-illustration-backing: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-illustration-detail: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-illustration-inset: var(--dsw-alias-illustration-backing);
+  --dsw-alias-illustration-shadow: var(--dsw-alias-illustration-backing);
+  --dsw-alias-illustration-surface: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
+  --dsw-alias-interactive-bg-hover-accent: rgba(255, 255, 255, 0.24);
+  --dsw-alias-interactive-bg-hover-danger: rgba(242, 90, 90, 0.15);
+  --dsw-alias-interactive-bg-hover-solid: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+  --dsw-alias-json-tree-hover: rgb(232 234 237 / 5%);
+  --dsw-alias-json-tree-icon: #9aa0a6;
+  --dsw-alias-json-tree-keyword: #99c8ff;
+  --dsw-alias-json-tree-number: #99c8ff;
+  --dsw-alias-json-tree-property: #5db0d7;
+  --dsw-alias-json-tree-punctuation: #e8eaed;
+  --dsw-alias-json-tree-string: #f28b82;
+  --dsw-alias-label-caption: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-label-deep-diving: color-mix(in srgb, var(--dsw-static-deepseek-450) 55%, var(--dsw-static-neutral-bluish-400));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, var(--dsw-static-blue-300) 65%, var(--dsw-static-deepseek-400));
+  --dsw-alias-label-dimmed: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-label-on-color: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-bluish: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-label-primary-dimmed: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-label-primary-foreground: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-label-primary-inverted: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-label-primary: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-label-shimmer: color-mix(in srgb, var(--dsw-static-neutral-00) 45%, transparent);
+  --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-menu-icon: var(--dsw-alias-label-primary-dimmed);
+  --dsw-alias-link: var(--dsw-static-deepseek-400);
+  --dsw-alias-markdown-citation: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-markdown-code-block-banner: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-markdown-code-block: var(--dsw-static-neutral-bluish-900);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-static-neutral-bluish-900);
+  --dsw-alias-markdown-inline-code: var(--dsw-static-neutral-800);
+  --dsw-alias-markdown-placeholder: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-markdown-tag: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-scrollbar-bg-l1: var(--dsw-static-neutral-700);
+  --dsw-alias-scrollbar-bg-l2: var(--dsw-static-neutral-600);
+  --dsw-alias-scrollbar-hover-l1: var(--dsw-static-neutral-600);
+  --dsw-alias-scrollbar-hover-l2: var(--dsw-static-neutral-550);
+  --dsw-alias-state-business-primary: var(--dsw-static-deepseek-400);
+  --dsw-alias-state-business-tertiary: var(--dsw-static-deepseek-800);
+  --dsw-alias-code-diff-added: var(--dsw-static-green-500-a12);
+  --dsw-alias-code-diff-deleted: var(--dsw-static-red-400-a12);
+  --dsw-alias-file-diff-added-bg: rgb(31, 49, 36);
+  --dsw-alias-file-diff-added-gutter: rgb(19, 32, 22);
+  --dsw-alias-file-diff-added-marker: rgb(65, 201, 119);
+  --dsw-alias-file-diff-deleted-bg: rgb(60, 31, 27);
+  --dsw-alias-file-diff-deleted-gutter: rgb(40, 19, 14);
+  --dsw-alias-file-diff-deleted-marker: rgb(250, 66, 62);
+  --dsw-alias-state-done-primary: var(--dsw-static-violet-400);
+  --dsw-alias-state-error-primary: var(--dsw-static-red-400);
+  --dsw-alias-state-error-secondary: var(--dsw-static-red-400);
+  --dsw-alias-state-idle-primary: var(--dsw-static-neutral-600);
+  --dsw-alias-state-success-primary: var(--dsw-static-green-500);
+  --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
+  --dsw-alias-state-success-tertiary: var(--dsw-static-green-900);
+  --dsw-alias-state-warn-label: var(--dsw-static-amber-600);
+  --dsw-alias-state-warn-primary: var(--dsw-static-amber-500);
+  --dsw-alias-state-warn-secondary: var(--dsw-static-amber-400);
+  --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-900);
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-toast-action: var(--dsw-static-deepseek-400);
+  --dsw-alias-toast-bg: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-toast-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-turn-trigger-bg: var(--dsw-alias-interactive-bg-hover);
+  --dsw-alias-turn-trigger-bg-hover: var(--dsw-alias-interactive-bg-active);
+  --dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%);
+  --dsw-alias-tooltip-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-trajectory-accent: var(--dsw-static-blue-500);
+  --dsw-specific-bubble-highlight: var(--dsw-static-neutral-bluish-750);
+  --dsw-specific-bubble: var(--dsw-static-neutral-bluish-850);
+  --dsw-specific-file-upload-track: rgba(0, 0, 0, 0.08);
+  --dsw-specific-guide-hero: var(--dsw-static-neutral-700);
+  --dsw-specific-sidebar-right-flash: var(--dsw-static-neutral-00);
+  --dsw-specific-input-major: var(--dsw-static-neutral-bluish-850);
+  --dsw-specific-login-input: var(--dsw-static-neutral-bluish-900);
+  --dsw-menu-surface-fill: rgba(48, 49, 54, 0.64);
+  --dsw-alias-menu-group-header-fill: rgba(48, 49, 54, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: var(--dsw-static-neutral-bluish-800);
+  --dsw-specific-sidebar-fill: var(--dsw-static-neutral-bluish-900);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--dsw-static-neutral-bluish-800);
+  --dsw-specific-sidebar-nav-item-active: var(--dsw-static-neutral-bluish-750);
+  --dsw-specific-tip: var(--dsw-static-neutral-bluish-800);
+}
+
+/* Overlays without MenuSurface's opaque backing cannot blur page content over
+ * native vibrancy reliably, so their fill stays nearly opaque on macOS. */
+html[data-platform='darwin'] body {
+  --dsw-specific-menu: rgba(248, 249, 250, 0.94);
+}
+
+html[data-platform='darwin'] body[data-ds-dark-theme] {
+  --dsw-specific-menu: rgba(48, 49, 54, 0.94);
+}
+
+/* macOS vibrancy sidebar: glass control fills (the collapsed rail drops the
+ * light fill but keeps the dark one), the column's top and bottom
+ * washes with their fully transparent ends, and its translucent tint. Dark drops the tint's blue cast (it reads
+ * purple over dark fills) and thins it so more wallpaper shows. */
+html[data-platform='darwin'] body {
+  --dsw-specific-sidebar-glass-collapsed-fill: transparent;
+  --dsw-specific-sidebar-glass-collapsed-hover: var(--dsw-alias-interactive-bg-hover);
+  --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.55);
+  --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.3);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, color-mix(in srgb, var(--dsw-specific-sidebar-fill) 97%, rgb(122 155 240)) 40%, transparent);
+  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.09);
+  --dsw-specific-sidebar-wash-bottom-clear: rgb(143 137 184 / 0);
+  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.1);
+  --dsw-specific-sidebar-wash-top-clear: rgb(122 155 240 / 0);
+}
+
+html[data-platform='darwin'] body[data-ds-dark-theme] {
+  --dsw-specific-sidebar-glass-collapsed-fill: var(--dsw-specific-sidebar-glass-fill);
+  --dsw-specific-sidebar-glass-collapsed-hover: var(--dsw-specific-sidebar-glass-hover);
+  --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.15);
+  --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.2);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 50%, transparent);
+  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.07);
+  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.08);
+}
+</style><style>/* Components own offsets; dense tables and toolbars may keep a 1px ring. */
+:root {
+  --dsw-focus-ring-width: 2px;
+}
+
+/* The fallback names the colour and the standard width, never the style: a control that
+ * disables its outline keeps `none` and paints nothing. Without the width, Chromium's
+ * unnamed ring stayed at `auto 1px` while every declared ring used the standard geometry.
+ * Declared rings also read this color, including rings on descendants and pseudo-elements. */
+:focus-visible {
+  outline-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-width: var(--dsw-focus-ring-width);
+}
+
+/* ui-primitives/input-modality publishes the attribute. Editable controls keep
+ * their focus feedback on click; other controls reveal rings on keyboard
+ * navigation. Only ring paint is suppressed, not elevation or selected borders. */
+html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
+  --dsw-focus-ring-color: transparent;
+  outline-color: transparent;
+}
+</style>
+<style>html,body{margin:0;background:var(--dsw-alias-bg-base)}</style>
+<style>.ws-root{--ws-style-probe:1;--ws-surface-page:var(--dsw-alias-bg-base);--ws-surface-panel:var(--dsw-alias-card-fill);--ws-surface-panel-hover:var(--dsw-alias-card-fill-hover);--ws-surface-inset:var(--dsw-alias-button-ghost-active-fill);--ws-surface-control:var(--dsw-alias-interactive-bg-active);--ws-surface-skeleton:var(--dsw-alias-bg-skeleton);--ws-surface-track:var(--dsw-alias-bg-layer-3);--ws-text-primary:var(--dsw-alias-label-primary);--ws-text-secondary:var(--dsw-alias-label-secondary);--ws-text-on-color:var(--dsw-alias-label-primary-foreground);--ws-border-subtle:var(--dsw-alias-border-l1);--ws-border:var(--dsw-alias-border-l2);--ws-border-strong:var(--dsw-alias-border-l3);--ws-border-heavy:var(--dsw-alias-border-l4);--ws-border-selected:var(--dsw-alias-border-selected);--ws-state-error:var(--dsw-alias-state-error-primary);--ws-state-success:var(--dsw-alias-state-success-primary);--ws-state-warn:var(--dsw-alias-state-warn-primary);--ws-state-warn-label:var(--dsw-alias-state-warn-label);--ws-state-business:var(--dsw-alias-state-business-primary);--ws-surface-success:var(--dsw-alias-state-success-tertiary);--ws-surface-warn:var(--dsw-alias-state-warn-tertiary);--ws-surface-business:var(--dsw-alias-state-business-tertiary);--ws-radius-sm:var(--dsw-radius-sm);--ws-radius-md:var(--dsw-radius-md);--ws-radius-lg:var(--dsw-radius-lg);--ws-radius-xl:var(--dsw-radius-xl);--ws-group-data:var(--dsw-workset-group-data, #1d3409);--ws-group-api:var(--dsw-workset-group-api, #a11795);--ws-group-code:var(--dsw-workset-group-code, #aa1852);--ws-group-tool:var(--dsw-workset-group-tool, #209780);--ws-fail-fill:color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill:color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill-selected:color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, var(--dsw-alias-card-fill));--ws-approval-fill:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);--ws-norecord-fill:color-mix(in srgb, var(--dsw-alias-label-secondary) 18%, var(--dsw-alias-card-fill))}body[data-ds-dark-theme] .ws-root{--ws-style-probe:1;--ws-surface-page:var(--dsw-alias-bg-base);--ws-surface-panel:var(--dsw-alias-card-fill);--ws-surface-panel-hover:var(--dsw-alias-card-fill-hover);--ws-surface-inset:var(--dsw-alias-button-ghost-active-fill);--ws-surface-control:var(--dsw-alias-interactive-bg-active);--ws-surface-skeleton:var(--dsw-alias-bg-skeleton);--ws-surface-track:var(--dsw-alias-bg-layer-3);--ws-text-primary:var(--dsw-alias-label-primary);--ws-text-secondary:var(--dsw-alias-label-secondary);--ws-text-on-color:var(--dsw-alias-label-primary-foreground);--ws-border-subtle:var(--dsw-alias-border-l1);--ws-border:var(--dsw-alias-border-l2);--ws-border-strong:var(--dsw-alias-border-l3);--ws-border-heavy:var(--dsw-alias-border-l4);--ws-border-selected:var(--dsw-alias-border-selected);--ws-state-error:var(--dsw-alias-state-error-primary);--ws-state-success:var(--dsw-alias-state-success-primary);--ws-state-warn:var(--dsw-alias-state-warn-primary);--ws-state-warn-label:var(--dsw-alias-state-warn-label);--ws-state-business:var(--dsw-alias-state-business-primary);--ws-surface-success:var(--dsw-alias-state-success-tertiary);--ws-surface-warn:var(--dsw-alias-state-warn-tertiary);--ws-surface-business:var(--dsw-alias-state-business-tertiary);--ws-radius-sm:var(--dsw-radius-sm);--ws-radius-md:var(--dsw-radius-md);--ws-radius-lg:var(--dsw-radius-lg);--ws-radius-xl:var(--dsw-radius-xl);--ws-group-data:var(--dsw-workset-group-data, #daf471);--ws-group-api:var(--dsw-workset-group-api, #f5b8e6);--ws-group-code:var(--dsw-workset-group-code, #e56c84);--ws-group-tool:var(--dsw-workset-group-tool, #d2f9ec);--ws-fail-fill:color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill:color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill-selected:color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, var(--dsw-alias-card-fill));--ws-approval-fill:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);--ws-norecord-fill:color-mix(in srgb, var(--dsw-alias-label-secondary) 18%, var(--dsw-alias-card-fill))}.ws-skip-link:focus-visible{position:fixed!important;top:12px;left:12px;z-index:1000;width:auto!important;height:auto!important;margin:0!important;overflow:visible!important;clip:auto!important;white-space:normal!important;padding:8px 12px;background:var(--ws-surface-panel);color:var(--ws-text-primary);border:1px solid var(--ws-border);border-radius:var(--ws-radius-md);text-decoration:none;font-size:13px}.ws-cat-search{border:0.5px solid var(--ws-border);background:var(--ws-surface-inset)}.ws-cat-search:focus-within{border-color:var(--ws-text-secondary)}.ws-cat-search input::placeholder{color:var(--ws-text-secondary);opacity:1}.ws-cat-clear:hover{color:var(--ws-text-primary)}.ws-cat-row{background:transparent}.ws-cat-row:hover{background:var(--ws-surface-panel-hover)}.ws-cat-row[data-disabled="true"]:hover{background:transparent}.ws-cat-row:hover .ws-cat-grip{color:var(--ws-text-primary)}.ws-cat-row[data-previewing="true"]{box-shadow:inset 0 0 0 1px var(--ws-border-strong)}.ws-cat-item:only-child{grid-column:1 / -1}.ws-cat-auto-head{background:transparent}.ws-cat-auto-head:hover{background:var(--ws-surface-panel-hover)}.ws-cat-scroll{scrollbar-width:thin;scrollbar-color:var(--ws-border-strong) transparent}.ws-block:hover{box-shadow:inset 0 0 0 0.5px var(--ws-border-strong)}.ws-block[aria-current="true"]:hover{box-shadow:none}.ws-block-remove:hover{box-shadow:inset 0 0 0 0.5px var(--ws-border)}.ws-canvas-help:hover{border-color:var(--ws-border-strong);color:var(--ws-text-primary)}</style>
+</head><body><div class="ws-root" style="--ws-style-probe:1;--ws-surface-page:var(--dsw-alias-bg-base);--ws-surface-panel:var(--dsw-alias-card-fill);--ws-surface-panel-hover:var(--dsw-alias-card-fill-hover);--ws-surface-inset:var(--dsw-alias-button-ghost-active-fill);--ws-surface-control:var(--dsw-alias-interactive-bg-active);--ws-surface-skeleton:var(--dsw-alias-bg-skeleton);--ws-surface-track:var(--dsw-alias-bg-layer-3);--ws-text-primary:var(--dsw-alias-label-primary);--ws-text-secondary:var(--dsw-alias-label-secondary);--ws-text-on-color:var(--dsw-alias-label-primary-foreground);--ws-border-subtle:var(--dsw-alias-border-l1);--ws-border:var(--dsw-alias-border-l2);--ws-border-strong:var(--dsw-alias-border-l3);--ws-border-heavy:var(--dsw-alias-border-l4);--ws-border-selected:var(--dsw-alias-border-selected);--ws-state-error:var(--dsw-alias-state-error-primary);--ws-state-success:var(--dsw-alias-state-success-primary);--ws-state-warn:var(--dsw-alias-state-warn-primary);--ws-state-warn-label:var(--dsw-alias-state-warn-label);--ws-state-business:var(--dsw-alias-state-business-primary);--ws-surface-success:var(--dsw-alias-state-success-tertiary);--ws-surface-warn:var(--dsw-alias-state-warn-tertiary);--ws-surface-business:var(--dsw-alias-state-business-tertiary);--ws-radius-sm:var(--dsw-radius-sm);--ws-radius-md:var(--dsw-radius-md);--ws-radius-lg:var(--dsw-radius-lg);--ws-radius-xl:var(--dsw-radius-xl);--ws-group-data:var(--dsw-workset-group-data, #1d3409);--ws-group-api:var(--dsw-workset-group-api, #a11795);--ws-group-code:var(--dsw-workset-group-code, #aa1852);--ws-group-tool:var(--dsw-workset-group-tool, #209780);--ws-fail-fill:color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill:color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-card-fill));--ws-block-fill-selected:color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, var(--dsw-alias-card-fill));--ws-approval-fill:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);--ws-norecord-fill:color-mix(in srgb, var(--dsw-alias-label-secondary) 18%, var(--dsw-alias-card-fill));width:360px;min-height:760px;box-sizing:border-box;padding:0;display:flex;flex-direction:column"><div style="width:360px;display:flex;flex-direction:column;min-height:700px;background:var(--ws-surface-panel)"><div style="display:flex;flex-direction:column;min-height:0;flex:1"><div role="tablist" aria-label="检查器" style="display:flex;align-items:stretch;height:36px;flex:none;border-bottom:0.5px solid var(--ws-border)"><button type="button" role="tab" id=":R0:-tab-overview" aria-controls=":R0:-panel" aria-selected="true" tabindex="0" style="position:relative;box-sizing:border-box;min-width:72px;padding:0 6px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;font-weight:500;color:var(--ws-text-primary)">概览<span aria-hidden="true" style="position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ws-text-primary)"></span></button><button type="button" role="tab" id=":R0:-tab-args" aria-controls=":R0:-panel" aria-selected="false" tabindex="-1" style="position:relative;box-sizing:border-box;min-width:72px;padding:0 6px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;font-weight:400;color:var(--ws-text-secondary)">参数</button><button type="button" role="tab" id=":R0:-tab-result" aria-controls=":R0:-panel" aria-selected="false" tabindex="-1" style="position:relative;box-sizing:border-box;min-width:72px;padding:0 6px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;font-weight:400;color:var(--ws-text-secondary)">结果</button><button type="button" role="tab" id=":R0:-tab-context" aria-controls=":R0:-panel" aria-selected="false" tabindex="-1" style="position:relative;box-sizing:border-box;min-width:72px;padding:0 6px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;font-weight:400;color:var(--ws-text-secondary)">上下文</button></div><div id=":R0:-panel" role="tabpanel" aria-labelledby=":R0:-tab-overview" style="overflow:auto;min-height:0;flex:1"><div style="padding:14px;display:flex;flex-direction:column;gap:12px"><section style="display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:0.5px solid var(--ws-border-strong);border-radius:var(--ws-radius-md, 8px);background:var(--ws-surface-page)"><div style="display:flex;align-items:center;gap:8px;min-width:0"><span style="display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border:0.5px solid var(--ws-state-success);border-radius:11px;font-family:inherit;font-size:12px;color:var(--ws-state-success);white-space:nowrap"><span aria-hidden="true" style="width:5px;height:5px;border-radius:3px;background:var(--ws-state-success)"></span>成功</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-size:15px;font-weight:500;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">12 行 · 320ms · 已截断</span></span><span style="display:flex;align-items:baseline;gap:4px;flex:none"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">耗时</span><span style="font-size:13px;font-weight:500;color:var(--ws-text-secondary);font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-variant-numeric:tabular-nums">1.4s</span></span></div><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">数据库 · db_query</span></div><div style="padding-top:10px;border-top:0.5px solid var(--ws-border)"><div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));min-width:0"><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:0"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">轮次</span><div style="min-width:0;overflow-wrap:anywhere"><span style="font-size:13px;font-weight:500;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">第 1 轮</span></div></div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:10px;border-left:0.5px solid var(--ws-border)"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">步骤</span><div style="min-width:0;overflow-wrap:anywhere"><span style="font-size:13px;font-weight:500;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">第 1 步</span></div></div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:10px;border-left:0.5px solid var(--ws-border)"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">序号</span><div style="min-width:0;overflow-wrap:anywhere"><span style="font-size:13px;font-weight:500;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">#812</span></div></div></div></div></section><section style="display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:0.5px solid var(--ws-border-strong);border-radius:var(--ws-radius-md, 8px);background:var(--ws-surface-page)"><div style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:13px;font-weight:500;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">调用</span><span style="flex:1"></span></div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;border-top:0.5px solid var(--ws-border)"><div style="display:flex;flex-direction:column;min-width:0"><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">callId</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-size:12px;line-height:1.5;color:var(--ws-text-primary)">call_01</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">结果</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.5;color:var(--ws-text-primary)">1 块 · 1.5 KB</span></div></div></div></section><section style="display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:0.5px solid var(--ws-border-strong);border-radius:var(--ws-radius-md, 8px);background:var(--ws-surface-page)"><div style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:13px;font-weight:500;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">方案</span><span style="flex:1"></span></div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;border-top:0.5px solid var(--ws-border)"><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;flex-direction:column;min-width:0"><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">修订</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-size:12px;line-height:1.5;color:var(--ws-text-primary)">r3 · seq 700</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">环境</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-size:12px;line-height:1.5;color:var(--ws-text-primary)">SIT</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">注入</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.5;color:var(--ws-text-primary)">是</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">目标</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-size:12px;line-height:1.5;color:var(--ws-text-primary)">conn-0（orders）</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">记录</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.5;color:var(--ws-text-primary)">显示</span></div><div style="display:flex;gap:8px;align-items:baseline;min-width:0;padding:6px 0;border-top:0.5px solid var(--ws-border)"><span style="width:84px;flex:none;font-size:12px;line-height:1.5;color:var(--ws-text-secondary)">字段</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-size:12px;line-height:1.5;color:var(--ws-text-primary)">limit 200</span></div></div><div style="padding:2px 0 2px 8px;border-left:2px solid var(--ws-border-strong);font-size:12px;line-height:1.6;color:var(--ws-text-secondary);overflow-wrap:anywhere">提示：只在订单库查询，不要连生产库</div></div></div></section><section style="display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:0.5px solid var(--ws-border-strong);border-radius:var(--ws-radius-md, 8px);background:var(--ws-surface-page)"><div style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:13px;font-weight:500;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">结果摘要</span><span style="flex:1"></span></div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;border-top:0.5px solid var(--ws-border)"><div style="min-width:0;padding:8px 10px;border-radius:6px;background:var(--ws-surface-inset);font-size:12px;line-height:1.6;color:var(--ws-text-secondary);white-space:pre-wrap;overflow-wrap:anywhere">id, status, amount
+1, paid, 199.00</div></div></section><section style="display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:0.5px solid var(--ws-border-strong);border-radius:var(--ws-radius-md, 8px);background:var(--ws-surface-page)"><div style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:13px;font-weight:500;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">用量</span><button type="button" aria-label="用量的说明" aria-expanded="false" aria-controls=":R1t:" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0.5px solid var(--ws-border);border-radius:8px;background:transparent;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif);font-size:11px;font-weight:500;line-height:14px;cursor:pointer;flex:none;transition:opacity 120ms ease-out, border-color 120ms ease-out, outline-color 120ms ease-out">?</button><span style="flex:1"></span></div><div style="display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;border-top:0.5px solid var(--ws-border)"><div id=":R1t:" role="note" style="display:none;padding:1px 0 1px 8px;border-left:2px solid var(--ws-border-strong);background:transparent"><span style="font-size:12px;font-weight:400;line-height:19px;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">整步模型调用用量，不能归因到单次工具。</span></div><div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));min-width:0"><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:0"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">输入</span><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-size:13px;font-weight:400;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-variant-numeric:tabular-nums">22,408</span></div></div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:10px;border-left:0.5px solid var(--ws-border)"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">输出</span><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-size:13px;font-weight:400;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-variant-numeric:tabular-nums">87</span></div></div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;padding-left:10px;border-left:0.5px solid var(--ws-border)"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">合计</span><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-size:13px;font-weight:400;line-height:19px;color:var(--ws-text-primary);font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace);font-variant-numeric:tabular-nums">22,495</span></div></div></div></div></section><div style="display:flex;align-items:baseline;gap:6px;min-width:0;padding-top:10px;border-top:0.5px solid var(--ws-border)"><span style="font-size:12px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">轮次收口</span><span style="font-size:12px;font-weight:400;color:var(--ws-text-primary);font-family:var(--dsw-font-sans, -apple-system, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Microsoft YaHei&#x27;, sans-serif)">完成</span><span style="font-size:11px;font-weight:400;color:var(--ws-text-secondary);font-family:var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, &#x27;Courier New&#x27;, monospace)">completed</span></div></div></div></div></div></div></body></html>

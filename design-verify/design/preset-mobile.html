@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<title>插件工作集 · 预设页 · 移动 390</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-m-page" style="min-height:100vh;display:flex;flex-direction:column;background:var(--ws-l0)">
+
+  <div class="ws-devbar">
+    <span>预设页 · 移动 390 · 单列分步</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换</button>
+  </div>
+
+  <!-- 顶栏 48 -->
+  <header class="ws-topbar ws-topbar-m">
+    <span class="ws-t-page">工作集 · 预设</span>
+    <span style="flex:1 1 auto"></span>
+    <div class="ws-input" style="width:140px">
+      <span class="ws-ell">测试环境</span>
+      <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+    </div>
+  </header>
+
+  <!-- 步骤条 44 sticky -->
+  <div class="ws-steps">
+    <span class="ws-s is-on">1 目录</span>
+    <span class="ws-s">2 已选 <span class="ws-t-min-mono">3</span></span>
+    <span class="ws-s">3 检查</span>
+  </div>
+
+  <!-- 目录：行高 48，无拖拽把手，点击整行加入/移除 -->
+  <div style="padding:8px 8px 0">
+    <div class="ws-input ws-search" style="margin:0 4px 8px">
+      <span class="ws-search-ic" data-ic="search"></span>
+      <span class="ws-text-2">搜索插件或工具</span>
+    </div>
+
+    <div class="ws-catalog-group" style="padding:0 8px">数据</div>
+    <div class="ws-catrow ws-catrow-m ws-g-data is-joined">
+      <span class="ws-joinbar ws-bar"></span>
+      <span class="ws-mark" data-ic="database"></span>
+      <span class="ws-name ws-ell">数据库</span>
+      <span class="ws-count">已加入</span>
+    </div>
+
+    <div class="ws-catalog-group" style="padding:0 8px">接口</div>
+    <div class="ws-catrow ws-catrow-m ws-g-api is-joined">
+      <span class="ws-joinbar ws-bar"></span>
+      <span class="ws-mark" data-ic="api"></span>
+      <span class="ws-name ws-ell">接口</span>
+      <span class="ws-count">已加入</span>
+    </div>
+
+    <div class="ws-catalog-group" style="padding:0 8px">代码与执行</div>
+    <div class="ws-catrow ws-catrow-m ws-g-code is-joined">
+      <span class="ws-joinbar ws-bar"></span>
+      <span class="ws-mark" data-ic="terminal"></span>
+      <span class="ws-name ws-ell">远程执行</span>
+      <span class="ws-count">已加入</span>
+    </div>
+    <div class="ws-catrow ws-catrow-m ws-g-code">
+      <span class="ws-mark" data-ic="codesearch"></span>
+      <span class="ws-name ws-ell">代码搜索</span>
+      <span class="ws-count">4 个工具</span>
+    </div>
+
+    <div class="ws-catalog-group" style="padding:0 8px">工具</div>
+    <div class="ws-catrow ws-catrow-m ws-g-tool">
+      <span class="ws-mark" data-ic="toolsearch"></span>
+      <span class="ws-name ws-ell">工具搜索</span>
+      <span class="ws-count">6 个工具</span>
+    </div>
+    <div class="ws-catrow ws-catrow-m ws-g-none is-off" aria-disabled="true">
+      <span class="ws-mark" data-ic="draw"></span>
+      <span class="ws-name ws-ell">画图</span>
+      <span class="ws-count">未接入</span>
+    </div>
+  </div>
+
+  <!-- 已选区：可删胶囊，高 36 -->
+  <div style="padding:12px 16px;margin-top:8px;border-top:0.5px solid var(--ws-bd-2);background:var(--ws-l0)">
+    <div class="ws-t-sect" style="margin-bottom:8px">已选</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <span class="ws-selchip ws-g-data">
+        <span class="ws-cbar ws-bar"></span>
+        <span class="ws-cn ws-ell">数据库</span>
+        <span class="ws-text-2" data-ic="x" data-ic-size="20"></span>
+      </span>
+      <span class="ws-selchip ws-g-api">
+        <span class="ws-cbar ws-bar"></span>
+        <span class="ws-cn ws-ell">接口</span>
+        <span class="ws-text-2" data-ic="x" data-ic-size="20"></span>
+      </span>
+      <span class="ws-selchip ws-g-code">
+        <span class="ws-cbar ws-bar"></span>
+        <span class="ws-cn ws-ell">远程执行</span>
+        <span class="ws-text-2" data-ic="x" data-ic-size="20"></span>
+      </span>
+    </div>
+  </div>
+
+  <div style="flex:1 1 auto"></div>
+
+  <!-- 检查器：底部浮层，收起为 56px 把手条 -->
+  <div class="ws-sheetsel">
+    <div class="ws-handle"></div>
+    <div style="display:flex;align-items:center;height:44px">
+      <span class="ws-t-sect">检查 · 远程执行</span>
+      <span style="flex:1 1 auto"></span>
+      <span class="ws-iconbtn" data-ic="x"></span>
+    </div>
+    <div class="ws-t-aux ws-text-2">点按展开到 70vh · 两段：实例 / 决策提示</div>
+  </div>
+
+  <!-- 底栏 56 sticky 底部 -->
+  <footer class="ws-footer" style="height:56px;flex-basis:56px;padding:0 16px;position:sticky;bottom:0;z-index:6">
+    <span class="ws-t-aux ws-num">已加入 3 个插件 · 12 个工具</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-btn ws-btn-primary" style="width:132px;height:40px">确认并开始</span>
+  </footer>
+
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

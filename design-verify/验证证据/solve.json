@@ -1,0 +1,152 @@
+{
+  "light": {
+    "tokens": {
+      "bgBase": "#ffffff",
+      "cardFill": "#fafafa",
+      "ghost": "#ebeef2",
+      "layer3": "#ffffff",
+      "ghostHover": "#e9ecf2",
+      "err": "#ec1313",
+      "warn": "#f59e0b",
+      "ok": "#22c55e",
+      "biz": "#4176e6",
+      "done": "#7c3aed",
+      "chartTools": "#a78bfa",
+      "chartMsg": "#4d93f8",
+      "chartSys": "#adb2b8"
+    },
+    "candidateCount": 18563,
+    "best": {
+      "score": 36,
+      "minPeer": 36,
+      "minPeerPair": "#3d0f39/#68030d",
+      "minHost": 36.14,
+      "minHostK": "#f53d99 vs ok",
+      "colors": [
+        {
+          "hex": "#3d0f39",
+          "h": 306,
+          "s": 60,
+          "l": 15,
+          "minC": 13.61,
+          "minCk": "ghost",
+          "minH": 58.71,
+          "minHk": "biz",
+          "minS": 44.89,
+          "minSk": "done"
+        },
+        {
+          "hex": "#00008a",
+          "h": 240,
+          "s": 100,
+          "l": 27,
+          "minC": 13.2,
+          "minCk": "ghost",
+          "minH": 36.47,
+          "minHk": "biz",
+          "minS": 26.22,
+          "minSk": "done"
+        },
+        {
+          "hex": "#f53d99",
+          "h": 330,
+          "s": 90,
+          "l": 60,
+          "minC": 3,
+          "minCk": "ghost",
+          "minH": 36.14,
+          "minHk": "ok",
+          "minS": 11.18,
+          "minSk": "chartSys"
+        },
+        {
+          "hex": "#68030d",
+          "h": 354,
+          "s": 95,
+          "l": 21,
+          "minC": 11.23,
+          "minCk": "ghost",
+          "minH": 36.67,
+          "minHk": "err",
+          "minS": 58.87,
+          "minSk": "chartSys"
+        }
+      ]
+    }
+  },
+  "dark": {
+    "tokens": {
+      "bgBase": "#151517",
+      "cardFill": "#212123",
+      "ghost": "#43454a",
+      "layer3": "#353638",
+      "ghostHover": "#61666b",
+      "err": "#f25a5a",
+      "warn": "#f59e0b",
+      "ok": "#22c55e",
+      "biz": "#7aaaff",
+      "done": "#a78bfa",
+      "chartTools": "#a78bfa",
+      "chartMsg": "#4d93f8",
+      "chartSys": "#adb2b8"
+    },
+    "candidateCount": 14112,
+    "best": {
+      "score": 22.66,
+      "minPeer": 22.83,
+      "minPeerPair": "#b889aa/#fac2fa",
+      "minHost": 22.66,
+      "minHostK": "#fac2fa vs biz",
+      "colors": [
+        {
+          "hex": "#e3ecdf",
+          "h": 102,
+          "s": 25,
+          "l": 90,
+          "minC": 7.92,
+          "minCk": "ghost",
+          "minH": 39.11,
+          "minHk": "ok",
+          "minS": 20.14,
+          "minSk": "chartSys"
+        },
+        {
+          "hex": "#b889aa",
+          "h": 318,
+          "s": 25,
+          "l": 63,
+          "minC": 3.29,
+          "minCk": "ghost",
+          "minH": 31.28,
+          "minHk": "warn",
+          "minS": 9.78,
+          "minSk": "chartSys"
+        },
+        {
+          "hex": "#a2ff70",
+          "h": 99,
+          "s": 100,
+          "l": 72,
+          "minC": 7.8,
+          "minCk": "ghost",
+          "minH": 25.3,
+          "minHk": "ok",
+          "minS": 34.71,
+          "minSk": "chartMsg"
+        },
+        {
+          "hex": "#fac2fa",
+          "h": 300,
+          "s": 85,
+          "l": 87,
+          "minC": 6.47,
+          "minCk": "ghost",
+          "minH": 22.66,
+          "minHk": "biz",
+          "minS": 19.67,
+          "minSk": "chartSys"
+        }
+      ]
+    }
+  }
+}

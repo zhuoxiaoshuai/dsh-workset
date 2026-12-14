@@ -1,7 +1,7 @@
 # 工作集插件改造方案（Option 2：可落地 + 低回归优先）
 
 - 基线：commit `fedf866`，33 个测试全绿；`npm run check` = `typecheck` + `node --test` + `build`（末尾 `DSH spec conformance OK`）。
-- 输入：`docs/conformance-frontend.md`（176 条）、`docs/conformance-host.md`（225 行）、`workset-design-verify/` 五份设计文档、`src/`。
+- 输入：`docs/conformance-frontend.md`（176 条）、`docs/conformance-host.md`（225 行）、`design-verify/` 五份设计文档、`src/`。
 - 取舍标准：只做"改完能静态验证、且不推翻现有 33 个测试与两页主要行为"的项；小步、单点、可独立提交与独立回退；设计写了但宿主能力不支持的项，只在文档与提示文案层做最小降级，不伪造能力。
 - 边界：不做实机验证、不压测、不做移动端 `<720` 适配；不改六个平行插件包（`dsh-database` / `dsh-remote-exec` / `dsh-code-search` / `dsh-tool-search` / `dsh-api-workbench` / `dsh-visualization`）；可新增测试，不改既有断言语义。
 
@@ -73,7 +73,7 @@
 ### J-01 补齐 `--ws-radius-sm` token 映射，修复失效圆角变量
 
 - **来源**：`conformance-frontend.md` §1（行 48/50，token 映射 · 偏差）；`src/client/plan-page.ts:272`；`src/client/ui/theme.ts:59-62`。
-- **设计依据**：视觉规范 §4.1；`workset-design-verify/host-base.css:19` 已核实 `--dsw-radius-sm: 8px` 存在。
+- **设计依据**：视觉规范 §4.1；`design-verify/host-base.css:19` 已核实 `--dsw-radius-sm: 8px` 存在。
 - **问题一句话**：rev chip 与后续控件引用 `--ws-radius-sm`，但 `HOST_TOKEN` 未挂该名，变量解析失败、圆角回退为 0。
 - **改法（文件 + 函数粒度）**：`src/client/ui/theme.ts` `HOST_TOKEN` 增加一行 `radiusSm: '--dsw-radius-sm'`。`cssVar` / `hostDeclarations` / `token` 由映射表自动派生，不改其他函数。`xs` / `panel` 两档本轮不挂（无组件引用，见第 5 节取舍 7）。
 - **优先级**：P1。

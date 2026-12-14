@@ -1,0 +1,180 @@
+{
+  "light": {
+    "tokens": {
+      "bgBase": "#ffffff",
+      "cardFill": "#fafafa",
+      "ghost": "#ebeef2",
+      "layer3": "#ffffff",
+      "ghostHover": "#e9ecf2",
+      "err": "#ec1313",
+      "warn": "#f59e0b",
+      "ok": "#22c55e",
+      "biz": "#4176e6",
+      "done": "#7c3aed",
+      "chartTools": "#a78bfa",
+      "chartMsg": "#4d93f8",
+      "chartSys": "#adb2b8"
+    },
+    "poolSizes": {
+      "data": 693,
+      "api": 3015,
+      "code": 4043,
+      "tool": 2058
+    },
+    "chosen": [
+      {
+        "slot": "data",
+        "hex": "#1d3409",
+        "h": 92,
+        "s": 70,
+        "l": 12,
+        "minC": 11.47,
+        "minCk": "ghostHover",
+        "minH": 25.13,
+        "minHk": "err",
+        "minS": 50.38,
+        "minSk": "chartTools",
+        "minP": null,
+        "score": 18.6
+      },
+      {
+        "slot": "api",
+        "hex": "#a11795",
+        "h": 305,
+        "s": 75,
+        "l": 36,
+        "minC": 5.78,
+        "minCk": "ghostHover",
+        "minH": 25.2,
+        "minHk": "biz",
+        "minS": 31.69,
+        "minSk": "chartTools",
+        "minP": 55.97,
+        "score": 25
+      },
+      {
+        "slot": "code",
+        "hex": "#aa1852",
+        "h": 336,
+        "s": 75,
+        "l": 38,
+        "minC": 5.99,
+        "minCk": "ghostHover",
+        "minH": 35.98,
+        "minHk": "ok",
+        "minS": 34.43,
+        "minSk": "chartSys",
+        "minP": 24.92,
+        "score": 24.42
+      },
+      {
+        "slot": "tool",
+        "hex": "#209780",
+        "h": 168,
+        "s": 65,
+        "l": 36,
+        "minC": 3.06,
+        "minCk": "ghostHover",
+        "minH": 16.64,
+        "minHk": "ok",
+        "minS": 15.53,
+        "minSk": "chartMsg",
+        "minP": 17.35,
+        "score": 15.84
+      }
+    ],
+    "groupMinPeer": 17.35,
+    "groupMinPeerPair": "#aa1852/#209780",
+    "groupMinHost": 16.64,
+    "groupMinHostKey": "#209780 vs ok"
+  },
+  "dark": {
+    "tokens": {
+      "bgBase": "#151517",
+      "cardFill": "#212123",
+      "ghost": "#43454a",
+      "layer3": "#353638",
+      "ghostHover": "#61666b",
+      "err": "#f25a5a",
+      "warn": "#f59e0b",
+      "ok": "#22c55e",
+      "biz": "#7aaaff",
+      "done": "#a78bfa",
+      "chartTools": "#a78bfa",
+      "chartMsg": "#4d93f8",
+      "chartSys": "#adb2b8"
+    },
+    "poolSizes": {
+      "data": 2972,
+      "api": 1053,
+      "code": 1186,
+      "tool": 3249
+    },
+    "chosen": [
+      {
+        "slot": "data",
+        "hex": "#daf471",
+        "h": 72,
+        "s": 85,
+        "l": 70,
+        "minC": 4.74,
+        "minCk": "ghostHover",
+        "minH": 24.62,
+        "minHk": "ok",
+        "minS": 21.67,
+        "minSk": "chartSys",
+        "minP": null,
+        "score": 23.82
+      },
+      {
+        "slot": "api",
+        "hex": "#f5b8e6",
+        "h": 315,
+        "s": 75,
+        "l": 84,
+        "minC": 3.56,
+        "minCk": "ghostHover",
+        "minH": 25.46,
+        "minHk": "biz",
+        "minS": 13.25,
+        "minSk": "chartSys",
+        "minP": 32.08,
+        "score": 21.5
+      },
+      {
+        "slot": "code",
+        "hex": "#fda5b7",
+        "h": 348,
+        "s": 95,
+        "l": 82,
+        "minC": 3.1,
+        "minCk": "ghostHover",
+        "minH": 15.38,
+        "minHk": "warn",
+        "minS": 1.82,
+        "minSk": "chartSys",
+        "minP": 15.22,
+        "score": 10.62
+      },
+      {
+        "slot": "tool",
+        "hex": "#d2f9ec",
+        "h": 160,
+        "s": 75,
+        "l": 90,
+        "minC": 5.11,
+        "minCk": "ghostHover",
+        "minH": 31.81,
+        "minHk": "biz",
+        "minS": 22.35,
+        "minSk": "chartSys",
+        "minP": 16.64,
+        "score": 11.64
+      }
+    ],
+    "groupMinPeer": 15.22,
+    "groupMinPeerPair": "#f5b8e6/#fda5b7",
+    "groupMinHost": 15.38,
+    "groupMinHostKey": "#fda5b7 vs warn"
+  }
+}

@@ -1,6 +1,6 @@
 # 插件工作集 · 前端（Client）维度静态符合性比对
 
-- 比对基准：设计唯一口径目录 `G:\ai\DSH\workset-design-verify`（视觉规范 / 体验规范 / 前端落地方案 / 功能设计，均为 2026-12-06 版）。`编排插件方案-2026-12-06.md` 已被取代，本报告未引用。
+- 比对基准：设计唯一口径目录 `G:\ai\DSH\dsh-workset\design-verify`（视觉规范 / 体验规范 / 前端落地方案 / 功能设计，均为 2026-12-06 版）。`编排插件方案-2026-12-06.md` 已被取代，本报告未引用。
 - 代码范围：`src/client/` 全目录；测试 `test/ui-render.test.mjs`、`test/plan-page.test.mjs`、`test/plan-selection.test.mjs`、`test/client.test.mjs`。
 - 比对方式：静态读码 + 静态断言（`renderToStaticMarkup` 测试）。未装机、未跑端到端、未压测；实机视觉、拖放手感、帧时间一律标 `blocked`；`<720px` 移动端条目一律 `deferred`，不判偏差。
 - 状态口径：`符合` / `偏差` / `缺失` / `blocked` / `deferred`。

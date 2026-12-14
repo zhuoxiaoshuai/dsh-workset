@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<title>插件工作集 · 执行记录 · 移动 390</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-m-page" style="min-height:100vh;display:flex;flex-direction:column;background:var(--ws-l0)">
+
+  <div class="ws-devbar">
+    <span>执行记录 · 移动 390 · 纵向步骤列表</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换</button>
+  </div>
+
+  <!-- 顶栏 48 -->
+  <header class="ws-topbar ws-topbar-m">
+    <span class="ws-t-page">执行记录</span>
+    <span style="flex:1 1 auto"></span>
+    <div class="ws-input" style="width:120px">
+      <span>第 3 轮</span>
+      <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+    </div>
+  </header>
+
+  <!-- 统计第二行 28 -->
+  <div style="height:28px;padding:0 16px;display:flex;align-items:center;gap:6px;background:var(--ws-l1);border-bottom:0.5px solid var(--ws-bd-2)">
+    <span class="ws-t-body ws-num">3 步 · 22 次调用 ·</span>
+    <span style="display:inline-flex;align-items:center;gap:4px;font-weight:500">
+      <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>2 失败
+    </span>
+  </div>
+
+  <!-- 常驻条 40 -->
+  <div class="ws-livebar ws-livebar-m">
+    <span class="ws-dot8"></span>
+    <span class="ws-t-aux-mono">#6</span>
+    <span class="ws-t-aux-mono">remote_exec</span>
+    <span class="ws-t-aux-mono ws-text-2 ws-num">2.0s</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-iconbtn" data-ic="arrowdown"></span>
+  </div>
+
+  <!-- 视图切换：全宽两段 -->
+  <div style="padding:12px 16px 0">
+    <div class="ws-seg" style="width:100%">
+      <span class="ws-seg-item is-on" style="flex:1 1 50%;justify-content:center">流程</span>
+      <span class="ws-seg-item" style="flex:1 1 50%;justify-content:center">时序</span>
+    </div>
+  </div>
+
+  <!-- 纵向步骤列表 -->
+  <div style="padding:12px 16px;display:flex;flex-direction:column;gap:12px">
+
+    <!-- 已完成无失败 → 折叠行 44 -->
+    <div class="ws-collapsed ws-collapsed-m">
+      <span class="ws-c1">第 1 步</span>
+      <span class="ws-c2 ws-ell">· 9 次调用 · 已完成</span>
+      <span class="ws-chev" data-ic="chevright"></span>
+    </div>
+
+    <div class="ws-mvert">
+      <span class="ws-text-2" data-ic="arrowdown" data-ic-size="12"></span>
+      <span class="ws-t-aux ws-text-2">1 条结果</span>
+    </div>
+
+    <!-- 含失败 -->
+    <div class="ws-mcard" style="border:1px solid var(--ws-err)">
+      <div class="ws-mcard-head">
+        <span class="ws-t-row">第 2 步</span>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:4px">
+          <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+          <span class="ws-t-row">2 失败</span>
+        </span>
+      </div>
+      <div class="ws-mcard-body">
+        <div class="ws-pill ws-pill-m ws-g-data">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">database_catalog</span>
+          <span class="ws-pst"><span class="ws-dur">0.4s</span></span>
+        </div>
+        <div class="ws-pill ws-pill-m ws-g-api is-failed">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">api_run</span>
+          <span class="ws-pst">
+            <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+            <span class="ws-t-row">失败</span>
+          </span>
+        </div>
+        <div class="ws-pill ws-pill-m ws-g-api is-failed">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">api_run</span>
+          <span class="ws-pst">
+            <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+            <span class="ws-t-row">失败</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-mvert">
+      <span class="ws-text-2" data-ic="arrowdown" data-ic-size="12"></span>
+      <span class="ws-t-aux" style="display:inline-flex;align-items:center;gap:4px">
+        <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>2 条失败结果
+      </span>
+    </div>
+
+    <!-- 进行中 -->
+    <div class="ws-mcard" style="border:1px solid var(--ws-text)">
+      <div class="ws-mcard-head">
+        <span class="ws-t-row">第 3 步</span>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:4px">
+          <span class="ws-dot8"></span>
+          <span class="ws-t-row">进行中</span>
+        </span>
+      </div>
+      <div class="ws-mcard-body">
+        <div class="ws-pill ws-pill-m ws-g-code is-selected">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">remote_exec</span>
+          <span class="ws-pst">
+            <span class="ws-dot8"></span>
+            <span class="ws-t-row">进行中</span>
+          </span>
+        </div>
+        <div class="ws-pill ws-pill-m ws-g-code is-blocked">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">remote_exec</span>
+          <span class="ws-pst">
+            <span data-ic="blocked" data-ic-size="12"></span>
+            <span class="ws-t-row">被拦下</span>
+          </span>
+        </div>
+        <div class="ws-pill ws-pill-m ws-g-tool is-unlogged">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">tool_search</span>
+          <span class="ws-pst"><span class="ws-t-aux ws-text-2">未落盘</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ws-mvert">
+      <span class="ws-text-2" data-ic="arrowdown" data-ic-size="12"></span>
+      <span class="ws-t-aux ws-text-2">无结果</span>
+    </div>
+
+    <!-- 中断 -->
+    <div class="ws-mcard" style="border:0.5px dashed var(--ws-bd-2)">
+      <div class="ws-mcard-head">
+        <span class="ws-t-row">第 4 步</span>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:4px">
+          <span class="ws-text-2" data-ic="interrupted" data-ic-size="12"></span>
+          <span class="ws-t-row">中断</span>
+        </span>
+      </div>
+      <div class="ws-mcard-body">
+        <div class="ws-pill ws-pill-m ws-g-code is-interrupted">
+          <span class="ws-pbar ws-bar"></span>
+          <span class="ws-pname ws-ell">remote_exec</span>
+          <span class="ws-pst"><span class="ws-t-row">中断</span></span>
+        </div>
+        <div class="ws-caption">不显示耗时 · 不虚构结束时间</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="flex:1 1 auto"></div>
+
+  <!-- 检查器底部浮层 60vh，收起为 56px 把手条 -->
+  <div class="ws-sheetsel">
+    <div class="ws-handle"></div>
+    <div style="display:flex;align-items:center;height:44px">
+      <span class="ws-t-sect">#6 · remote_exec</span>
+      <span style="flex:1 1 auto"></span>
+      <span class="ws-iconbtn" data-ic="x"></span>
+    </div>
+    <div class="ws-t-aux ws-text-2">点按展开到 60vh · 收起时不丢选中态</div>
+  </div>
+
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

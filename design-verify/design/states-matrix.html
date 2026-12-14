@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>插件工作集 · 交互状态矩阵</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-page">
+
+  <div class="ws-devbar">
+    <span>设计稿 · 交互状态矩阵 · 桌面 1280</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换浅/深</button>
+  </div>
+
+  <header class="ws-topbar">
+    <span class="ws-t-page">交互状态矩阵</span>
+    <span class="ws-t-aux ws-text-2">状态用 class 强制（非真实 hover），便于截图核对</span>
+  </header>
+
+  <main class="ws-main">
+    <div style="padding-top:20px;display:flex;flex-direction:column;gap:24px">
+
+      <!-- 1. 目录行 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">1 · 目录行 CatalogRow（高 44）</h2>
+        <table class="ws-matrix">
+          <thead><tr><th>状态</th><th>渲染</th><th>要点</th></tr></thead>
+          <tbody>
+            <tr><td class="ws-mlabel">默认</td><td>
+              <div class="ws-cell"><div class="ws-catrow ws-g-data" style="width:215px">
+                <span class="ws-mark" data-ic="database"></span><span class="ws-name">数据库</span>
+                <span class="ws-count">5 个工具</span><span class="ws-grip" data-ic="grip"></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">底 transparent · 图标分组色 · 把手 label-secondary</td></tr>
+
+            <tr><td class="ws-mlabel">悬停</td><td>
+              <div class="ws-cell"><div class="ws-catrow ws-g-data is-hover" style="width:215px">
+                <span class="ws-mark" data-ic="database"></span><span class="ws-name">数据库</span>
+                <span class="ws-count">5 个工具</span><span class="ws-grip" data-ic="grip"></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">底 L2 · <b>标记升 label-primary</b>（深色 hover 面上分组色不达 3:1）</td></tr>
+
+            <tr><td class="ws-mlabel">已加入</td><td>
+              <div class="ws-cell"><div class="ws-catrow ws-g-data is-joined" style="width:215px">
+                <span class="ws-joinbar ws-bar"></span>
+                <span class="ws-mark" data-ic="database"></span><span class="ws-name">数据库</span>
+                <span class="ws-count">已加入</span><span class="ws-grip" data-ic="grip"></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">左 2px 分组色竖条 · 尾标「已加入」· 把手隐藏</td></tr>
+
+            <tr><td class="ws-mlabel">拖拽中</td><td>
+              <div class="ws-cell"><div class="ws-catrow ws-g-data is-dragging" style="width:215px">
+                <span class="ws-mark" data-ic="database"></span><span class="ws-name">数据库</span>
+                <span class="ws-count">5 个工具</span><span class="ws-grip" data-ic="grip"></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">整行 opacity 0.4（透明度变化合规）</td></tr>
+
+            <tr><td class="ws-mlabel">未接入</td><td>
+              <div class="ws-cell"><div class="ws-catrow ws-g-none is-off" style="width:215px">
+                <span class="ws-mark" data-ic="draw"></span><span class="ws-name">画图</span>
+                <span class="ws-count">未接入</span></div></div>
+            </td><td class="ws-t-aux ws-text-2">图标/名称 label-secondary · 不可拖不可点 · aria-disabled</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 2. 调用胶囊：失败 vs 被拦下 四通道 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">2 · 调用胶囊 CallPill（28 × 176）· 失败 / 被拦下四通道区分</h2>
+        <table class="ws-matrix">
+          <thead><tr><th>状态</th><th>渲染</th><th>四通道</th></tr></thead>
+          <tbody>
+            <tr><td class="ws-mlabel">默认（成功）</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-data">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">database_catalog</span>
+                <span class="ws-pst"><span class="ws-dur">0.4s</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">底 L2 · 0.5px 描边 · 右侧耗时 11px mono</td></tr>
+
+            <tr><td class="ws-mlabel">悬停</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-data is-hover">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">database_catalog</span>
+                <span class="ws-pst"><span class="ws-dur">0.4s</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">底 L3 · 1px 描边 · <b>标记升 label-primary</b></td></tr>
+
+            <tr><td class="ws-mlabel">选中</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-data is-selected">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">database_catalog</span>
+                <span class="ws-pst"><span class="ws-dur">0.4s</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">1px label-primary 描边 + 底色变化 + aria-current（<b>不用 border-selected</b>，浅色仅 2.05:1）</td></tr>
+
+            <tr><td class="ws-mlabel">失败</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-api is-failed">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">api_run</span>
+                <span class="ws-pst"><span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span><span class="ws-t-row">失败</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2"><b>实心</b> color-mix 16% 底 + 0.5px error 描边 + ✕ + 「失败」</td></tr>
+
+            <tr><td class="ws-mlabel">被拦下</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-code is-blocked">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">remote_exec</span>
+                <span class="ws-pst"><span data-ic="blocked" data-ic-size="12"></span><span class="ws-t-row">被拦下</span></span></div>
+                <span class="ws-chip">INSTANCE_MISMATCH</span></div>
+            </td><td class="ws-t-aux ws-text-2"><b>空心</b> + 1px label-primary 描边 + ⊘ + 「被拦下」+ 错误码 chip 11px mono</td></tr>
+
+            <tr><td class="ws-mlabel">进行中</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-code is-running">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">remote_exec</span>
+                <span class="ws-pst"><span class="ws-dot8"></span><span class="ws-t-row">进行中</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2">8px business 圆点 + 「进行中」· <b>不显示耗时</b></td></tr>
+
+            <tr><td class="ws-mlabel">未落盘</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-tool is-unlogged">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">tool_search</span>
+                <span class="ws-pst"><span class="ws-t-aux ws-text-2">未落盘</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2"><b>虚线闭合</b>（桥接调用无 tool/call 与 tool/result）</td></tr>
+
+            <tr><td class="ws-mlabel">中断</td><td>
+              <div class="ws-cell"><div class="ws-pill ws-g-code is-interrupted">
+                <span class="ws-pbar ws-bar"></span><span class="ws-pname">remote_exec</span>
+                <span class="ws-pst"><span class="ws-t-row">中断</span></span></div></div>
+            </td><td class="ws-t-aux ws-text-2"><b>开口</b>（右边框不画）+ 虚线 · 不虚构结束时间</td></tr>
+          </tbody>
+        </table>
+        <div class="ws-caption">色位 9「无权威记录」三者靠线型区分：实线灰 = 未接入 · 虚线 = 未落盘 · 开口 = 中断（不新增色位）</div>
+      </section>
+
+      <!-- 3. 画布方块 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">3 · 画布方块 CanvasBlock（160 × 96 固定）</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:16px 24px;padding-top:8px">
+
+          <div>
+            <div class="ws-block ws-g-data" style="position:relative">
+              <span class="ws-bbar ws-bar"></span>
+              <div class="ws-bhead"><span class="ws-mark" data-ic="database"></span><span class="ws-bname ws-ell">数据库</span>
+                <span class="ws-bx" data-ic="x" data-ic-size="20"></span></div>
+              <div class="ws-binst ws-ell">order-test-mysql</div>
+              <div class="ws-btools">5 个工具</div>
+            </div>
+            <div class="ws-caption" style="width:160px">默认</div>
+          </div>
+
+          <div>
+            <div class="ws-block ws-g-api is-selected" style="position:relative">
+              <span class="ws-bbar ws-bar"></span>
+              <div class="ws-bhead"><span class="ws-mark" data-ic="api"></span><span class="ws-bname ws-ell">接口</span>
+                <span class="ws-bx" data-ic="x" data-ic-size="20"></span></div>
+              <div class="ws-binst ws-ell">order-api-gw</div>
+              <div class="ws-btools">4 个工具</div>
+            </div>
+            <div class="ws-caption" style="width:160px">选中 · 1px label-primary</div>
+          </div>
+
+          <div>
+            <div class="ws-block ws-g-code is-invalid" style="position:relative">
+              <span class="ws-dot6"></span>
+              <span class="ws-bbar ws-bar"></span>
+              <div class="ws-bhead"><span class="ws-mark" data-ic="terminal"></span><span class="ws-bname ws-ell">远程执行</span>
+                <span class="ws-bx" data-ic="x" data-ic-size="20"></span></div>
+              <div class="ws-binst ws-ell">实例失效 · 重选</div>
+              <div class="ws-btools">3 个工具</div>
+            </div>
+            <div class="ws-caption" style="width:160px">实例失效 · 6px 圆点 + 1px error 描边 + 文案</div>
+          </div>
+
+          <div>
+            <div class="ws-block ws-g-none is-unavail" style="position:relative">
+              <span class="ws-bbar ws-bar"></span>
+              <div class="ws-bhead"><span class="ws-mark" data-ic="draw"></span><span class="ws-bname ws-ell">画图</span>
+                <span class="ws-bx" data-ic="x" data-ic-size="20"></span></div>
+              <div class="ws-binst ws-ell">无实例选项</div>
+              <div class="ws-btools">不可用</div>
+            </div>
+            <div class="ws-caption" style="width:160px">插件不可用 · 0.5px 虚线</div>
+          </div>
+
+          <div>
+            <div class="ws-placeholder" style="position:relative">
+              <span data-ic="plus"></span><span>拖入插件</span>
+            </div>
+            <div class="ws-caption" style="width:160px">占位块 · 恒有且仅有 1 个</div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 4. 按钮与控件 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">4 · 按钮 / 控件状态</h2>
+        <table class="ws-matrix">
+          <thead><tr><th>状态</th><th>主按钮</th><th>次按钮</th><th>文字按钮</th><th>图标按钮</th></tr></thead>
+          <tbody>
+            <tr><td class="ws-mlabel">默认</td>
+              <td><span class="ws-btn ws-btn-primary">确认并开始</span></td>
+              <td><span class="ws-btn">取消</span></td>
+              <td><span class="ws-btn ws-btn-text">撤销</span></td>
+              <td><span class="ws-iconbtn" data-ic="copy"></span></td></tr>
+            <tr><td class="ws-mlabel">悬停</td>
+              <td><span class="ws-btn ws-btn-primary is-hover">确认并开始</span></td>
+              <td><span class="ws-btn is-hover">取消</span></td>
+              <td><span class="ws-btn ws-btn-text is-hover">撤销</span></td>
+              <td><span class="ws-iconbtn is-hover" data-ic="copy"></span></td></tr>
+            <tr><td class="ws-mlabel">激活</td>
+              <td><span class="ws-btn ws-btn-primary is-hover">确认并开始</span></td>
+              <td><span class="ws-btn is-active">取消</span></td>
+              <td><span class="ws-btn ws-btn-text is-hover">撤销</span></td>
+              <td><span class="ws-iconbtn is-hover" data-ic="copy"></span></td></tr>
+            <tr><td class="ws-mlabel">禁用</td>
+              <td><span class="ws-btn ws-btn-primary is-disabled">确认并开始</span></td>
+              <td><span class="ws-btn is-disabled">取消</span></td>
+              <td><span class="ws-btn ws-btn-text is-disabled">撤销</span></td>
+              <td><span class="ws-iconbtn" data-ic="copy"></span></td></tr>
+          </tbody>
+        </table>
+        <div class="ws-caption">禁用态一律不用 opacity（深色下会跌破 4.5:1）· 一律 L2 底 + label-secondary 文字</div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:24px;margin-top:16px">
+          <div>
+            <div class="ws-t-aux ws-text-2" style="margin-bottom:4px">实例下拉 · 默认</div>
+            <div class="ws-input" style="width:336px"><span>订单测试库</span>
+              <span class="ws-t-aux-mono ws-text-2">order-test-mysql</span>
+              <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span></div>
+          </div>
+          <div>
+            <div class="ws-t-aux ws-text-2" style="margin-bottom:4px">实例下拉 · 错误</div>
+            <div class="ws-input is-error" style="width:336px"><span>订单测试库</span>
+              <span style="margin-left:auto;display:inline-flex" data-ic="chevdown"></span></div>
+            <div class="ws-t-aux">实例已失效，请重选</div>
+          </div>
+          <div>
+            <div class="ws-t-aux ws-text-2" style="margin-bottom:4px">实例下拉 · 禁用</div>
+            <div class="ws-input is-disabled" style="width:336px"><span>本插件无实例选项</span>
+              <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span></div>
+            <div class="ws-t-aux">可编辑 = L0 底；禁用 = L2 底 + 降字色</div>
+          </div>
+          <div>
+            <div class="ws-t-aux ws-text-2" style="margin-bottom:4px">分段控件</div>
+            <div class="ws-seg"><span class="ws-seg-item is-on">流程</span><span class="ws-seg-item">时序</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 泳道块 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">5 · 泳道块 LaneBlock（行高 40 · 块高 24 · 最小宽 4）</h2>
+        <div style="position:relative;height:40px;border-bottom:0.5px solid var(--ws-bd-2);margin-top:8px">
+          <div class="ws-lblock ws-g-data" style="left:8px;width:120px"><span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">database_catalog</span></div>
+          <div class="ws-lblock ws-g-api is-failed" style="left:140px;width:56px"><span class="ws-lbar ws-bar"></span><span style="color:var(--ws-err);display:inline-flex;position:relative" data-ic="cross" data-ic-size="12"></span></div>
+          <div class="ws-lblock ws-g-code is-blocked" style="left:208px;width:56px"><span class="ws-lbar ws-bar"></span><span style="display:inline-flex;position:relative" data-ic="blocked" data-ic-size="12"></span></div>
+          <div class="ws-lblock ws-g-code is-running" style="left:276px;width:120px"><span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">remote_exec</span></div>
+          <div class="ws-lblock ws-g-tool is-unlogged" style="left:408px;width:88px"><span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell ws-text-2">未落盘</span></div>
+          <div class="ws-lblock ws-g-code is-interrupted" style="left:508px;width:72px"><span class="ws-lbar ws-bar"></span><span class="ws-lt ws-ell">中断</span></div>
+          <div class="ws-lblock ws-g-data" style="left:592px;width:4px"></div>
+          <div class="ws-caption" style="position:absolute;left:600px;top:10px">← 最小宽 4px</div>
+        </div>
+        <div class="ws-caption">当前（进行中）块：1px business 描边 + 右端无圆角（开口）+ 右端外 4px 处 8px 圆点</div>
+      </section>
+
+      <!-- 6. 常驻条 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">6 · 常驻条 LiveBar（高 36）</h2>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+          <div class="ws-livebar" style="position:static;border-radius:var(--ws-r-ctl)">
+            <span class="ws-dot8"></span><span class="ws-t-row">正在执行</span>
+            <span class="ws-t-aux-mono">#6</span><span class="ws-t-body">远程执行</span>
+            <span class="ws-t-aux-mono">remote_exec</span><span class="ws-t-aux-mono ws-text-2 ws-num">2.0s</span>
+            <span style="flex:1 1 auto"></span><span class="ws-btn ws-btn-text ws-btn-back">回到当前</span>
+          </div>
+          <div class="ws-livebar is-warn" style="position:static;border-radius:var(--ws-r-ctl)">
+            <span style="color:var(--ws-warn);display:inline-flex" data-ic="pause"></span>
+            <span class="ws-t-row">等待审批 · #6 remote_exec</span>
+          </div>
+          <div class="ws-livebar is-idle" style="position:static;border-radius:var(--ws-r-ctl)">
+            <span class="ws-t-body ws-text-2">本轮已结束 · 共 22 次调用</span>
+          </div>
+          <div class="ws-livebar is-interrupted" style="position:static;border-radius:var(--ws-r-ctl)">
+            <span class="ws-text-2" data-ic="interrupted" data-ic-size="12"></span>
+            <span class="ws-t-body">记录中断 · 最后已知调用 #6</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. 折叠行 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">7 · 折叠行 CollapsedRow（高 36）</h2>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;max-width:400px">
+          <div class="ws-collapsed"><span class="ws-c1">第 2 步</span><span class="ws-c2">· 9 次调用 · 已完成</span><span class="ws-chev" data-ic="chevright"></span></div>
+          <div class="ws-collapsed is-hover"><span class="ws-c1">第 2 步</span><span class="ws-c2">· 9 次调用 · 已完成</span><span class="ws-chev" data-ic="chevright"></span></div>
+          <div class="ws-caption">含失败的步骤永不折叠 · 折叠条件严格为「已完成且无失败」</div>
+        </div>
+      </section>
+
+      <!-- 8. 检查器标签页 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">8 · 检查器标签页 InspectorTabs（高 36 · 最小宽 72 · 左对齐）</h2>
+        <div style="max-width:360px;margin-top:8px">
+          <div class="ws-tabs">
+            <span class="ws-tab is-on">参数</span>
+            <span class="ws-tab">声明 <span class="ws-tabn">12</span></span>
+            <span class="ws-tab is-hover">请求头</span>
+          </div>
+          <div class="ws-caption">选中：13/500 label-primary + 底部 2px label-primary 指示条 · 不可合并/拖动/关闭</div>
+        </div>
+      </section>
+
+      <!-- 9. 分组色落面约束 -->
+      <section class="ws-panel" style="padding:16px">
+        <h2 class="ws-insp-h">9 · 四个分组色（浅 / 深）与落面约束</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:24px;margin-top:8px">
+          <div style="display:flex;align-items:center;gap:8px"><span class="ws-mark ws-g-data" data-ic="database" data-ic-size="20"></span><span class="ws-t-body">数据</span><span class="ws-t-aux-mono ws-text-2">#1d3409 / #daf471</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="ws-mark ws-g-api" data-ic="api" data-ic-size="20"></span><span class="ws-t-body">接口</span><span class="ws-t-aux-mono ws-text-2">#a11795 / #f5b8e6</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="ws-mark ws-g-code" data-ic="terminal" data-ic-size="20"></span><span class="ws-t-body">代码与执行</span><span class="ws-t-aux-mono ws-text-2">#aa1852 / #e56c84</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="ws-mark ws-g-tool" data-ic="toolsearch" data-ic-size="20"></span><span class="ws-t-body">工具</span><span class="ws-t-aux-mono ws-text-2">#209780 / #d2f9ec</span></div>
+        </div>
+        <div class="ws-caption" style="margin-top:8px">
+          允许落面 6 个（4 色 × 2 主题全部 ≥3:1）：bg-base / card-fill / card-fill-hover / ghost-active-fill(L2) /
+          interactive-bg-hover-solid / iHover over card-fill。
+        </div>
+        <div class="ws-caption">
+          禁止落面 4 个：ghost-active-hover（深 code 1.88）· iHover over L2（浅 tool 2.81 / 深 code 2.46）·
+          iActive over L2（浅 tool 2.61 / 深 code 2.07）· iActive over card-fill（浅 tool 2.90）。
+          规律：底色从 L2 再往上叠一层，code(深) 与 tool(浅) 就同时破 3:1。
+        </div>
+        <div class="ws-caption">
+          规则：禁止面上（hover 叠 L2、任何 selected / active 态）分组色标记一律升为 label-primary，
+          与该状态本就要用的 1px label-primary 描边同色。插件身份由图标形状 + 插件名文字承载（第二通道），不依赖色。
+        </div>
+        <div class="ws-caption">
+          六个插件六个不同图标形状：数据库 = 圆柱 · 接口 = 插头 · 远程执行 = 终端 · 代码搜索 = 尖括号+放大镜 · 工具搜索 = 扳手 · 画图 = 柱状图
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

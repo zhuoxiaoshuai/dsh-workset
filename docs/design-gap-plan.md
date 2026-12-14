@@ -20,7 +20,7 @@
 ### R-01（C1）颜色与 token：补 radiusSm，四处状态色退出文字色
 
 - **合并来源**：方案一 P1-4（F-01 / F-03）、P1-14（F-04 / F-12 失效行）；方案二 J-01、J-02。
-- **设计依据**：视觉 §4.1（控件 `--dsw-radius-sm`(8)、卡片 md(12)、浮层 lg(16)；`workset-design-verify/host-base.css:19` 已核实 `--dsw-radius-sm: 8px` 存在）；视觉 §2.6 禁用 11（状态色不得作文字色，文字一律 `label-primary` / `label-secondary`；状态由圆点 / 描边 / 图标 / 线型承载）；FE §1 L48、L50、L56。
+- **设计依据**：视觉 §4.1（控件 `--dsw-radius-sm`(8)、卡片 md(12)、浮层 lg(16)；`design-verify/host-base.css:19` 已核实 `--dsw-radius-sm: 8px` 存在）；视觉 §2.6 禁用 11（状态色不得作文字色，文字一律 `label-primary` / `label-secondary`；状态由圆点 / 描边 / 图标 / 线型承载）；FE §1 L48、L50、L56。
 - **问题一句话**：`HOST_TOKEN` 未挂 `radiusSm`，`plan-page.ts:272` rev chip 引用的 `var(--ws-radius-sm)` 无定义，圆角回退为 0；另有四处把 `stateError` 当文字色，浅底下不达 4.5:1。
 - **改法（文件 + 函数粒度）**：
   1. `src/client/ui/theme.ts` `HOST_TOKEN` 补一行 `radiusSm: '--dsw-radius-sm'`；`cssVar` / `hostDeclarations` / `token` 由映射表自动派生，不改其他函数；`xs` / `panel` 两档本轮不挂（无组件引用）。

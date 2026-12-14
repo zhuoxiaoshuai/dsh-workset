@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>插件工作集 · 执行记录 · 流程视图 · 桌面 1280</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-page">
+
+  <div class="ws-devbar">
+    <span>设计稿 · 执行记录页 · 流程视图 · 桌面 1280 · 画布区 852 + 检查器 360</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换浅/深</button>
+  </div>
+
+  <!-- 顶栏 56 -->
+  <header class="ws-topbar">
+    <span class="ws-t-page">执行记录</span>
+    <span class="ws-t-body ws-num" style="display:inline-flex;align-items:center;gap:6px">
+      <span>3 步 · 22 次调用 ·</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;font-weight:500">
+        <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>2 失败
+      </span>
+    </span>
+    <span style="flex:1 1 auto"></span>
+    <div class="ws-seg">
+      <span class="ws-seg-item is-on">流程</span>
+      <span class="ws-seg-item">时序</span>
+    </div>
+    <div class="ws-input" style="width:140px">
+      <span>第 3 轮</span>
+      <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+    </div>
+  </header>
+
+  <!-- 常驻条 36 -->
+  <div class="ws-livebar">
+    <span class="ws-dot8"></span>
+    <span class="ws-t-row">正在执行</span>
+    <span class="ws-t-aux-mono">#6</span>
+    <span class="ws-t-body">远程执行</span>
+    <span class="ws-t-aux-mono">remote_exec</span>
+    <span class="ws-t-aux-mono ws-text-2 ws-num">2.0s</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-btn ws-btn-text ws-btn-back">回到当前</span>
+  </div>
+
+  <div class="ws-grid-record">
+
+    <!-- 画布区 852 -->
+    <section aria-label="流程主干" style="min-width:0">
+      <div class="ws-flow">
+
+        <!-- 第 1 步：已完成无失败 → 折叠行 -->
+        <div style="width:200px;flex:0 0 200px">
+          <div class="ws-collapsed">
+            <span class="ws-c1">第 1 步</span>
+            <span class="ws-c2 ws-ell">· 9 次调用 · 已完成</span>
+            <span class="ws-chev" data-ic="chevright"></span>
+          </div>
+          <div class="ws-caption">折叠条件：已完成且无失败</div>
+        </div>
+
+        <div class="ws-edge">
+          <div class="ws-edge-label">1 条结果</div>
+          <svg width="80" height="10" viewBox="0 0 80 10" aria-hidden="true">
+            <line x1="0" y1="5" x2="74" y2="5" stroke="var(--ws-text-2)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+            <path d="M74 1.5L80 5L74 8.5Z" fill="var(--ws-text-2)"/>
+          </svg>
+        </div>
+
+        <!-- 第 2 步：含失败 -->
+        <div class="ws-step is-failed">
+          <div class="ws-step-head">
+            <span class="ws-sn">第 2 步</span>
+            <span class="ws-st">
+              <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+              <span class="ws-t-row">2 失败</span>
+            </span>
+          </div>
+          <div class="ws-step-body">
+            <div class="ws-pill ws-g-data">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">database_catalog</span>
+              <span class="ws-pst"><span class="ws-dur">0.4s</span></span>
+            </div>
+            <div class="ws-pill ws-g-api is-failed">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">api_run</span>
+              <span class="ws-pst">
+                <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+                <span class="ws-t-row">失败</span>
+              </span>
+            </div>
+            <div class="ws-pill ws-g-api is-failed">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">api_run</span>
+              <span class="ws-pst">
+                <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+                <span class="ws-t-row">失败</span>
+              </span>
+            </div>
+            <div class="ws-step-more">+4 个调用</div>
+          </div>
+          <div class="ws-step-foot"><span class="ws-btn ws-btn-text">展开甘特</span></div>
+        </div>
+
+        <div class="ws-edge">
+          <div class="ws-edge-label is-failed">
+            <span style="color:var(--ws-err);display:inline-flex" data-ic="cross" data-ic-size="12"></span>
+            <span>2 条失败结果</span>
+          </div>
+          <svg width="80" height="10" viewBox="0 0 80 10" aria-hidden="true">
+            <line x1="0" y1="5" x2="74" y2="5" stroke="var(--ws-text-2)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+            <path d="M74 1.5L80 5L74 8.5Z" fill="var(--ws-text-2)"/>
+          </svg>
+        </div>
+
+        <!-- 第 3 步：进行中 -->
+        <div class="ws-step is-running">
+          <div class="ws-step-head">
+            <span class="ws-sn">第 3 步</span>
+            <span class="ws-st">
+              <span class="ws-dot8"></span>
+              <span class="ws-t-row">进行中</span>
+            </span>
+          </div>
+          <div class="ws-step-body">
+            <div class="ws-pill ws-g-code is-selected">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">remote_exec</span>
+              <span class="ws-pst">
+                <span class="ws-dot8"></span>
+                <span class="ws-t-row">进行中</span>
+              </span>
+            </div>
+            <div class="ws-pill ws-g-code is-blocked">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">remote_exec</span>
+              <span class="ws-pst">
+                <span data-ic="blocked" data-ic-size="12"></span>
+                <span class="ws-t-row">被拦下</span>
+              </span>
+            </div>
+            <div class="ws-pill ws-g-tool is-unlogged">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">tool_search</span>
+              <span class="ws-pst"><span class="ws-t-aux ws-text-2">未落盘</span></span>
+            </div>
+          </div>
+          <div class="ws-step-foot"><span class="ws-btn ws-btn-text">展开甘特</span></div>
+        </div>
+
+        <div class="ws-edge">
+          <div class="ws-edge-label">无结果</div>
+          <svg width="80" height="10" viewBox="0 0 80 10" aria-hidden="true">
+            <line x1="0" y1="5" x2="74" y2="5" stroke="var(--ws-text-2)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+            <path d="M74 1.5L80 5L74 8.5Z" fill="var(--ws-text-2)"/>
+          </svg>
+        </div>
+
+        <!-- 第 4 步：中断 -->
+        <div class="ws-step is-interrupted">
+          <div class="ws-step-head">
+            <span class="ws-sn">第 4 步</span>
+            <span class="ws-st">
+              <span class="ws-text-2" data-ic="interrupted" data-ic-size="12"></span>
+              <span class="ws-t-row">中断</span>
+            </span>
+          </div>
+          <div class="ws-step-body">
+            <div class="ws-pill ws-g-code is-interrupted">
+              <span class="ws-pbar ws-bar"></span>
+              <span class="ws-pname ws-ell">remote_exec</span>
+              <span class="ws-pst"><span class="ws-t-row">中断</span></span>
+            </div>
+          </div>
+          <div class="ws-caption" style="padding:0 12px 12px">不显示耗时 · 不虚构结束时间</div>
+        </div>
+
+      </div>
+
+      <div class="ws-caption" style="padding-left:4px">
+        步骤框 200 宽 · 框间距 96 · 箭头 1px 中性色永不被结果染色 · 失败只染步内胶囊与该步骤框
+      </div>
+    </section>
+
+    <!-- 检查器 360 固定栏 -->
+    <aside class="ws-panel" aria-label="检查器" style="overflow:hidden">
+      <div class="ws-tabs">
+        <span class="ws-tab is-on">参数</span>
+        <span class="ws-tab">声明 <span class="ws-tabn">12</span></span>
+        <span class="ws-tab">请求头</span>
+      </div>
+
+      <div style="padding:16px">
+        <div class="ws-copyrow">
+          <span class="ws-k">callId</span>
+          <span class="ws-v">c-7f3a91e2</span>
+          <span class="ws-iconbtn" data-ic="copy" data-ic-size="16"></span>
+        </div>
+        <div class="ws-copyrow">
+          <span class="ws-k">seq</span>
+          <span class="ws-v">6</span>
+          <span class="ws-iconbtn" data-ic="copy" data-ic-size="16"></span>
+        </div>
+
+        <div class="ws-param" style="margin-top:12px">
+          <span class="k">"host"</span>: <span class="mask">••••</span> <span class="mask">(24 字节)</span>,
+          <span class="k">"command"</span>: <span>"pytest -q tests/order"</span>,
+          <span class="k">"timeout"</span>: <span>120</span>
+        </div>
+
+        <div class="ws-caption">脱敏是展示层策略 · 不提供「显示明文」开关</div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

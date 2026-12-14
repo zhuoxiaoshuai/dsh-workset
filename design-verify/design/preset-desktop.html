@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>插件工作集 · 预设页 · 桌面 1280</title>
+<link rel="stylesheet" href="../host-base.css">
+<link rel="stylesheet" href="../host-design-platform.css">
+<link rel="stylesheet" href="../host-focus.css">
+<link rel="stylesheet" href="workset.css">
+</head>
+<body>
+<div class="ws-root ws-page">
+
+  <div class="ws-devbar">
+    <span>设计稿 · 预设页 · 桌面 1280 · 三栏 18/52/30</span>
+    <span>主题 <b id="ws-theme-label">light</b></span>
+    <button id="ws-theme-toggle" type="button">切换浅/深</button>
+    <span>宿主 token：host-design-platform.css + host-base.css + host-focus.css</span>
+  </div>
+
+  <!-- 顶栏 56 -->
+  <header class="ws-topbar">
+    <span class="ws-t-page">工作集 · 预设</span>
+    <span class="ws-chip">rev 2</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-t-aux ws-text-2">环境</span>
+    <div class="ws-input" style="width:240px">
+      <span class="ws-ell">测试环境</span>
+      <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+    </div>
+  </header>
+
+  <!-- 主体 -->
+  <main class="ws-main">
+    <div class="ws-grid-plan">
+
+      <!-- 左：目录 215 -->
+      <section class="ws-panel ws-catalog" aria-label="插件目录">
+        <div class="ws-input ws-search">
+          <span class="ws-search-ic" data-ic="search"></span>
+          <span class="ws-text-2">搜索插件或工具</span>
+        </div>
+
+        <div class="ws-catalog-group">数据</div>
+        <div class="ws-catrow ws-g-data is-joined">
+          <span class="ws-joinbar ws-bar"></span>
+          <span class="ws-mark" data-ic="database"></span>
+          <span class="ws-name ws-ell">数据库</span>
+          <span class="ws-count">已加入</span>
+          <span class="ws-grip" data-ic="grip"></span>
+        </div>
+
+        <div class="ws-catalog-group">接口</div>
+        <div class="ws-catrow ws-g-api is-joined">
+          <span class="ws-joinbar ws-bar"></span>
+          <span class="ws-mark" data-ic="api"></span>
+          <span class="ws-name ws-ell">接口</span>
+          <span class="ws-count">已加入</span>
+          <span class="ws-grip" data-ic="grip"></span>
+        </div>
+
+        <div class="ws-catalog-group">代码与执行</div>
+        <div class="ws-catrow ws-g-code is-joined">
+          <span class="ws-joinbar ws-bar"></span>
+          <span class="ws-mark" data-ic="terminal"></span>
+          <span class="ws-name ws-ell">远程执行</span>
+          <span class="ws-count">已加入</span>
+          <span class="ws-grip" data-ic="grip"></span>
+        </div>
+        <div class="ws-catrow ws-g-code is-hover">
+          <span class="ws-mark" data-ic="codesearch"></span>
+          <span class="ws-name ws-ell">代码搜索</span>
+          <span class="ws-count">4 个工具</span>
+          <span class="ws-grip" data-ic="grip"></span>
+        </div>
+
+        <div class="ws-catalog-group">工具</div>
+        <div class="ws-catrow ws-g-tool">
+          <span class="ws-mark" data-ic="toolsearch"></span>
+          <span class="ws-name ws-ell">工具搜索</span>
+          <span class="ws-count">6 个工具</span>
+          <span class="ws-grip" data-ic="grip"></span>
+        </div>
+        <div class="ws-catrow ws-g-none is-off" aria-disabled="true">
+          <span class="ws-mark" data-ic="draw"></span>
+          <span class="ws-name ws-ell">画图</span>
+          <span class="ws-count">未接入</span>
+        </div>
+      </section>
+
+      <!-- 中：点阵画布 620 -->
+      <section class="ws-canvas" aria-label="点阵画布">
+        <svg class="ws-dots" aria-hidden="true">
+          <defs>
+            <pattern id="ws-dot-pattern" width="16" height="16" patternUnits="userSpaceOnUse">
+              <circle cx="8" cy="8" r="1" style="fill:var(--ws-bd-2)"/>
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#ws-dot-pattern)"/>
+        </svg>
+
+        <div class="ws-block ws-g-data" style="left:32px;top:32px">
+          <span class="ws-bbar ws-bar"></span>
+          <div class="ws-bhead">
+            <span class="ws-mark" data-ic="database"></span>
+            <span class="ws-bname ws-ell">数据库</span>
+            <span class="ws-bx" data-ic="x" data-ic-size="20"></span>
+          </div>
+          <div class="ws-binst ws-ell">order-test-mysql</div>
+          <div class="ws-btools">5 个工具</div>
+        </div>
+
+        <div class="ws-block ws-g-api" style="left:224px;top:32px">
+          <span class="ws-bbar ws-bar"></span>
+          <div class="ws-bhead">
+            <span class="ws-mark" data-ic="api"></span>
+            <span class="ws-bname ws-ell">接口</span>
+            <span class="ws-bx" data-ic="x" data-ic-size="20"></span>
+          </div>
+          <div class="ws-binst ws-ell">order-api-gw</div>
+          <div class="ws-btools">4 个工具</div>
+        </div>
+
+        <div class="ws-block ws-g-code is-selected" style="left:32px;top:160px">
+          <span class="ws-bbar ws-bar"></span>
+          <div class="ws-bhead">
+            <span class="ws-mark" data-ic="terminal"></span>
+            <span class="ws-bname ws-ell">远程执行</span>
+            <span class="ws-bx" data-ic="x" data-ic-size="20"></span>
+          </div>
+          <div class="ws-binst ws-ell">build-runner-02</div>
+          <div class="ws-btools">3 个工具</div>
+        </div>
+
+        <div class="ws-placeholder" style="left:224px;top:160px">
+          <span data-ic="plus"></span>
+          <span>拖入插件</span>
+        </div>
+
+        <div class="ws-zoom">
+          <span class="ws-iconbtn" data-ic="zoomout"></span>
+          <span class="ws-t-min-mono ws-text-2">100%</span>
+          <span class="ws-iconbtn" data-ic="zoomin"></span>
+          <span class="ws-iconbtn" data-ic="fit"></span>
+        </div>
+        <div class="ws-canvas-note">位置不参与执行</div>
+      </section>
+
+      <!-- 右：检查器 357 -->
+      <section class="ws-panel ws-insp" aria-label="检查器">
+        <div class="ws-insp-sect">
+          <h2 class="ws-insp-h">实例</h2>
+          <p class="ws-insp-desc">插件连到哪个具体实例。切换环境会让已选实例失效。</p>
+          <div class="ws-field">
+            <div class="ws-input">
+              <span>订单测试库</span>
+              <span class="ws-t-aux-mono ws-text-2 ws-ell" style="margin-left:8px">order-test-mysql</span>
+              <span style="margin-left:auto;color:var(--ws-text-2);display:inline-flex" data-ic="chevdown"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-insp-sect">
+          <h2 class="ws-insp-h">决策提示</h2>
+          <p class="ws-insp-desc">写进会话日志，模型可见。确认后只写一次。</p>
+          <div class="ws-field">
+            <div class="ws-textarea">只在订单库查询，不要连生产库</div>
+            <div class="ws-hintbar">
+              <span data-ic="eye" data-ic-size="12"></span>
+              <span>模型可见 · 已写入会话日志</span>
+              <span class="ws-count">17/200</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 底栏 64 -->
+  <footer class="ws-footer">
+    <span class="ws-t-body ws-num">已加入 3 个插件 · 12 个工具</span>
+    <span class="ws-btn ws-btn-text">撤销</span>
+    <span style="flex:1 1 auto"></span>
+    <span class="ws-btn">取消</span>
+    <span class="ws-btn ws-btn-primary">确认并开始</span>
+  </footer>
+
+</div>
+<script src="workset.js"></script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>token probe</title>
+<link rel="stylesheet" href="host-design-platform.css">
+<link rel="stylesheet" href="host-focus.css">
+<style>
+  html,body{margin:0;padding:0}
+  body{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+  #probe{position:absolute;left:-9999px;top:0}
+  .s{width:10px;height:10px}
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<pre id="out">pending</pre>
+<script>
+const TOKENS = [
+  '--dsw-alias-bg-base','--dsw-alias-card-fill','--dsw-alias-card-fill-hover',
+  '--dsw-alias-button-ghost-active-fill','--dsw-alias-button-ghost-active-hover',
+  '--dsw-alias-button-ghost-active-border','--dsw-alias-button-ghost-active-fill',
+  '--dsw-alias-interactive-bg-hover','--dsw-alias-interactive-bg-active',
+  '--dsw-alias-interactive-bg-hover-solid',
+  '--dsw-alias-label-primary','--dsw-alias-label-secondary','--dsw-alias-label-tertiary',
+  '--dsw-alias-label-caption','--dsw-alias-label-dimmed',
+  '--dsw-alias-border-l1','--dsw-alias-border-l2','--dsw-alias-border-l3','--dsw-alias-border-l4',
+  '--dsw-alias-state-error-primary','--dsw-alias-state-error-secondary',
+  '--dsw-alias-state-warn-primary','--dsw-alias-state-warn-secondary','--dsw-alias-state-warn-tertiary',
+  '--dsw-alias-state-success-primary','--dsw-alias-state-success-secondary','--dsw-alias-state-success-tertiary',
+  '--dsw-alias-state-done-primary','--dsw-alias-state-idle-primary','--dsw-alias-state-business-primary',
+  '--dsw-alias-button-primary-fill','--dsw-alias-button-primary-hover'
+];
+
+function parseColor(str){
+  const m = str.match(/rgba?\(([^)]+)\)/);
+  if(!m) return null;
+  const p = m[1].split(',').map(s=>s.trim());
+  return { r:+p[0], g:+p[1], b:+p[2], a: p.length>3 ? +p[3] : 1 };
+}
+function toHex(c){ return '#'+[c.r,c.g,c.b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join(''); }
+function over(fg, bg){ // composite fg (with alpha) over opaque bg
+  return { r: fg.r*fg.a + bg.r*(1-fg.a), g: fg.g*fg.a + bg.g*(1-fg.a), b: fg.b*fg.a + bg.b*(1-fg.a), a:1 };
+}
+function lum(c){ const f=v=>{const s=v/255;return s<=0.04045?s/12.92:Math.pow((s+0.055)/1.055,2.4)}; return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b); }
+function contrast(a,b){ const x=lum(a),y=lum(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); }
+
+function readTheme(){
+  // 每次读取都重新 getComputedStyle，不缓存
+  const cs = getComputedStyle(document.body);
+  const raw = {};
+  for(const t of TOKENS) raw[t] = cs.getPropertyValue(t).trim();
+  return raw;
+}
+
+function build(){
+  const lines = [];
+  const report = {};
+  for(const theme of ['light','dark']){
+    if(theme==='dark') document.body.setAttribute('data-ds-dark-theme','');
+    else document.body.removeAttribute('data-ds-dark-theme');
+    // 强制重排后再读
+    void document.body.offsetHeight;
+    const raw = readTheme();
+    const parsed = {};
+    for(const [k,v] of Object.entries(raw)){ parsed[k] = parseColor(v); }
+
+    const base   = parsed['--dsw-alias-bg-base'];
+    const card   = parsed['--dsw-alias-card-fill'];
+    const gFill  = parsed['--dsw-alias-button-ghost-active-fill'];
+    const gHover = parsed['--dsw-alias-button-ghost-active-hover'];
+    const iHover = parsed['--dsw-alias-interactive-bg-hover'];
+    const iActive= parsed['--dsw-alias-interactive-bg-active'];
+    const iSolid = parsed['--dsw-alias-interactive-bg-hover-solid'];
+
+    // 合成：overlay 落在各基面上
+    const composited = {
+      'interactive-bg-hover  over card-fill'      : over(iHover, card),
+      'interactive-bg-hover  over ghost-active'   : over(iHover, gFill),
+      'interactive-bg-active over card-fill'      : over(iActive, card),
+      'interactive-bg-active over ghost-active'   : over(iActive, gFill),
+      'interactive-bg-hover-solid (solid token)'  : iSolid
+    };
+
+    report[theme] = { raw, composited };
+
+    lines.push('=== THEME: '+theme+' ===');
+    for(const [k,v] of Object.entries(raw)) lines.push('  '+k.padEnd(46)+' = '+v);
+    lines.push('  --- composited surfaces ---');
+    for(const [k,c] of Object.entries(composited)) lines.push('  '+k.padEnd(46)+' = '+toHex(c));
+    lines.push('');
+  }
+
+  // #e56c84 与各表面（实色 token + 合成面）对比度
+  const code = { r:0xe5, g:0x6c, b:0x84 };
+  lines.push('=== #e56c84 (dark code) contrast ===');
+  for(const [k,c] of Object.entries(report.dark.composited)){
+    lines.push('  '+k.padEnd(46)+' = '+contrast(code,c).toFixed(2)+':1');
+  }
+  const dRaw = report.dark.raw;
+  lines.push('  bg-base                                       = '+contrast(code,parseColor(dRaw['--dsw-alias-bg-base'])).toFixed(2)+':1');
+  lines.push('  card-fill                                     = '+contrast(code,parseColor(dRaw['--dsw-alias-card-fill'])).toFixed(2)+':1');
+  lines.push('  button-ghost-active-fill                      = '+contrast(code,parseColor(dRaw['--dsw-alias-button-ghost-active-fill'])).toFixed(2)+':1');
+  lines.push('  button-ghost-active-hover                     = '+contrast(code,parseColor(dRaw['--dsw-alias-button-ghost-active-hover'])).toFixed(2)+':1');
+  lines.push('');
+  lines.push('=== assert-contrast.mjs SURFACES.dark 声称值 vs 实测 ===');
+  const claim = { bgBase:'#151517', cardFill:'#212123', ghostActive:'#43454a', layer3:'#353638', ghostHover:'#61666b' };
+  const actual = {
+    bgBase: toHex(parseColor(dRaw['--dsw-alias-bg-base'])),
+    cardFill: toHex(parseColor(dRaw['--dsw-alias-card-fill'])),
+    ghostActive: toHex(parseColor(dRaw['--dsw-alias-button-ghost-active-fill'])),
+    layer3: toHex(parseColor(dRaw['--dsw-alias-interactive-bg-active'])),
+    ghostHover: toHex(parseColor(dRaw['--dsw-alias-button-ghost-active-hover']))
+  };
+  for(const k of Object.keys(claim)){
+    const ok = claim[k]===actual[k] ? 'OK ' : 'MISMATCH';
+    lines.push('  '+ok+'  '+k.padEnd(12)+' claim='+claim[k]+'  actual='+actual[k]);
+  }
+  lines.push('');
+  lines.push('=== assert SURFACES.light 声称值 vs 实测 ===');
+  const lRaw = report.light.raw;
+  const claimL = { bgBase:'#ffffff', cardFill:'#fafafa', ghostActive:'#ebeef2', layer3:'#ffffff', ghostHover:'#e9ecf2' };
+  const actualL = {
+    bgBase: toHex(parseColor(lRaw['--dsw-alias-bg-base'])),
+    cardFill: toHex(parseColor(lRaw['--dsw-alias-card-fill'])),
+    ghostActive: toHex(parseColor(lRaw['--dsw-alias-button-ghost-active-fill'])),
+    layer3: toHex(parseColor(lRaw['--dsw-alias-interactive-bg-active'])),
+    ghostHover: toHex(parseColor(lRaw['--dsw-alias-button-ghost-active-hover']))
+  };
+  for(const k of Object.keys(claimL)){
+    const ok = claimL[k]===actualL[k] ? 'OK ' : 'MISMATCH';
+    lines.push('  '+ok+'  '+k.padEnd(12)+' claim='+claimL[k]+'  actual='+actualL[k]);
+  }
+
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = 'done';
+}
+window.addEventListener('error', e=>{
+  document.getElementById('out').textContent = 'JS ERROR: '+e.message+' @'+e.lineno;
+});
+try { build(); } catch(e) {
+  document.getElementById('out').textContent = 'BUILD ERROR: '+e.message+'\n'+e.stack;
+}
+</script>
+</body>
+</html>

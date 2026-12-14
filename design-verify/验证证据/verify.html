@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>workset contrast verify</title>
+<link rel="stylesheet" href="./host-design-platform.css">
+<link rel="stylesheet" href="./host-focus.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { font: 13px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  .probe { position: absolute; left: -9999px; top: 0; width: 40px; height: 20px; }
+  .swatch { display: inline-block; width: 40px; height: 20px; }
+  #out { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 16px; }
+</style>
+</head>
+<body>
+<!-- 探针：每个探针声明一组 background/color，由 JS 读取 getComputedStyle 的解析结果 -->
+<div id="stage"></div>
+<pre id="out">MEASURING</pre>
+<script>
+'use strict'
+
+/* ---------- 颜色解析与合成 ---------- */
+function parseColor(str) {
+  const s = String(str).trim()
+  // rgb(r, g, b) / rgba(r, g, b, a) / rgb(r g b / a)
+  let m = /^rgba?\(([^)]+)\)$/i.exec(s)
+  if (m) {
+    const parts = m[1].split(/[,/\s]+/).filter(p => p.length > 0)
+    const a = parts.length > 3 ? Number(parts[3]) : 1
+    return { r: Number(parts[0]), g: Number(parts[1]), b: Number(parts[2]), a: a }
+  }
+  // color(srgb r g b / a)
+  m = /^color\(srgb\s+([^)]+)\)$/i.exec(s)
+  if (m) {
+    const parts = m[1].split(/[/\s]+/).filter(p => p.length > 0)
+    const a = parts.length > 3 ? Number(parts[3]) : 1
+    return {
+      r: Math.round(Number(parts[0]) * 255),
+      g: Math.round(Number(parts[1]) * 255),
+      b: Math.round(Number(parts[2]) * 255),
+      a: a
+    }
+  }
+  if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 }
+  throw new Error('unparseable color: ' + s)
+}
+
+/** 把带 alpha 的前景色合成到不透明底色上 */
+function composite(fg, bg) {
+  const a = fg.a
+  if (a >= 1) return { r: fg.r, g: fg.g, b: fg.b, a: 1 }
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1
+  }
+}
+
+function toHex(c) {
+  const h = v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')
+  return '#' + h(c.r) + h(c.g) + h(c.b)
+}
+
+/* ---------- WCAG 对比度 ---------- */
+function relLuminance(c) {
+  const ch = v => {
+    const s = v / 255
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+}
+
+function contrast(a, b) {
+  const la = relLuminance(a)
+  const lb = relLuminance(b)
+  const hi = Math.max(la, lb)
+  const lo = Math.min(la, lb)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/* ---------- Lab / ΔE ---------- */
+function srgbToLinear(v) {
+  const s = v / 255
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+}
+
+function toLab(c) {
+  const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b)
+  const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+  const Y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.0
+  const Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+  const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+  const fx = f(X), fy = f(Y), fz = f(Z)
+  return { L: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) }
+}
+
+function deltaE76(p, q) {
+  const a = toLab(p), b = toLab(q)
+  return Math.sqrt((a.L - b.L) ** 2 + (a.a - b.a) ** 2 + (a.b - b.b) ** 2)
+}
+
+/* ---------- Machado 2009 色觉障碍矩阵（severity 1.0） ---------- */
+const CVD = {
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998]
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.011820, 0.042940, 0.968881]
+  ],
+  tritan: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.303900]
+  ]
+}
+
+function simulate(c, kind) {
+  const M = CVD[kind]
+  const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b)
+  const lin = [
+    M[0][0] * r + M[0][1] * g + M[0][2] * b,
+    M[1][0] * r + M[1][1] * g + M[1][2] * b,
+    M[2][0] * r + M[2][1] * g + M[2][2] * b
+  ]
+  const enc = v => {
+    const cl = Math.max(0, Math.min(1, v))
+    const s = cl <= 0.0031308 ? cl * 12.92 : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055
+    return Math.round(s * 255)
+  }
+  return { r: enc(lin[0]), g: enc(lin[1]), b: enc(lin[2]), a: 1 }
+}
+
+function hueDeg(c) {
+  const r = c.r / 255, g = c.g / 255, b = c.b / 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b)
+  const d = max - min
+  if (d === 0) return 0
+  let h
+  if (max === r) h = ((g - b) / d) % 6
+  else if (max === g) h = (b - r) / d + 2
+  else h = (r - g) / d + 4
+  h *= 60
+  if (h < 0) h += 360
+  return h
+}
+
+/* ---------- 探针机制 ---------- */
+const stage = document.getElementById('stage')
+const probes = {}
+
+function probe(name, bgExpr, fgExpr) {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = bgExpr
+  el.style.color = fgExpr
+  stage.appendChild(el)
+  probes[name] = el
+  return el
+}
+
+/** 读回浏览器实际解析后的颜色（color-mix 已由浏览器求值） */
+function read(name) {
+  const cs = getComputedStyle(probes[name])
+  return { bg: parseColor(cs.backgroundColor), fg: parseColor(cs.color) }
+}
+
+function token(name) {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = `var(${name})`
+  stage.appendChild(el)
+  return parseColor(getComputedStyle(el).backgroundColor)
+}
+
+/* ---------- 声明全部探针 ---------- */
+const H = '--dsw-alias-'
+
+// 基底 token：每次 measure() 重新读取（主题切换后值会变，不能缓存）
+let T = {}
+function readTokens() {
+  T = {
+    bgBase: token(H + 'bg-base'),
+    bgLayer1: token(H + 'bg-layer-1'),
+    bgLayer2: token(H + 'bg-layer-2'),
+    bgLayer3: token(H + 'bg-layer-3'),
+    cardFill: token(H + 'card-fill'),
+    cardFillHover: token(H + 'card-fill-hover'),
+    cardTileFill: token(H + 'card-tile-fill'),
+    bgSkeleton: token(H + 'bg-skeleton'),
+    ghostActiveFill: token(H + 'button-ghost-active-fill'),
+    ghostActiveHover: token(H + 'button-ghost-active-hover'),
+    interactiveHover: token(H + 'interactive-bg-hover'),
+    interactiveActive: token(H + 'interactive-bg-active'),
+    labelPrimary: token(H + 'label-primary'),
+    labelSecondary: token(H + 'label-secondary'),
+    labelTertiary: token(H + 'label-tertiary'),
+    labelCaption: token(H + 'label-caption'),
+    labelDimmed: token(H + 'label-dimmed'),
+    borderL1: token(H + 'border-l1'),
+    borderL2: token(H + 'border-l2'),
+    borderL3: token(H + 'border-l3'),
+    borderL4: token(H + 'border-l4'),
+    borderSelected: token(H + 'border-selected'),
+    errPrimary: token(H + 'state-error-primary'),
+    errSecondary: token(H + 'state-error-secondary'),
+    okPrimary: token(H + 'state-success-primary'),
+    okTertiary: token(H + 'state-success-tertiary'),
+    warnPrimary: token(H + 'state-warn-primary'),
+    warnSecondary: token(H + 'state-warn-secondary'),
+    warnTertiary: token(H + 'state-warn-tertiary'),
+    warnLabel: token(H + 'state-warn-label'),
+    bizPrimary: token(H + 'state-business-primary'),
+    bizTertiary: token(H + 'state-business-tertiary'),
+    donePrimary: token(H + 'state-done-primary'),
+    chartMessages: token(H + 'chart-messages'),
+    chartSystem: token(H + 'chart-system'),
+    chartTools: token(H + 'chart-tools')
+  }
+}
+
+// B：失败底色候选。背景用 color-mix 实测，看浏览器真实求值结果
+const FAIL_MIX = [8, 12, 16, 20, 24, 32]
+FAIL_MIX.forEach(p => {
+  probe('fail-mix-card-' + p, `color-mix(in srgb, var(${H}state-error-primary) ${p}%, var(${H}card-fill))`, `var(${H}label-primary)`)
+  probe('fail-mix-base-' + p, `color-mix(in srgb, var(${H}state-error-primary) ${p}%, var(${H}bg-base))`, `var(${H}label-primary)`)
+})
+probe('fail-host-secondary', `var(${H}state-error-secondary)`, `var(${H}label-primary)`)
+probe('fail-host-tertiary-mix', `color-mix(in srgb, var(${H}state-error-primary) 16%, var(${H}bg-layer-2))`, `var(${H}label-primary)`)
+
+// 块底（--ws-block-fill 候选）
+;[12, 16, 20, 24].forEach(p => {
+  probe('block-mix-' + p, `color-mix(in srgb, var(${H}state-business-primary) ${p}%, var(${H}card-fill))`, `var(${H}label-primary)`)
+})
+// 审批竖带
+probe('approval-band', `color-mix(in srgb, var(${H}state-warn-primary) 12%, transparent)`, `var(${H}label-primary)`)
+// 中断开口段
+probe('norecord-mix', `color-mix(in srgb, var(${H}label-secondary) 18%, var(${H}card-fill))`, `var(${H}label-primary)`)
+
+/* ---------- 4 个自建分组色 ---------- */
+// 关键：自建色必须浅深两套，按 body[data-ds-dark-theme] 选择器分别声明。
+// 这里用真实 <style> + 真实选择器验证「浅深两套 + 可被宿主覆盖」机制在浏览器里成立。
+// --ws-group-*        = Phase 2 原方案（实测不达标，保留作对照）
+// --ws2-group-*       = Phase 3 实机求解出的达标方案
+const GROUP_CSS = `
+.ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #4d7c0f);
+  --ws-group-api: var(--dsw-workset-group-api, #a21caf);
+  --ws-group-code: var(--dsw-workset-group-code, #881337);
+  --ws-group-tool: var(--dsw-workset-group-tool, #115e59);
+  --ws2-group-data: var(--dsw-workset-group-data, #1d3409);
+  --ws2-group-api: var(--dsw-workset-group-api, #a11795);
+  --ws2-group-code: var(--dsw-workset-group-code, #aa1852);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #209780);
+}
+body[data-ds-dark-theme] .ws-root {
+  --ws-group-data: var(--dsw-workset-group-data, #a3e635);
+  --ws-group-api: var(--dsw-workset-group-api, #e879f9);
+  --ws-group-code: var(--dsw-workset-group-code, #fda4af);
+  --ws-group-tool: var(--dsw-workset-group-tool, #5eead4);
+  --ws2-group-data: var(--dsw-workset-group-data, #daf471);
+  --ws2-group-api: var(--dsw-workset-group-api, #f5b8e6);
+  --ws2-group-code: var(--dsw-workset-group-code, #fda5b7);
+  --ws2-group-tool: var(--dsw-workset-group-tool, #d2f9ec);
+}
+`
+const groupStyleEl = document.createElement('style')
+groupStyleEl.textContent = GROUP_CSS
+document.head.appendChild(groupStyleEl)
+
+const groupRoot = document.createElement('div')
+groupRoot.className = 'ws-root'
+stage.appendChild(groupRoot)
+
+const GROUP_KEYS = ['data', 'api', 'code', 'tool']
+const groupProbes = {}
+const group2Probes = {}
+GROUP_KEYS.forEach(k => {
+  const el = document.createElement('div')
+  el.className = 'probe'
+  el.style.background = `var(--ws-group-${k})`
+  groupRoot.appendChild(el)
+  groupProbes[k] = el
+  const el2 = document.createElement('div')
+  el2.className = 'probe'
+  el2.style.background = `var(--ws2-group-${k})`
+  groupRoot.appendChild(el2)
+  group2Probes[k] = el2
+})
+
+/** 读回分组色：走真实 CSS 变量级联，不是硬编码 hex */
+function readGroupColor(k) {
+  return parseColor(getComputedStyle(groupProbes[k]).backgroundColor)
+}
+function readGroup2Color(k) {
+  return parseColor(getComputedStyle(group2Probes[k]).backgroundColor)
+}
+
+/* ---------- 输出 ---------- */
+function r2(n) { return Math.round(n * 100) / 100 }
+
+function measure() {
+  readTokens()
+  const out = {}
+
+  // B 组：失败底色 + label-primary 文字
+  out.failFill = {}
+  out.failFill['host state-error-secondary'] = (() => {
+    const { bg, fg } = read('fail-host-secondary')
+    return { bg: toHex(bg), fg: toHex(fg), ratio: r2(contrast(bg, fg)) }
+  })()
+  FAIL_MIX.forEach(p => {
+    const a = read('fail-mix-card-' + p)
+    const b = read('fail-mix-base-' + p)
+    out.failFill[`mix errPrimary ${p}% + card-fill`] = { bg: toHex(a.bg), fg: toHex(a.fg), ratio: r2(contrast(a.bg, a.fg)) }
+    out.failFill[`mix errPrimary ${p}% + bg-base`] = { bg: toHex(b.bg), fg: toHex(b.fg), ratio: r2(contrast(b.bg, b.fg)) }
+  })
+  const c = read('fail-host-tertiary-mix')
+  out.failFill['mix errPrimary 16% + bg-layer-2'] = { bg: toHex(c.bg), fg: toHex(c.fg), ratio: r2(contrast(c.bg, c.fg)) }
+
+  // 失败底上的描边 / 图标可见性（errPrimary 作 12px 图标、0.5px 描边）
+  out.failStroke = {}
+  ;[12, 16, 20, 24].forEach(p => {
+    const { bg } = read('fail-mix-card-' + p)
+    out.failStroke[`errPrimary on mix ${p}%`] = {
+      bg: toHex(bg),
+      stroke: toHex(T.errPrimary),
+      ratio: r2(contrast(bg, T.errPrimary))
+    }
+  })
+  out.failStroke['errPrimary on card-fill'] = { bg: toHex(T.cardFill), stroke: toHex(T.errPrimary), ratio: r2(contrast(T.cardFill, T.errPrimary)) }
+  out.failStroke['errPrimary on bg-base'] = { bg: toHex(T.bgBase), stroke: toHex(T.errPrimary), ratio: r2(contrast(T.bgBase, T.errPrimary)) }
+
+  // 块底
+  out.blockFill = {}
+  ;[12, 16, 20, 24].forEach(p => {
+    const { bg } = read('block-mix-' + p)
+    out.blockFill[`bizPrimary ${p}% + card-fill`] = {
+      bg: toHex(bg),
+      textRatio: r2(contrast(bg, T.labelPrimary)),
+      secondaryRatio: r2(contrast(bg, T.labelSecondary)),
+      vsCard: r2(contrast(bg, T.cardFill)),
+      vsBase: r2(contrast(bg, T.bgBase))
+    }
+  })
+
+  // 审批带（透明底，合成到 card-fill 与 bg-base 上）
+  const band = read('approval-band')
+  out.approvalBand = {
+    raw: `rgba(${Math.round(band.bg.r)},${Math.round(band.bg.g)},${Math.round(band.bg.b)},${r2(band.bg.a)})`,
+    onCard: toHex(composite(band.bg, T.cardFill)),
+    onBase: toHex(composite(band.bg, T.bgBase)),
+    warnPrimaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.warnPrimary)),
+    labelPrimaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.labelPrimary)),
+    labelSecondaryOnCard: r2(contrast(composite(band.bg, T.cardFill), T.labelSecondary)),
+    warnLabelOnCard: r2(contrast(composite(band.bg, T.cardFill), T.warnLabel)),
+    bandVsCard: r2(contrast(composite(band.bg, T.cardFill), T.cardFill))
+  }
+
+  const nr = read('norecord-mix')
+  out.norecordFill = { bg: toHex(nr.bg), textRatio: r2(contrast(nr.bg, T.labelPrimary)), vsCard: r2(contrast(nr.bg, T.cardFill)) }
+
+  // C 组：表面层级
+  const surf = {
+    'bg-base': T.bgBase,
+    'bg-layer-1': T.bgLayer1,
+    'bg-layer-2': T.bgLayer2,
+    'bg-layer-3': T.bgLayer3,
+    'card-fill': T.cardFill,
+    'card-fill-hover': T.cardFillHover,
+    'card-tile-fill (on card-fill)': composite(T.cardTileFill, T.cardFill),
+    'card-tile-fill (on bg-base)': composite(T.cardTileFill, T.bgBase),
+    'bg-skeleton (on card-fill)': composite(T.bgSkeleton, T.cardFill),
+    'bg-skeleton (on bg-base)': composite(T.bgSkeleton, T.bgBase),
+    'ghost-active-fill': T.ghostActiveFill,
+    'ghost-active-hover': T.ghostActiveHover,
+    'interactive-hover (on card-fill)': composite(T.interactiveHover, T.cardFill),
+    'interactive-active (on card-fill)': composite(T.interactiveActive, T.cardFill),
+    'interactive-active (on ghost-active-fill)': composite(T.interactiveActive, T.ghostActiveFill)
+  }
+  out.surfaces = {}
+  Object.keys(surf).forEach(k => { out.surfaces[k] = toHex(surf[k]) })
+
+  out.surfacePairs = {}
+  const pairs = [
+    ['bg-base', 'card-fill'],
+    ['bg-base', 'bg-layer-1'],
+    ['bg-base', 'bg-layer-2'],
+    ['bg-base', 'bg-layer-3'],
+    ['card-fill', 'bg-layer-3'],
+    ['card-fill', 'ghost-active-fill'],
+    ['card-fill', 'ghost-active-hover'],
+    ['bg-base', 'ghost-active-fill'],
+    ['card-fill', 'bg-skeleton (on card-fill)'],
+    ['card-fill', 'card-tile-fill (on card-fill)'],
+    ['card-fill', 'interactive-hover (on card-fill)'],
+    ['card-fill', 'interactive-active (on card-fill)'],
+    ['ghost-active-fill', 'interactive-active (on ghost-active-fill)'],
+    ['ghost-active-fill', 'ghost-active-hover'],
+    ['bg-base', 'card-fill-hover']
+  ]
+  pairs.forEach(([a, b]) => {
+    out.surfacePairs[`${a}  vs  ${b}`] = r2(contrast(surf[a], surf[b]))
+  })
+
+  // 描边（合成到 card-fill 与 bg-base）
+  out.borders = {}
+  ;['borderL1', 'borderL2', 'borderL3', 'borderL4', 'borderSelected'].forEach(k => {
+    out.borders[k] = {
+      onCard: r2(contrast(composite(T[k], T.cardFill), T.cardFill)),
+      onBase: r2(contrast(composite(T[k], T.bgBase), T.bgBase)),
+      onGhostActive: r2(contrast(composite(T[k], T.ghostActiveFill), T.ghostActiveFill))
+    }
+  })
+
+  // 文字
+  out.text = {}
+  const textTokens = {
+    'label-primary': T.labelPrimary,
+    'label-secondary': T.labelSecondary,
+    'label-tertiary': T.labelTertiary,
+    'label-caption': T.labelCaption,
+    'label-dimmed': T.labelDimmed
+  }
+  const textBgs = {
+    'bg-base': T.bgBase,
+    'card-fill': T.cardFill,
+    'bg-layer-2': T.bgLayer2,
+    'bg-layer-3': T.bgLayer3,
+    'ghost-active-fill': T.ghostActiveFill,
+    'ghost-active-hover': T.ghostActiveHover
+  }
+  Object.keys(textTokens).forEach(tk => {
+    out.text[tk] = {}
+    Object.keys(textBgs).forEach(bk => {
+      out.text[tk][bk] = r2(contrast(textTokens[tk], textBgs[bk]))
+    })
+  })
+
+  // 状态色作图标 / 描边
+  out.stateColors = {}
+  const stateTokens = {
+    'state-error-primary': T.errPrimary,
+    'state-error-secondary': T.errSecondary,
+    'state-success-primary': T.okPrimary,
+    'state-warn-primary': T.warnPrimary,
+    'state-warn-secondary': T.warnSecondary,
+    'state-warn-label': T.warnLabel,
+    'state-business-primary': T.bizPrimary,
+    'state-done-primary': T.donePrimary,
+    'chart-messages': T.chartMessages,
+    'chart-system': T.chartSystem,
+    'chart-tools': T.chartTools
+  }
+  Object.keys(stateTokens).forEach(k => {
+    const c = stateTokens[k]
+    out.stateColors[k] = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      onBase: r2(contrast(c, T.bgBase)),
+      onCard: r2(contrast(c, T.cardFill)),
+      onGhostActive: r2(contrast(c, T.ghostActiveFill))
+    }
+  })
+
+  // 状态浅底 + label-primary 文字
+  out.stateSurfaces = {}
+  const stateSurfs = {
+    'state-success-tertiary': T.okTertiary,
+    'state-warn-tertiary': T.warnTertiary,
+    'state-business-tertiary': T.bizTertiary,
+    'state-error-secondary': T.errSecondary
+  }
+  Object.keys(stateSurfs).forEach(k => {
+    out.stateSurfaces[k] = {
+      hex: toHex(stateSurfs[k]),
+      labelPrimary: r2(contrast(stateSurfs[k], T.labelPrimary)),
+      labelSecondary: r2(contrast(stateSurfs[k], T.labelSecondary)),
+      vsCard: r2(contrast(stateSurfs[k], T.cardFill))
+    }
+  })
+
+  // 分组色：对比度 + 色相 + 与宿主状态色 ΔE（含 CVD）
+  const groupHex = {}
+  GROUP_KEYS.forEach(k => { groupHex[k] = readGroupColor(k) })
+  out.groups = {}
+  Object.keys(groupHex).forEach(k => {
+    const c = groupHex[k]
+    const row = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      onBase: r2(contrast(c, T.bgBase)),
+      onCard: r2(contrast(c, T.cardFill)),
+      onGhostActive: r2(contrast(c, T.ghostActiveFill)),
+      onLayer3: r2(contrast(c, T.bgLayer3))
+    }
+    // 与宿主状态色的最小 ΔE
+    const hostRef = {
+      error: T.errPrimary,
+      warn: T.warnPrimary,
+      success: T.okPrimary,
+      business: T.bizPrimary,
+      done: T.donePrimary,
+      chartTools: T.chartTools
+    }
+    row.minDeltaE = {}
+    Object.keys(hostRef).forEach(hk => {
+      const normal = deltaE76(c, hostRef[hk])
+      const prot = deltaE76(simulate(c, 'protan'), simulate(hostRef[hk], 'protan'))
+      const deut = deltaE76(simulate(c, 'deutan'), simulate(hostRef[hk], 'deutan'))
+      const trit = deltaE76(simulate(c, 'tritan'), simulate(hostRef[hk], 'tritan'))
+      row.minDeltaE[hk] = {
+        normal: r2(normal),
+        prot: r2(prot),
+        deut: r2(deut),
+        trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    })
+    out.groups[k] = row
+  })
+
+  // 分组色两两之间的 ΔE（色觉障碍下能否互相区分）
+  out.groupPairs = {}
+  const gk = Object.keys(groupHex)
+  for (let i = 0; i < gk.length; i++) {
+    for (let j = i + 1; j < gk.length; j++) {
+      const a = groupHex[gk[i]], b = groupHex[gk[j]]
+      const normal = deltaE76(a, b)
+      const prot = deltaE76(simulate(a, 'protan'), simulate(b, 'protan'))
+      const deut = deltaE76(simulate(a, 'deutan'), simulate(b, 'deutan'))
+      const trit = deltaE76(simulate(a, 'tritan'), simulate(b, 'tritan'))
+      out.groupPairs[`${gk[i]} vs ${gk[j]}`] = {
+        normal: r2(normal), prot: r2(prot), deut: r2(deut), trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    }
+  }
+
+  // ===== Phase 3 求解出的达标方案（--ws2-group-*）=====
+  const g2 = {}
+  GROUP_KEYS.forEach(k => { g2[k] = readGroup2Color(k) })
+  const hostRefAll = {
+    error: T.errPrimary,
+    warn: T.warnPrimary,
+    success: T.okPrimary,
+    business: T.bizPrimary,
+    done: T.donePrimary,
+    chartTools: T.chartTools,
+    chartMsg: T.chartMessages,
+    chartSys: T.chartSystem
+  }
+  const surfBgs = {
+    bgBase: T.bgBase,
+    cardFill: T.cardFill,
+    ghostActive: T.ghostActiveFill,
+    layer3: T.bgLayer3,
+    ghostHover: T.ghostActiveHover
+  }
+  out.groups2 = {}
+  GROUP_KEYS.forEach(k => {
+    const c = g2[k]
+    const row = {
+      hex: toHex(c),
+      hue: Math.round(hueDeg(c)),
+      contrast: {},
+      hostHard: {},
+      hostSoft: {}
+    }
+    Object.keys(surfBgs).forEach(bk => { row.contrast[bk] = r2(contrast(c, surfBgs[bk])) })
+    let minC = Infinity, minCk = ''
+    Object.keys(row.contrast).forEach(bk => { if (row.contrast[bk] < minC) { minC = row.contrast[bk]; minCk = bk } })
+    row.minContrast = minC
+    row.minContrastOn = minCk
+    const HARD = ['error', 'warn', 'success', 'business', 'done']
+    let minH = Infinity, minHk = ''
+    Object.keys(hostRefAll).forEach(hk => {
+      const v = Math.min(
+        deltaE76(c, hostRefAll[hk]),
+        deltaE76(simulate(c, 'protan'), simulate(hostRefAll[hk], 'protan')),
+        deltaE76(simulate(c, 'deutan'), simulate(hostRefAll[hk], 'deutan')),
+        deltaE76(simulate(c, 'tritan'), simulate(hostRefAll[hk], 'tritan'))
+      )
+      if (HARD.indexOf(hk) >= 0) { row.hostHard[hk] = r2(v); if (v < minH) { minH = v; minHk = hk } }
+      else row.hostSoft[hk] = r2(v)
+    })
+    row.minHostHard = r2(minH)
+    row.minHostHardKey = minHk
+    out.groups2[k] = row
+  })
+  out.group2Pairs = {}
+  for (let i = 0; i < GROUP_KEYS.length; i++) {
+    for (let j = i + 1; j < GROUP_KEYS.length; j++) {
+      const a = g2[GROUP_KEYS[i]], b = g2[GROUP_KEYS[j]]
+      const normal = deltaE76(a, b)
+      const prot = deltaE76(simulate(a, 'protan'), simulate(b, 'protan'))
+      const deut = deltaE76(simulate(a, 'deutan'), simulate(b, 'deutan'))
+      const trit = deltaE76(simulate(a, 'tritan'), simulate(b, 'tritan'))
+      out.group2Pairs[`${GROUP_KEYS[i]} vs ${GROUP_KEYS[j]}`] = {
+        normal: r2(normal), prot: r2(prot), deut: r2(deut), trit: r2(trit),
+        worst: r2(Math.min(normal, prot, deut, trit))
+      }
+    }
+  }
+
+  out.theme = {
+    darkAttr: document.body.hasAttribute('data-ds-dark-theme'),
+    bgBase: toHex(T.bgBase),
+    cardFill: toHex(T.cardFill),
+    labelPrimary: toHex(T.labelPrimary),
+    labelSecondary: toHex(T.labelSecondary),
+    colorMixSupported: CSS.supports('color', 'color-mix(in srgb, red 10%, blue)')
+  }
+  return out
+}
+
+function run() {
+  const results = {}
+  // 浅色
+  document.body.removeAttribute('data-ds-dark-theme')
+  results.light = measure()
+  // 深色
+  document.body.setAttribute('data-ds-dark-theme', '')
+  results.dark = measure()
+  document.body.removeAttribute('data-ds-dark-theme')
+
+  // 宿主覆盖机制验证：宿主在 body 上声明 --dsw-workset-group-*，插件自建色必须让位
+  const overrideStyle = document.createElement('style')
+  overrideStyle.textContent = 'body { --dsw-workset-group-data: rgb(1, 2, 3); }'
+  document.head.appendChild(overrideStyle)
+  results.hostOverride = {
+    light: GROUP_KEYS.map(k => toHex(readGroupColor(k))),
+    dark: (() => {
+      document.body.setAttribute('data-ds-dark-theme', '')
+      const v = GROUP_KEYS.map(k => toHex(readGroupColor(k)))
+      document.body.removeAttribute('data-ds-dark-theme')
+      return v
+    })()
+  }
+  overrideStyle.remove()
+
+  document.getElementById('out').textContent = 'RESULT_JSON_START' + JSON.stringify(results) + 'RESULT_JSON_END'
+}
+
+try {
+  run()
+} catch (err) {
+  document.getElementById('out').textContent = 'RESULT_JSON_START' + JSON.stringify({ error: String(err && err.stack || err) }) + 'RESULT_JSON_END'
+}
+</script>
+</body>
+</html>

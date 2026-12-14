@@ -1,6 +1,6 @@
 # 工作集 · Host（后端）静态符合性对照
 
-> 比对对象：仓库 `G:\ai\DSH\dsh-workset` 的宿主侧实现，对照设计口径目录 `G:\ai\DSH\workset-design-verify`。
+> 比对对象：仓库 `G:\ai\DSH\dsh-workset` 的宿主侧实现，对照设计口径目录 `G:\ai\DSH\dsh-workset\design-verify`。
 > 最高效力依据：`插件工作集-功能设计-2026-12-06.md` §6、§7；辅以 `插件工作集-前端落地方案-2026-12-06.md` 中与 host 协议/接口相关的条款。`编排插件方案-2026-12-06.md` 已被取代，未引用。
 > 代码侧依据：`docs/host-contract.md`、`src/index.ts`、`src/workset/{routes,guard,header,prompt,round,plan-store,entries,discover,types}.ts`、`test/host.test.mjs`（另引用 `test/plan-page.test.mjs` 中目录合并两条断言）。
 > 比对方式：纯静态阅读 + 既有单测断言；**不装包、不启 Harness、不跑端到端、不压测**。凡需真实请求/真实 pipeline 才能判定的条目，状态标 `blocked` 并在 §9 说明原因。
