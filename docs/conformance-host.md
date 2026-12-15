@@ -92,7 +92,7 @@
 | host-contract.md §1 行 8：一个会话多条记录，**修订号最大的那条生效** | `src/workset/plan-store.ts:19-29` | 测试 `host.test.mjs`「plan store reads the newest valid record from the log and caches it」：三条记录中取 `seq=3, revision=2` 那条 | 偏差 | 选择口径是"日志尾部最新一条合法记录"，不是"revision 数值最大"；日志乱序/重放（后写低修订号）时可能取到老修订方案 |
 | 写入与读回一致性：`write` 后内存缓存与日志一致 | `src/workset/plan-store.ts:67-72` | 测试同上：`store.read` 二次命中缓存，`scans === 1`；`write` 同时更新 `#plans` 并清理 `#empty` | 符合 | 进程内 Map 仅读取加速，事实来源仍是日志 |
 | host-contract.md §1 行 22 / 功能设计 §9 行 374：`hint` 上限 200 字，超长截断（不是拒绝）；空值裁剪 | `src/workset/types.ts:12,59-64` | 测试 `host.test.mjs`「decision hints are trimmed to the documented limit」：`'   '`、`undefined` → `undefined`；201 字符截断为 200 | 符合 | 纯空白提示不落盘、不进提示段 |
-| host-contract.md §1 行 21：`environment.id` 保留值 `local` 对应宿主 `execution.environment === undefined` | `src/workset/types.ts:9`；`src/workset/guard.ts:37-38` | 静态断言：`LOCAL_ENVIRONMENT_ID = 'local'`；guard 中 `planned === 'local' && actual === undefined` 放行 | 符合 | 旧版本无 `environment` 字段的执行对象按本机处理 |
+| host-contract.md §1 行 21：`environment.id` 保留值 `local` 对应宿主 `execution.host === undefined` | `src/workset/types.ts:9`；`src/workset/guard.ts:36-38` | 静态断言：`LOCAL_ENVIRONMENT_ID = 'local'`；guard 中 `planned === 'local' && actual === undefined` 放行 | 符合 | 宿主 `ToolExecution` 无 `environment` 字段，`host` 缺省（本机调用）按本机处理 |
 | 功能设计 §4.6 行 141：确认产出第 2 样——一条插件来源的 `user/message` 模型可见摘要（"环境：…；已注入 N 个插件共 M 个工具；约束：…"） | （无）`src/index.ts`、`src/workset/` 全仓无 `appendMessage` / `user/message` 写入；Grep `user/message|appendMessage` 仅命中 plugin-record 的 record 写入 | 静态断言：除 `appendPluginRecord` 外没有任何会话日志消息写入路径 | 缺失 | 模型上下文里看不到本次工作集的摘要陈述；状态只能靠系统提示词段承载，与设计"三样产出"少一样 |
 | 功能设计 §4.6 行 140：记录含环境、条目、注入集（提示段与消息另列） | `src/workset/routes.ts:46-51` | 静态断言：`confirmPlan` 组装 `revision/environment/injectedTools/entries` 四字段落盘 | 符合 | 无额外冗余字段进记录 |
 
@@ -140,18 +140,18 @@
 
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
-| host-contract.md §2 行 57：`tool/call` 与 `tool/result` 按 `callId` 配对 | `src/workset/round.ts:145,152` | 测试 `host.test.mjs`「round derivation pairs calls with results and keeps relative timings」：`toolCallId: 'a'` 配对成功，`startedAt=50、durationMs=200` | 符合 | 无 `callId` 的 call 事件跳过（:134）；无配对的 result 丢弃（:153） |
-| host-contract.md §2 行 57：没结果时，步骤已收口判 `interrupted`，否则 `running` | `src/workset/round.ts:192-194` | 测试「an unfinished turn stays open and its unanswered call is running」（running，`durationMs: null`）；「a closed step with an unanswered call reports interrupted at both levels」（interrupted，`durationMs: null`） | 符合 | 不虚构结束时间 |
-| host-contract.md §2 行 55：call 状态 `success \| failed \| blocked \| running \| interrupted` | `src/workset/round.ts:188-194` | 静态断言状态联合类型同序；`blockCode` 优先于结果成败判定（:188-189） | 符合 | 无 `unlogged` 态，见 5.15 |
-| host-contract.md §2 行 57：`blockCode` 只认 `ENV_MISMATCH \| INSTANCE_MISMATCH \| INSTANCE_UNKNOWN \| APPROVAL_DENIED` | `src/workset/round.ts:11,67-70` | 测试「round derivation pairs…」：`error.code === 'INSTANCE_MISMATCH'` 记入 `blockCode`；其余码不命中 | 符合 | `APPROVAL_DENIED` 仅在识别集合内，本插件 guard 不产生该码（见 §7） |
-| host-contract.md §2 行 55：`failure?` 为错误名与 reason | `src/workset/round.ts:157-161,209` | 测试同上：`failure.reason === '实例对不上'`；`name` 缺省 `'Error'` | 符合 | 非对象 `error` 不产 `failure` |
-| host-contract.md §2 行 55：`argsRaw?` ≤ 4096 字符 | `src/workset/round.ts:63,142` | 静态断言：`MAX_ARG_CHARS = 4096`；超长 `slice(0, 4096)` 后追加 `…` | 偏差 | 截断后追加省略号，实际长度 4097 字符，略超 4096 上限；若消费方按 4096 硬裁剪需注意 |
-| host-contract.md §2 行 59 / 落地方案 §5.4：步骤状态优先级 `running > has-failed > has-blocked > interrupted > done` | `src/workset/round.ts:213-222` | 测试 `host.test.mjs`「step status follows the documented priority: running beats failed」：同步骤含 failed + running 调用 → 步骤 `running` | 符合 | 空步骤且未收口也判 `running`（:214） |
-| host-contract.md §2 行 53 / 落地方案 §5.4：缺结束时间 `durationMs: null`，不虚构 | `src/workset/round.ts:206` | 测试「an unfinished turn…」「a closed step…」均断言 `durationMs === null` | 符合 | call 级无 resultTime 即 null |
+| host-contract.md §2 行 69：`tool/call` 与 `tool/result` 按 `callId` 配对 | `src/workset/round.ts:145,152` | 测试 `host.test.mjs`「round derivation pairs calls with results and keeps relative timings」：`toolCallId: 'a'` 配对成功，`startedAt=50、durationMs=200` | 符合 | 无 `callId` 的 call 事件跳过（:134）；无配对的 result 丢弃（:153） |
+| host-contract.md §2 行 69：没结果时，步骤已收口判 `interrupted`，否则 `running` | `src/workset/round.ts:192-194` | 测试「an unfinished turn stays open and its unanswered call is running」（running，`durationMs: null`）；「a closed step with an unanswered call reports interrupted at both levels」（interrupted，`durationMs: null`） | 符合 | 不虚构结束时间 |
+| host-contract.md §2 行 67：call 状态 `success \| failed \| blocked \| running \| interrupted` | `src/workset/round.ts:188-194` | 静态断言状态联合类型同序；`blockCode` 优先于结果成败判定（:188-189） | 符合 | 无 `unlogged` 态，见 5.15 |
+| host-contract.md §2 行 71：`blockCode` 只认 `BLOCK_CODES` 的九个码（`ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`、`PARAM_MISMATCH`、`PARAM_MISSING`、`APPROVAL_REJECTED`、`APPROVAL_CANCELLED`、`APPROVAL_UNAVAILABLE`、`APPROVAL_DENIED`） | `src/workset/round.ts:22-32,104-115` | 测试「round derivation pairs…」：`error.code === 'INSTANCE_MISMATCH'` 记入 `blockCode`，集合外的码不命中；「approval rejection and parameter mismatch are blocked, not ordinary failures」：`APPROVAL_REJECTED` → `blockKind: 'approval'`、`PARAM_MISMATCH` → `blockKind: 'guard'` | 符合 | `PARAM_MISSING` 与 `APPROVAL_*` 只作识别，本插件 guard 不产生这些码（见 §7） |
+| host-contract.md §2 行 67：`failure?` 为错误名与 reason | `src/workset/round.ts:157-161,209` | 测试同上：`failure.reason === '实例对不上'`；`name` 缺省 `'Error'` | 符合 | 非对象 `error` 不产 `failure` |
+| host-contract.md §2 行 67：`argsRaw?` ≤ 4096 字符 | `src/workset/round.ts:63,142` | 静态断言：`MAX_ARG_CHARS = 4096`；超长 `slice(0, 4096)` 后追加 `…` | 偏差 | 截断后追加省略号，实际长度 4097 字符，略超 4096 上限；若消费方按 4096 硬裁剪需注意 |
+| host-contract.md §2 行 85 / 落地方案 §5.4：步骤状态优先级 `running > has-failed > has-blocked > interrupted > done` | `src/workset/round.ts:213-222` | 测试 `host.test.mjs`「step status follows the documented priority: running beats failed」：同步骤含 failed + running 调用 → 步骤 `running` | 符合 | 空步骤且未收口也判 `running`（:214） |
+| host-contract.md §2 行 65 / 落地方案 §5.4：缺结束时间 `durationMs: null`，不虚构 | `src/workset/round.ts:206` | 测试「an unfinished turn…」「a closed step…」均断言 `durationMs === null` | 符合 | call 级无 resultTime 即 null |
 | 同上：step 级 `durationMs` 缺开始或结束事件即 null | `src/workset/round.ts:227-228` | 静态断言：`start === undefined \|\| end === undefined` → null；否则 `max(0, end-start)` | 符合 | 无 `step/start` 的步骤 `startedAt: null` |
 | 同上：round 级 `durationMs` 无 `turn/end` 即 null；`open` 标记本轮未收口 | `src/workset/round.ts:236,243` | 测试「an unfinished turn stays open」：`open === true`；收口轮 `durationMs=800`（配对测试） | 符合 | 崩溃缺结束时间不编时长 |
-| host-contract.md §2 行 53：`originEpoch` 为本轮起点 epoch ms，相对时间加它得绝对时间 | `src/workset/round.ts:114,241` | 测试配对事件：`originEpoch === 1000`；`rel(time) = max(0, time - origin)`（:115） | 符合 | 无 `turn/start` 时退回本轮首条事件时间；完全空轮为 `null`（host-contract 未标注 null 可空，实际类型 `number \| null`） |
-| host-contract.md §2 行 54：第二起步骤起带 `edgeLabel`；标注只写可核事实 | `src/workset/round.ts:230,249-253` | 测试配对事件：`edgeLabel = { text: '1 条结果', failed: false }`；`failed` 由 `failed \| blocked` 调用推导（:251） | 符合 | 边文案不含失败字样，失败信息走 `failed` 布尔；与设计 §5.2"2 条失败结果"的文案形态略有差异，视图层负责呈现 |
+| host-contract.md §2 行 65：`originEpoch` 为本轮起点 epoch ms，相对时间加它得绝对时间 | `src/workset/round.ts:114,241` | 测试配对事件：`originEpoch === 1000`；`rel(time) = max(0, time - origin)`（:115） | 符合 | 无 `turn/start` 时退回本轮首条事件时间；完全空轮为 `null`（host-contract 已标注可空，实际类型 `number \| null`；2026-12-16 补记） |
+| host-contract.md §2 行 66：第二起步骤起带 `edgeLabel`；标注只写可核事实 | `src/workset/round.ts:230,249-253` | 测试配对事件：`edgeLabel = { text: '1 条结果', failed: false }`；`failed` 由 `failed \| blocked` 调用推导（:251） | 符合 | 边文案不含失败字样，失败信息走 `failed` 布尔；与设计 §5.2"2 条失败结果"的文案形态略有差异，视图层负责呈现 |
 | 功能设计 §5.4 行 228：工具声明（description + 参数表）只读附在调用上 | `src/workset/round.ts:292-327` | 测试 `host.test.mjs`「declarations come from tool schemas and are skipped when absent」：`declarationFrom` 解析 `properties/required`；缺声明的调用保持原样 | 符合 | 声明来自 `ctx.tools.get(toolName)`（`src/index.ts:37-40`），取不到不阻断派生 |
 | 落地方案 §5.4 调用状态表：桥接调用未落盘 → `unlogged` | `src/workset/round.ts:18`（状态联合类型无 `unlogged`） | 静态断言：`RoundCallView.status` 五态不含 `unlogged`；基线 `ui-conformance.md` §3 记为 blocked | blocked | 桥接调用在日志里无 `tool/call/result`，宿主不改桥接前无法识别；见 §9 B5 |
 | host-contract.md §2：call/step/round 的 `startedAt` 字段必现（`number \| null`） | `src/workset/round.ts:19,45,56,205,227,242` | 静态断言：三层 `startedAt` 均为必现字段，缺事件给 null | 符合 | 无省略键值对导致的字段缺失 |
@@ -176,21 +176,24 @@
 | 错误码 | HTTP 状态 | 产生位置 | 触发条件 | 证据 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | `session-id-required` | 400 | `src/workset/routes.ts:57` | GET/POST 未传 `sessionId` 或非字符串/纯空白 | 静态断言；state/round/rounds/header/confirm 共用 `sessionById` | 符合（静态） |
-| `invalid-plan` | 400 | `src/workset/routes.ts:144`；`src/workset/types.ts:246-264` | confirm 体缺 `environment`/`entries`，或条目结构非法、`injectedTools` 含非法元素 | 静态断言：`parseConfirmInput === undefined` 抛出 | 符合（静态） |
+| `invalid-plan` | 400 | `src/workset/routes.ts:347`；`src/workset/types.ts:246-264` | confirm 体缺 `environment`/`entries`，或条目结构非法、`injectedTools` 含非法元素 | 静态断言：`parseConfirmInput === undefined` 抛出 | 符合（静态） |
+| `FIELD_REQUIRED` / `FIELD_INVALID` / `FIELD_OPTION_UNKNOWN` | 400 | `src/workset/routes.ts:61`；码定义见 `src/workset/entries.ts:264-268` | confirm 条目的 `fields` 未过当前注册字段校验（必填缺失 / 类型或取值越界 / 选项不在声明里）；直接抛 `issues[0].code`，消息为全部 `issues` 拼接 | 静态断言（2026-12-16 核对）：`validateFieldValues` 产出这三码，路由不复用固定码 | 符合（静态） |
+| `target-invalid` | 400 | `src/workset/routes.ts:87` | confirm 条目所属插件**声明了目标清单**，但条目没选任何目标（`instances` 与 `instance` 都空；清单为空或未选各回一句） | 静态断言（2026-12-16 核对）：`validatePlanTargets` 在 `declaration.instances !== undefined` 且 `targets.length === 0` 时抛 | 符合（静态） |
 | `session-not-found` | 404 | `src/workset/routes.ts:59` | `sessions.get(id)` 在本进程找不到会话 | 静态断言 | 符合（静态） |
-| `invalid-turn` | 400 | `src/workset/routes.ts:96` | `turn` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
+| `invalid-turn` | 400 | `src/workset/routes.ts:175` | `turn` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
 | `invalid-seq` | 400 | `src/workset/routes.ts:198`（call）、`:332`（header） | `seq` 参数存在但非整数 | 静态断言 `Number.isInteger`；行号为 2026-12-16 核对值 | 符合（静态） |
 | `template-invalid` | 400 | `src/workset/routes.ts:53`；`:310` | 模板写操作（create/update/delete）的格式或取值问题：名称为空、`snapshot` 结构/取值非法、`invalidIndex` / `invalidFileIndex` / `invalidCount` 非非负整数、`invalidIndex` 缺 `invalidCount`、写盘失败 | 静态断言（2026-12-16 核对）：`templateRouteError` 把非 `template-not-found` 异常一律映射 400；`invalidCount` 缺失在路由层直接抛 | 符合（静态） |
 | `template-not-found` | 404 | `src/workset/routes.ts:53`；`src/workset/template-store.ts:285,292,299` | 模板 id 不在当前文件；不可用条目的位置不存在、或 `invalidCount` / `invalidFileIndex` / `invalidReason` 与当前文件对不上 | 静态断言（2026-12-16 核对）：`isTemplateNotFound` 判 `error.code === 'template-not-found'`，映射 404 | 符合（静态） |
-| `ENV_MISMATCH` | 拒绝结果（guard denial，非 HTTP 状态） | `src/workset/guard.ts:39,43`；`denial()` :29-31 | 方案环境与实际 `execution.environment` 不一致 | 测试两条环境 guard 用例 | 符合 |
+| `ENV_MISMATCH` | 拒绝结果（guard denial，非 HTTP 状态） | `src/workset/guard.ts:38,42`；`denial()` :28-30；`environmentOf()` :17-20 | 方案环境与实际 `execution.host` 不一致：宿主 `ToolExecution` 只有 `host?: { id, cwd? }`，没有 `environment` 字段；本机调用 `host` 为 `undefined`，按本机核对 | 测试两条环境 guard 用例 | 符合 |
 | `INSTANCE_MISMATCH` | 拒绝结果（guard denial） | `src/workset/guard.ts:60` | 参数实例标识与方案实例不同 | 测试「instance guard distinguishes…」 | 符合 |
-| `INSTANCE_UNKNOWN` | 拒绝结果（guard denial） | `src/workset/guard.ts:57` | 方案要求实例，参数里缺该 `instanceArg` 字段 | 测试同上；与功能设计第 3 层"提示而非拒绝"的冲突见 3.5 | 偏差（语义口径，见 3.5） |
-| `APPROVAL_DENIED` | （仅识别，不产生） | `src/workset/round.ts:11` | 调用结果 `error.code` 属审批拒绝时派生为 `blocked` | 静态断言：BLOCK_CODES 含该码；本插件 guard 不产出 | 符合（识别侧） |
+| `INSTANCE_UNKNOWN` | 拒绝结果（guard denial）；确认期 400 | `src/workset/guard.ts:57-59`（denial）；`src/workset/routes.ts:94`（确认期 400） | guard：方案要求实例，参数里缺该 `instanceArg` 字段；确认：条目选的目标不在该插件当前目标清单里 | 测试同上；与功能设计第 3 层"提示而非拒绝"的冲突见 3.5 | 偏差（语义口径，见 3.5） |
+| `PARAM_MISMATCH` | 拒绝结果（guard denial）；确认期 400 | `src/workset/guard.ts:79,83,106`（denial）；`src/workset/routes.ts:100`（确认期 400） | guard：调用的子库或业务字段值与方案确认值不一致；确认：目标下选的子库不在当前目标的 `children` 里 | 测试「approval rejection and parameter mismatch are blocked…」：`PARAM_MISMATCH` → `blockCode`、`blockKind: 'guard'` | 符合（静态） |
+| `APPROVAL_DENIED` | （仅识别，不产生） | `src/workset/round.ts:22-32`（`BLOCK_CODES`） | 调用结果 `error.code` 属审批拒绝时派生为 `blocked` | 静态断言：BLOCK_CODES 含该码（旧日志兼容，现有码为 APPROVAL_REJECTED / CANCELLED / UNAVAILABLE）；本插件 guard 不产出 | 符合（识别侧） |
 | `authentication` | 403 | `node_modules/dsh-plugin-kit/lib/host.js:57` | `connection.admit` 拒绝接入 | 框架级；路由 `auth: 'required'` | 符合（框架行为） |
 | `authorization` | 403 | `node_modules/dsh-plugin-kit/lib/host.js:64,77` | 授权回调返回空/假 | 框架级 | 符合（框架行为） |
 | `method` | 405 | `node_modules/dsh-plugin-kit/lib/host.js:60` | 请求方法不在路由声明列表 | 框架级：八条 GET、四条 POST | 符合（框架行为） |
 | `invalid-json` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:71` | 请求体非合法 JSON | 框架级 | 符合（框架行为） |
-| `invalid-input` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:74` | 未过路由 `validate` 谓词（插件侧谓词为 `isObject`） | 框架级；`src/workset/routes.ts:37,68` | 符合（框架行为） |
+| `invalid-input` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:74` | 未过路由 `validate` 谓词（插件侧谓词为 `isObject`） | 框架级；插件侧谓词 `isObject` 定义在 `src/workset/routes.ts:48`，十二条路由共用 | 符合（框架行为） |
 | `incomplete-body` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:23` | 请求未完整接收即中断 | 框架级 | 符合（框架行为） |
 | `body-too-large` | 413 | `node_modules/dsh-plugin-kit/lib/host.js:29` |  body 超 `maxBodyBytes`（默认 1MB） | 框架级 | 符合（框架行为） |
 | `body-timeout` | 408 | `node_modules/dsh-plugin-kit/lib/host.js:35` | body 读取超 `bodyTimeoutMs`（默认 30s） | 框架级 | 符合（框架行为） |
@@ -204,7 +207,7 @@
 | 项 | 代码位置 | 说明 |
 | --- | --- | --- |
 | 只读状态工具 `workset_status` | `src/index.ts:44-48` | 注册一条无参只读工具，返回 `{ status: 'ready', pluginVersion }`；十二条路由与设计记录形状均未要求该工具 |
-| `RoundView.startedAt` 字段 | `src/workset/round.ts:56,242` | round 级额外带本轮 `startedAt`（相对毫秒或 null）；host-contract 的 `RoundView` 未列该字段 |
+| `RoundView.startedAt` 字段 | `src/workset/round.ts:73,319` | round 级额外带本轮 `startedAt`（相对毫秒，有事件时恒为 0，空轮为 null）；host-contract 的 `RoundView` 已补列该字段（2026-12-16） |
 | call 视图 `callId` 字段 | `src/workset/round.ts:16,202` | 每条调用回带 `callId` 供回查日志；host-contract call 字段清单未列（设计 §5.6 允许复制事件编号） |
 | PlanStore 进程内缓存 | `src/workset/plan-store.ts:42-83` | `#plans` Map + `#empty` Set 避免每次工具调用重扫日志；事实来源仍是日志，重启后可重建 |
 | guard 异常降级放行 | `src/workset/guard.ts:73-77` | 核对过程抛错时记日志并放行，避免一次异常拦下全部调用；属韧性取舍，设计 §6.3 只描述宿主对监听器的兜底 |

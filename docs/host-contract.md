@@ -18,7 +18,7 @@
 }
 ```
 
-- `environment.id` 用保留值 `local` 表示本机；宿主侧对应 `execution.environment === undefined`。
+- `environment.id` 用保留值 `local` 表示本机；宿主 `ToolExecution` 没有 `environment` 字段，本机调用对应 `execution.host === undefined`（非本机时 `host.id` 就是实际环境 id）。
 - `hint` 上限 200 字，超长截断（不是拒绝）。
 - `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只核对这批工具。
 
@@ -44,17 +44,43 @@
 
 `injectedTools` 省略或空数组时，从已登记入口的工具集合派生。返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1。
 
-业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
+业务错误码（表内前三条按抛出顺序，任一失败整单不落记录）：
+
+| 错误码 | 状态 | 触发条件 |
+| --- | --- | --- |
+| `invalid-plan` | 400 | 请求体结构不合法：缺 `environment` 或 `entries`、条目结构非法、`injectedTools` 含非字符串 |
+| `session-id-required` | 400 | `sessionId` 不是非空字符串（`invalid-plan` 通过后才读它） |
+| `session-not-found` | 404 | `sessionId` 合法但该会话不在本进程 |
+| `FIELD_REQUIRED` / `FIELD_INVALID` / `FIELD_OPTION_UNKNOWN` | 400 | 条目的 `fields` 没过当前注册字段校验；直接抛 `issues[0].code`，消息是全部 `issues` 拼接 |
+| `target-invalid` | 400 | 插件声明了目标清单，但条目没选任何目标（`instances` 与 `instance` 都空） |
+| `INSTANCE_UNKNOWN` | 400 | 条目选的目标不在该插件当前目标清单里 |
+| `PARAM_MISMATCH` | 400 | 目标下选的子库不在当前目标的 `children` 里 |
+
+抛出顺序：`invalid-plan` → `session-id-required` → `session-not-found`（都在 `authorize` 阶段）；进入 `handle` 后先按条目顺序校字段（`validatePlanFields`），再按条目顺序校目标与子库（`validatePlanTargets`，每条内部先目标后子库），第一条不合格即整单失败。
 
 ### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>]`
 
 记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null, "plan": WorksetPlanData | null }`。
 
-`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
+`RoundView`：`turn`、`open`、`originEpoch`（`number | null`；本轮起点的 epoch ms，相对时间加上它才是绝对时间；无 `turn/start` 时退回本轮首条事件时间，空轮为 `null`）、`startedAt`（`number | null`；本轮起点相对毫秒，有事件时恒为 `0`，空轮为 `null`）、`durationMs`、`steps[]`、`totals`、`endReason?`（`turn/end` 的 `reason.kind`，未收口时不出该字段）、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
 每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、第二起的 `edgeLabel`。
-每个 call 有 `seq`、`tool`、`status`（`success | failed | blocked | running | interrupted`）、`startedAt`、`durationMs`、`blockCode?`、`argsRaw?`（≤4096 字符）、`failure?`（错误名与 reason）。
+每个 call 有 `seq`、`tool`、`status`（`success | failed | blocked | running | interrupted`）、`startedAt`、`durationMs`、`blockCode?`、`blockKind?`（`guard | approval`）、`argsRaw?`（≤4096 字符）、`failure?`（错误名与 reason）、`resultSeq?`（结果事件序号）、`resultBytes?`（结果对模型可见内容的 UTF-8 字节数）、`declaration?`（调用时点的工具声明）、`declarationSource?`（`header | addition | removed | registry | missing`，声明分别取自请求头 / 动态增补 / 已移除 / 当前注册表 / 缺失）。
 
-派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`；`blockCode` 只认 `ENV_MISMATCH | INSTANCE_MISMATCH | INSTANCE_UNKNOWN | APPROVAL_DENIED`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
+派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
+
+`blockCode`：只有调用结果的 `error.code` 命中下表才判 `blocked`，集合外的码按结果成败走 `success` / `failed`。集合即 `src/workset/round.ts` 的 `BLOCK_CODES`，共九个；`blockKind` 看错误名（`workset` → `guard`、`ApprovalError` → `approval`），缺名的旧日志按 `APPROVAL_` 前缀分。
+
+| `blockCode` | `blockKind` | 语义 |
+| --- | --- | --- |
+| `ENV_MISMATCH` | `guard` | 方案绑定的环境与实际执行主机不一致（看 `execution.host`，缺省即本机） |
+| `INSTANCE_MISMATCH` | `guard` | 调用参数里的实例标识不在方案选中的目标里 |
+| `INSTANCE_UNKNOWN` | `guard` | 方案要求实例，但调用没带该 `instanceArg` 参数 |
+| `PARAM_MISMATCH` | `guard` | 参数里的子库或业务字段值与方案确认值不一致 |
+| `PARAM_MISSING` | `guard` | 参数层缺必需字段；本插件 guard 与确认路由都不产生，仅供识别 |
+| `APPROVAL_REJECTED` | `approval` | 审批被拒 |
+| `APPROVAL_CANCELLED` | `approval` | 审批被取消 |
+| `APPROVAL_UNAVAILABLE` | `approval` | 没有可用审批方，审批无法完成 |
+| `APPROVAL_DENIED` | `approval` | 旧日志兼容码，等同审批被拒 |
 
 步骤状态按 `running > has-failed > has-blocked > interrupted > done` 取最高优先。
 
@@ -123,7 +149,7 @@
 
 | 层 | 条件 | `info.code` |
 | --- | --- | --- |
-| 环境 | 方案 env 与实际执行环境不一致 | `ENV_MISMATCH` |
+| 环境 | 方案 env 与实际执行主机不一致（`execution.host`，缺省即本机） | `ENV_MISMATCH` |
 | 实例 | 参数里的实例标识与方案不同 | `INSTANCE_MISMATCH` |
 | 未声明 | 方案要求实例，但参数里根本没有该字段 | `INSTANCE_UNKNOWN` |
 
