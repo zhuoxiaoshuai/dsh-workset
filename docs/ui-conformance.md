@@ -1,5 +1,7 @@
 # 工作集 · 前端一致性对照表（历史基线 + 新比对表索引）
 
+> 2026-12-14 起工作集已移除目标/实例概念，本文为当时记录；文中实例段、实例失效红点、INSTANCE_MISMATCH 等条目均不代表现行契约。
+
 > 本文件是旧基线 `ui-conformance.md`（§1 主题与度量 / §2 执行记录页结构 / §3 状态与数据 / §4 无障碍与键盘 / §5 有意偏离 D1–D7 / §6 未能验证）并入本轮静态比对结果后的最终对照文档。旧条目信息全部保留，改写成「旧条目 → 新状态 → 新证据 / 新条目号」的映射；逐条细节以两份新比对表为准。
 
 ## 1. 文档口径与比对表索引
@@ -69,8 +71,8 @@
 | `blocked` 只认四个拦截码 | 符合 | `round.ts:11,67-70` `BLOCK_CODES` = ENV_MISMATCH / INSTANCE_MISMATCH / INSTANCE_UNKNOWN / APPROVAL_DENIED；测试 `INSTANCE_MISMATCH` 用例 | HOST §5 L136 |
 | 没结果不虚构结束时间 | 符合 | `round.ts:206,227-228,236,243`；`durationMs: null`；两条未收口 / 中断用例均断言 `durationMs === null` | HOST §5 L140、L142 |
 | `unlogged`（桥接调用不落盘） | blocked | `round.ts:18` 状态联合五态不含 `unlogged`；桥接调用经 `ctx.tools.execute` 不带 `log`，日志无痕迹 | HOST §5 L146、§9 B5（D-UNLOGGED） |
-| 整轮重拉，不 merge；选中态独立 | 符合 | `record-page.ts:185-200` 每次取数整轮 `setState` 替换；选中态 `selectedSeq` 独立于轮次数据 | FE §5 L164 |
-| 事件驱动 + 250ms 去抖 | 偏差（未消解，D2） | 现为 500ms 轮询：`record-page.ts:48` `POLL_MS = 500`、`:216-219` `setTimeout` 增量刷新；仅本轮未收口且页面可见时跑；客户端无 `tools/result` 订阅口，全仓无事件监听 / 订阅调用 | HOST §9 B3；D2（§6.1） |
+| 增量合并，不整页重挂；选中态独立 | 符合 | `record-page.ts` 首屏整轮、运行中按 `since` 只取变化步骤（`round-merge.ts` `mergeRound`）：没变的步骤保持原对象引用，`StepNode` / `CollapsedRow` 按引用 memo 跳过重渲染；选中态 `selectedSeq` 独立于轮次数据 | FE §5 L164 |
+| 事件驱动 + 250ms 去抖 | 偏差（未消解，D2） | 现为 500ms 轮询：`record-page.ts` `POLL_MS = 500` 递归 `setTimeout` 拉增量（`?since=`），轮询不再把页面打回骨架屏；仅本轮未收口且页面可见时跑；客户端无 `tools/result` 订阅口，全仓无事件监听 / 订阅调用 | HOST §9 B3；D2（§6.1） |
 | 不做乐观更新 | 符合 | 记录页全只读；`record-page.ts` 无写宿主方法调用，控件均为展示 / 选择 / 复制 | FE §5 L164 |
 
 ## 5. 旧表 §4 无障碍与键盘 → 新状态映射

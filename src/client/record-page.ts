@@ -10,6 +10,7 @@
  */
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
+import { worksetDestination } from '../action-card.ts'
 import type { WorksetView } from './view-tabs.ts'
 import { WorksetTopbar } from './ui/workset-header.ts'
 import type { RoundStepView, RoundView as HostRound, RoundCallView as HostCall } from '../workset/round.ts'
@@ -20,6 +21,7 @@ import { pluginResolver, toCatalogEntry, type HostEntry, type PluginRef } from '
 import type { CatalogEntry } from './ui/plan-canvas.ts'
 import type { WorksetPlanData } from '../workset/types.ts'
 import { buildPluginDetail, type PluginDetailView } from './plugin-detail.ts'
+import { canMerge, mergeRound, sameRound, type RoundDelta } from './round-merge.ts'
 import { Button, EmptyState, Select, Segmented, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
 import { CollapsedRow, Edge, StepNode, canCollapse, type CallRecord, type StepRecord } from './ui/record-flow.ts'
@@ -32,7 +34,13 @@ import { Icon, ellipsisStyle, formatDuration, skipLinkProps, skipLinks } from '.
 import { token } from './ui/theme.ts'
 import { groupColor } from './ui/theme.ts'
 
-interface RoundPayload { readonly round: HostRound; readonly latestTurn: number | null; readonly plan: WorksetPlanData | null }
+interface RoundPayload {
+  readonly round: HostRound
+  readonly latestTurn: number | null
+  readonly plan: WorksetPlanData | null
+  /** 带 `since` 请求时才有：`round.steps` 只含这些下标对应的步骤。 */
+  readonly delta?: RoundDelta
+}
 interface CatalogPayload { readonly entries: readonly HostEntry[] }
 interface RoundsPayload { readonly turns: readonly { turn: number; steps: number; calls: number; failed: number; blocked: number; open: boolean }[] }
 interface ChangesSummaryFile {
@@ -65,17 +73,11 @@ interface CallRow {
   readonly call: HostCall
 }
 
-interface Ready {
-  readonly round: HostRound
-  readonly latestTurn: number | null
-  readonly plan: WorksetPlanData | null
-  readonly entries: readonly CatalogEntry[]
-  readonly resolve: (tool: string) => PluginRef
-}
-
-type ViewState = { kind: 'loading' } | { kind: 'ready'; ready: Ready } | { kind: 'error'; message: string }
-
 const POLL_MS = 500
+/** 轮询失败后的退避：不打断已加载的记录，静默重试。 */
+const POLL_RETRY_MS = 2000
+/** 连续失败上限：超过就停下，保留最后一份快照，不再无休止打宿主。 */
+const POLL_MAX_FAILURES = 10
 const DETAIL_POLL_MS = 2000
 const DETAIL_CACHE_SIZE = 50
 /** 首屏打开时宿主可能还没把会话挂到当前进程，先短等再报错。 */
@@ -292,6 +294,14 @@ function Lanes(props: {
   readonly onSelect: (seq: number) => void
   readonly onPluginDetail?: (plugin: string) => void
 }): ReturnType<typeof h> {
+  // 运行中自己走一个 250ms 的时钟画「当前线」：页面不必为了这条线整轮重取、整轮重渲染。
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!props.open) return
+    const id = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(id)
+  }, [props.open])
+
   const rows: LaneRow[] = props.calls.map(call => {
     const ref = props.resolve(call.tool)
     return {
@@ -308,7 +318,7 @@ function Lanes(props: {
     rows,
     totalMs: props.totalMs,
     pxPerMs: props.pxPerMs,
-    nowMs: props.open ? Math.max(0, Date.now() - (props.originEpoch ?? Date.now())) : props.totalMs,
+    nowMs: props.open ? Math.max(0, now - (props.originEpoch ?? now)) : props.totalMs,
     mode: props.open ? 'running' : 'ended',
     approvals: [],
     selectedSeq: props.selectedSeq,
@@ -337,23 +347,89 @@ export function hiddenPluginsOf(plan: WorksetPlanData | null): readonly string[]
   return plan.entries.filter(entry => entry.recordVisible === false).map(entry => entry.plugin)
 }
 
+/** 预设选中的插件集合；没有方案（或方案为空）时返回 null，表示不按预设裁剪。 */
+export function presetPluginsOf(plan: WorksetPlanData | null): ReadonlySet<string> | null {
+  if (plan === null || plan.entries.length === 0) return null
+  return new Set(plan.entries.map(entry => entry.plugin))
+}
+
+/**
+ * 预设之外的插件：本轮出现过、但不在预设里的来源。
+ * 记录页默认只显示预设里的插件——模型顺带调了别的工具时，摘要行不该冒出预设之外的来源。
+ * `present` 是本轮出现过的插件名（去重即可，顺序由调用方决定）。
+ */
+export function offPlanPluginsOf(present: readonly string[], preset: ReadonlySet<string> | null): readonly string[] {
+  if (preset === null) return []
+  return present.filter(plugin => !preset.has(plugin))
+}
+
+/**
+ * 裁剪结果的缓存：同一个步骤对象 + 同一套裁剪口径，复用上一次裁出来的步骤。
+ *
+ * 为什么需要：轮询每次都会换一个新的 steps 数组，混合了被隐藏调用的步骤每次都要重裁。
+ * 缓存住裁出来的对象，引用就能一直稳定，StepNode 的 memo 才不会被这种步骤反复击穿。
+ * 键是步骤对象本身（WeakMap，步骤被换掉就自动释放），值里再按口径区分。
+ */
+const narrowCache = new WeakMap<RoundStepView, { key: string; step: RoundStepView }>()
+const resolveIds = new WeakMap<(tool: string) => PluginRef, number>()
+let nextResolveId = 1
+
+/** 把解析器与隐藏集合压成一个缓存键：解析器换了（目录重载）或集合变了都要重裁。 */
+function narrowKey(resolve: (tool: string) => PluginRef, hide: ReadonlySet<string> | string): string {
+  let id = resolveIds.get(resolve)
+  if (id === undefined) {
+    id = nextResolveId
+    nextResolveId += 1
+    resolveIds.set(resolve, id)
+  }
+  const suffix = typeof hide === 'string' ? hide : `hide:${[...hide].sort().join('\u0000')}`
+  return `${id}|${suffix}`
+}
+
+/**
+ * 按调用谓词裁剪步骤：没有剩余调用的步骤整条移除，状态按剩余调用重算。
+ * 一步都没被裁掉时返回原对象引用，下游 memo 才能跳过重渲染；裁过的按 `key` 缓存复用。
+ */
+function narrowSteps(
+  steps: readonly RoundStepView[],
+  keep: (call: HostCall) => boolean,
+  key: string
+): readonly RoundStepView[] {
+  const out: RoundStepView[] = []
+  let changed = false
+  for (const step of steps) {
+    const cached = narrowCache.get(step)
+    if (cached !== undefined && cached.key === key) {
+      out.push(cached.step)
+      if (cached.step !== step) changed = true
+      continue
+    }
+    const calls = step.calls.filter(keep)
+    if (calls.length === 0) { changed = true; continue }
+    if (calls.length === step.calls.length) {
+      narrowCache.set(step, { key, step })
+      out.push(step)
+      continue
+    }
+    changed = true
+    const status: RoundStepView['status'] = calls.some(call => call.status === 'running')
+      ? 'running'
+      : calls.some(call => call.status === 'blocked')
+        ? 'has-blocked'
+        : calls.some(call => call.status === 'failed')
+          ? 'has-failed'
+          : 'done'
+    const narrowed: RoundStepView = { ...step, status, calls }
+    narrowCache.set(step, { key, step: narrowed })
+    out.push(narrowed)
+  }
+  return changed ? out : steps
+}
+
 /** 按插件集合裁剪步骤；没有调用的步骤整条移除，状态按剩余调用重算。 */
 export function filterSteps(steps: readonly RoundStepView[], hide: ReadonlySet<string>, resolve: (tool: string) => PluginRef): readonly RoundStepView[] {
   if (hide.size === 0) return steps
-  return steps
-    .map((step): RoundStepView | null => {
-      const calls = step.calls.filter(call => !hide.has(resolve(call.tool).plugin))
-      if (calls.length === 0) return null
-      const status: RoundStepView['status'] = calls.some(call => call.status === 'running')
-        ? 'running'
-        : calls.some(call => call.status === 'blocked')
-          ? 'has-blocked'
-          : calls.some(call => call.status === 'failed')
-            ? 'has-failed'
-            : 'done'
-      return { ...step, status, calls }
-    })
-    .filter((step): step is RoundStepView => step !== null)
+  return narrowSteps(steps, call => !hide.has(resolve(call.tool).plugin), narrowKey(resolve, hide))
 }
 
 /** 本轮按插件聚合；调用数为 0 的插件不进摘要，避免方案里没执行的插件占位。 */
@@ -469,7 +545,11 @@ function PluginFilterBar(props: {
 function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewChange?: (next: WorksetView) => void }): ReturnType<typeof h> {
   const sessionId = props.ctx.conversationId
   const [turn, setTurn] = useState<number | null>(null)
-  const [state, setState] = useState<ViewState>({ kind: 'loading' })
+  const [round, setRound] = useState<HostRound | null>(null)
+  const [plan, setPlan] = useState<WorksetPlanData | null>(null)
+  const [catalog, setCatalog] = useState<readonly CatalogEntry[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [turns, setTurns] = useState<RoundsPayload['turns']>([])
   const [view, setView] = useState<View>('flow')
   const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
@@ -493,16 +573,21 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const stepRefs = useRef(new Map<number, HTMLDivElement | null>())
   const callDetailCache = useRef(new Map<number, WorksetCallDetail>())
   const stepDetailCache = useRef(new Map<string, WorksetStepDetail>())
+  const stepRecordCache = useRef(new Map<number, { source: RoundStepView; record: StepRecord }>())
+  const roundRef = useRef<HostRound | null>(null)
   const programmaticScroll = useRef(false)
   const lastFailures = useRef(0)
   const announcedTurn = useRef<number | null>(null)
   const tier = tierOf(width)
   const mobile = tier === 'narrow'
+  const visible = props.ctx.visible !== false
+  const resolve = useMemo(() => pluginResolver(catalog), [catalog])
 
   // 换会话时 seq 可能重复；缓存必须清掉，否则会拿上一个会话的同号调用冒充。
   useEffect(() => {
     callDetailCache.current.clear()
     stepDetailCache.current.clear()
+    stepRecordCache.current.clear()
   }, [sessionId])
 
   useEffect(() => {
@@ -511,103 +596,214 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  // 取数：一轮 + 目录；目录同时用于把工具名映射到插件
+  /**
+   * 取数：首屏一整轮（含目录、轮次索引），运行中只按 `since` 拉变化的那几步。
+   *
+   * 两个硬约束：
+   * - 轮询绝不把页面打回骨架屏，也不再整页重挂：没变的步骤保持原对象引用，
+   *   只让变化的那一步重渲染（局部刷新）。
+   * - 换轮次、收口翻转、宿主不给增量时退回整轮重取一次，保证不会出现半新半旧的记录。
+   */
   useEffect(() => {
-    const controller = new AbortController()
     let alive = true
     let retries = 0
-    let retryTimer: number | undefined
-    const load = async (quiet: boolean): Promise<void> => {
-      if (!quiet) setState({ kind: 'loading' })
+    let pollFailures = 0
+    let timer: number | undefined
+    let controller = new AbortController()
+    const base = `sessionId=${encodeURIComponent(sessionId)}${turn === null ? '' : `&turn=${turn}`}`
+    roundRef.current = null
+
+    const schedule = (ms: number, run: () => void): void => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => { if (alive) run() }, ms)
+    }
+
+    const fail = (error: unknown, quiet: boolean): void => {
+      const sessionMissing = error instanceof HostRequestError && error.code === 'session-not-found'
+      if (sessionMissing && retries < SESSION_RETRIES) {
+        retries += 1
+        setLoading(true)
+        schedule(SESSION_RETRY_MS, () => { void full(true) })
+        return
+      }
+      // 轮询失败不打断已经画出来的记录：静默退避重试，页面保持上一份快照。
+      if (quiet && roundRef.current !== null) {
+        pollFailures += 1
+        if (pollFailures > POLL_MAX_FAILURES) {
+          setLoading(false)
+          return
+        }
+        schedule(POLL_RETRY_MS, () => { void poll() })
+        return
+      }
+      setLoading(false)
+      setLoadError(error instanceof HostRequestError ? error.message : error instanceof Error ? error.message : '取数失败')
+    }
+
+    const full = async (quiet: boolean): Promise<void> => {
+      if (!alive) return
+      if (!quiet) {
+        setLoading(true)
+        setLoadError(null)
+      }
+      controller.abort()
+      controller = new AbortController()
       try {
-        const query = `sessionId=${encodeURIComponent(sessionId)}${turn === null ? '' : `&turn=${turn}`}`
-        const [payload, catalog, index] = await Promise.all([
-          getJson<RoundPayload>(`/plugins/workset/round?${query}`, controller.signal),
+        const [payload, catalogPayload, index] = await Promise.all([
+          getJson<RoundPayload>(`/plugins/workset/round?${base}`, controller.signal),
           getJson<CatalogPayload>('/plugins/workset/catalog', controller.signal),
           getJson<RoundsPayload>(`/plugins/workset/rounds?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
         ])
         if (!alive) return
-        const entries = catalog.entries.map(toCatalogEntry)
+        retries = 0
+        pollFailures = 0
+        setCatalog(catalogPayload.entries.map(toCatalogEntry))
         setTurns(index.turns)
-        setState({
-          kind: 'ready',
-          ready: {
-            round: payload.round,
-            latestTurn: payload.latestTurn,
-            plan: payload.plan,
-            entries,
-            resolve: pluginResolver(entries)
-          }
-        })
+        roundRef.current = payload.round
+        setRound(payload.round)
+        setPlan(previous => previous?.revision === payload.plan?.revision ? previous : payload.plan)
+        setLoading(false)
+        setLoadError(null)
+        if (payload.round.open && visible) schedule(POLL_MS, () => { void poll() })
       } catch (error) {
         if (!alive) return
         if (error instanceof DOMException && error.name === 'AbortError') return
-        const sessionMissing = error instanceof HostRequestError && error.code === 'session-not-found'
-        if (sessionMissing && retries < SESSION_RETRIES) {
-          retries += 1
-          setState({ kind: 'loading' })
-          retryTimer = window.setTimeout(() => {
-            if (alive) void load(true)
-          }, SESSION_RETRY_MS)
-          return
-        }
-        setState({
-          kind: 'error',
-          message: error instanceof HostRequestError ? error.message : error instanceof Error ? error.message : '取数失败'
-        })
+        fail(error, quiet)
       }
     }
-    void load(false)
+
+    const poll = async (): Promise<void> => {
+      if (!alive) return
+      const current = roundRef.current
+      if (current === null) {
+        void full(true)
+        return
+      }
+      controller.abort()
+      controller = new AbortController()
+      try {
+        const payload = await getJson<RoundPayload>(`/plugins/workset/round?${base}&since=${current.lastSeq ?? 0}`, controller.signal)
+        if (!alive) return
+        const previous = roundRef.current
+        if (previous === null || payload.delta === undefined || !canMerge(previous, payload.round)) {
+          void full(true)
+          return
+        }
+        const merged = mergeRound(previous, payload.round, payload.delta)
+        pollFailures = 0
+        roundRef.current = merged
+        if (!sameRound(previous, merged)) setRound(merged)
+        setPlan(previousPlan => previousPlan?.revision === payload.plan?.revision ? previousPlan : payload.plan)
+        if (merged.open && visible) schedule(POLL_MS, () => { void poll() })
+      } catch (error) {
+        if (!alive) return
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        fail(error, true)
+      }
+    }
+
+    void full(false)
     return () => {
       alive = false
       controller.abort()
-      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
+      if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [sessionId, turn, tick])
+  }, [sessionId, turn, tick, visible])
 
-  const open = state.kind === 'ready' && state.ready.round.open
-  const visible = props.ctx.visible !== false
-  useEffect(() => {
-    if (!open || !visible) return
-    const id = window.setTimeout(() => setTick(value => value + 1), POLL_MS)
-    return () => window.clearTimeout(id)
-  }, [open, visible, tick, state])
-
-  const round = state.kind === 'ready' ? state.ready.round : null
-  const plan = state.kind === 'ready' ? state.ready.plan : null
   const rawSteps = round?.steps ?? []
-  const resolve = state.kind === 'ready' ? state.ready.resolve : pluginResolver([])
-  const hiddenPlugins = useMemo(() => hiddenPluginsOf(plan), [plan])
+  const explicitHidden = useMemo(() => hiddenPluginsOf(plan), [plan])
+  const preset = useMemo(() => presetPluginsOf(plan), [plan])
+
+  /**
+   * 本轮出现过的插件名（排序后拼成签名）。
+   * 用签名而不是 `rawSteps` 做依赖：轮询每 500ms 换一个新的 steps 数组，
+   * 直接依赖它会让隐藏集、裁剪后的步骤、步骤记录每次全部重建，memo 全部失效。
+   */
+  const pluginSignature = useMemo(() => {
+    const seen = new Set<string>()
+    for (const step of rawSteps) for (const call of step.calls) seen.add(resolve(call.tool).plugin)
+    return [...seen].sort().join('\u0000')
+  }, [rawSteps, resolve])
+
+  const offPlan = useMemo(() => {
+    const present = pluginSignature === '' ? [] : pluginSignature.split('\u0000')
+    return offPlanPluginsOf(present, preset)
+  }, [pluginSignature, preset])
+
+  /** 预设里关掉显示的 + 预设之外被调用的插件；两者都默认不出现。 */
+  const hiddenPlugins = useMemo(() => {
+    const out = [...explicitHidden]
+    for (const plugin of offPlan) if (!out.includes(plugin)) out.push(plugin)
+    return out
+  }, [explicitHidden, offPlan])
   const hiddenSet = useMemo(
     () => new Set(showHidden ? [] : hiddenPlugins),
     [hiddenPlugins, showHidden]
   )
   const steps = useMemo(() => filterSteps(rawSteps, hiddenSet, resolve), [rawSteps, hiddenSet, resolve])
 
+  /**
+   * 可见调用的统计口径。
+   * 顶栏、常驻条、来源卡片都按它计数：预设之外的调用既然不显示，就不该在数字里出现，
+   * 否则「2 步 · 12 次调用」和列表里能数出来的调用对不上。
+   */
+  const visibleTotals = useMemo(() => {
+    let calls = 0
+    let failed = 0
+    let blocked = 0
+    for (const step of steps) {
+      for (const call of step.calls) {
+        calls += 1
+        if (call.status === 'failed') failed += 1
+        if (call.status === 'blocked') blocked += 1
+      }
+    }
+    return { calls, failed, blocked }
+  }, [steps])
+
+  /** 隐藏插件的可读名：目录里没登记的（含未归类桶、自动发现项）退回插件键本身，不展示内部前缀。 */
+  const hiddenNames = useMemo(() => {
+    const labelOf = (plugin: string): string => {
+      if (plugin === 'other') return '未归类工具'
+      const entry = catalog.find(item => item.plugin === plugin)
+      if (entry !== undefined) return entry.displayName
+      return plugin.startsWith('auto:') ? plugin.slice('auto:'.length) : plugin
+    }
+    const names = hiddenPlugins.map(labelOf)
+    return names.length <= 4 ? names.join('、') : `${names.slice(0, 4).join('、')} 等`
+  }, [catalog, hiddenPlugins])
+
   /** 插件聚合：只从当前轮已加载的列表、目录与方案派生，不再额外打宿主接口。 */
   const pluginDetail = useMemo((): PluginDetailView | null => {
-    if (selectedPlugin === null || state.kind !== 'ready') return null
-    const entry = state.ready.entries.find(item => item.plugin === selectedPlugin)
+    if (selectedPlugin === null || round === null) return null
+    const entry = catalog.find(item => item.plugin === selectedPlugin)
     const ref: PluginRef = entry === undefined
       ? { plugin: selectedPlugin, displayName: selectedPlugin === 'other' ? '未归类工具' : selectedPlugin, group: 'tool', icon: 'plugin-tool-search' }
       : { plugin: entry.plugin, displayName: entry.displayName, group: entry.group, icon: entry.icon }
     return buildPluginDetail({
       ref,
       entry,
-      plan: state.ready.plan,
-      turn: state.ready.round.turn,
+      plan,
+      turn: round.turn,
       steps: rawSteps,
       resolve
     })
-  }, [selectedPlugin, state, rawSteps, resolve])
+  }, [selectedPlugin, round, catalog, plan, rawSteps, resolve])
 
   const pluginAggregates = useMemo(() => pluginTotals(steps, resolve), [steps, resolve])
 
-  /** 轮次工作区改动：宿主有 `/api/changes.summary` 才显示；没有路由就静默不显示。 */
+  const changesSeq = round?.changes?.seq
+
+  /**
+   * 轮次工作区改动：宿主有 `/api/changes.summary` 才显示；没有路由就静默不显示。
+   * 依赖只有「会话 + 轮次 + 改动 seq」：同一轮轮询时 seq 不变，就不会清空重取，
+   * 改动栏不会跟着 500ms 的刷新闪一下。
+   */
   useEffect(() => {
-    setChanges(null)
-    const changesSeq = round?.changes?.seq
-    if (state.kind !== 'ready' || changesSeq === undefined) return
+    if (changesSeq === undefined) {
+      setChanges(null)
+      return
+    }
     const controller = new AbortController()
     let alive = true
     getJson<ChangesSummary>(
@@ -621,38 +817,42 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         setChanges(null)
       })
     return () => { alive = false; controller.abort() }
-  }, [sessionId, state.kind, round?.changes?.seq])
+  }, [sessionId, turn, changesSeq])
 
   /** 筛选只作用于展示：步骤按插件裁剪，无该插件调用的步骤整条隐藏。 */
   const viewSteps = useMemo(() => {
     if (pluginFilter === null) return steps
-    return steps
-      .map((step): RoundStepView | null => {
-        const calls = step.calls.filter(call => resolve(call.tool).plugin === pluginFilter)
-        if (calls.length === 0) return null
-        const status: RoundStepView['status'] = calls.some(call => call.status === 'running')
-          ? 'running'
-          : calls.some(call => call.status === 'blocked')
-            ? 'has-blocked'
-            : calls.some(call => call.status === 'failed')
-              ? 'has-failed'
-              : 'done'
-        return { ...step, status, calls }
-      })
-      .filter((step): step is RoundStepView => step !== null)
+    return narrowSteps(
+      steps,
+      call => resolve(call.tool).plugin === pluginFilter,
+      narrowKey(resolve, `plugin:${pluginFilter}`)
+    )
   }, [steps, pluginFilter, resolve])
 
-  const stepRecords = useMemo(() => viewSteps.map(step => ({
-    record: {
-      index: step.index,
-      status: step.status,
-      startedAt: step.startedAt,
-      durationMs: step.durationMs,
-      calls: step.calls.map(call => toCallRecord(call, resolve(call.tool))),
-      ...(step.edgeLabel === undefined ? {} : { edgeLabel: step.edgeLabel })
-    } satisfies StepRecord,
-    source: step
-  })), [viewSteps, resolve])
+  /**
+   * 步骤 → 画布记录：同一个步骤对象只算一次。
+   * 增量合并后没变的步骤引用不变，这里直接命中缓存，StepNode 的 memo 才生效。
+   */
+  const stepRecords = useMemo(() => {
+    const cache = stepRecordCache.current
+    return viewSteps.map(step => {
+      const hit = cache.get(step.index)
+      if (hit !== undefined && hit.source === step) return hit
+      const entry = {
+        source: step,
+        record: {
+          index: step.index,
+          status: step.status,
+          startedAt: step.startedAt,
+          durationMs: step.durationMs,
+          calls: step.calls.map(call => toCallRecord(call, resolve(call.tool))),
+          ...(step.edgeLabel === undefined ? {} : { edgeLabel: step.edgeLabel })
+        } satisfies StepRecord
+      }
+      cache.set(step.index, entry)
+      return entry
+    })
+  }, [viewSteps, resolve])
 
   // 「回到当前」：本轮未收口时，新调用出现后滚到最后一个进行中的步骤
   const currentStepIndex = ((): number | null => {
@@ -671,12 +871,12 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   }, [follow, currentStepIndex, steps.length])
 
   // 播报：轮次切换（普通）、失败出现（立即）、折叠切换（普通）
-  const failures = round?.totals.failed ?? 0
+  const failures = visibleTotals.failed
   useEffect(() => {
     if (round === null || round.turn === null) return
     if (announcedTurn.current === round.turn) return
     announcedTurn.current = round.turn
-    setAnnouncement(`第 ${round.turn} 轮，${round.steps.length} 步，${round.totals.calls} 次调用${round.totals.failed === 0 ? '' : `，${round.totals.failed} 失败`}`)
+    setAnnouncement(`第 ${round.turn} 轮，${steps.length} 步，${visibleTotals.calls} 次调用${visibleTotals.failed === 0 ? '' : `，${visibleTotals.failed} 失败`}`)
   }, [round])
 
   useEffect(() => {
@@ -705,7 +905,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
   // 调用详情按 seq 懒加载；完成调用缓存 50 条，运行中每 2s 重取一份。
   useEffect(() => {
-    if (state.kind !== 'ready' || selectedCallSeq === null) return
+    if (round === null || selectedCallSeq === null) return
     const cached = callDetailCache.current.get(selectedCallSeq)
     if (cached !== undefined && cached.call.status !== 'running') {
       setCallDetail({ kind: 'ready', call: cached })
@@ -746,7 +946,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       controller.abort()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [state.kind, selectedCallSeq, selectedCallStatus, detailTick, sessionId])
+  }, [round === null, selectedCallSeq, selectedCallStatus, detailTick, sessionId])
 
   const selectedStepKey = selectedCallSeq === null && selectedStepView !== null && round !== null
     ? `${round.turn}:${selectedStepView.index}`
@@ -754,7 +954,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
   // 步骤详情同样懒加载；只有没有选中调用时才取。
   useEffect(() => {
-    if (state.kind !== 'ready' || selectedStepKey === null || round === null || selectedStepView === null) return
+    if (round === null || selectedStepKey === null || selectedStepView === null) return
     const cached = stepDetailCache.current.get(selectedStepKey)
     if (cached !== undefined && !round.open && cached.identity.status !== 'running') {
       setStepDetail({ kind: 'ready', step: cached })
@@ -798,27 +998,28 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       controller.abort()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [state.kind, selectedStepKey, round?.turn, round?.open, selectedStepView?.index, detailTick, sessionId])
+  }, [round === null, selectedStepKey, round?.turn, round?.open, selectedStepView?.index, detailTick, sessionId])
 
   const liveMode: LiveBarMode = round === null
     ? 'idle'
     : round.open
-      ? (round.totals.blocked > 0 ? 'has-blocked' : 'running')
-      : (round.totals.blocked > 0 ? 'has-blocked' : 'idle')
+      ? (visibleTotals.blocked > 0 ? 'has-blocked' : 'running')
+      : (visibleTotals.blocked > 0 ? 'has-blocked' : 'idle')
   const runningCall = ((): { seq: number; pluginDisplayName: string; tool: string; startedAt: number } | null => {
     if (round === null || !round.open) return null
-    for (const step of round.steps) {
-      for (const call of step.calls) {
-        if (call.status !== 'running') continue
-        return {
-          seq: call.seq,
-          pluginDisplayName: resolve(call.tool).displayName,
-          tool: call.tool,
-          startedAt: (round.originEpoch ?? Date.now()) + (call.startedAt ?? 0)
-        }
-      }
+    // 优先报可见的调用；当前进行中的调用恰好被预设隐藏时回退到真实调用，常驻条不至于空转。
+    const pick = (list: readonly RoundStepView[]): HostCall | null => {
+      for (const step of list) for (const call of step.calls) if (call.status === 'running') return call
+      return null
     }
-    return null
+    const call = pick(steps) ?? pick(round.steps)
+    if (call === null) return null
+    return {
+      seq: call.seq,
+      pluginDisplayName: resolve(call.tool).displayName,
+      tool: call.tool,
+      startedAt: (round.originEpoch ?? Date.now()) + (call.startedAt ?? 0)
+    }
   })()
 
   const turnOptions = turns.map(item => ({
@@ -880,7 +1081,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       // 移动端标题行只留视图切换与轮次；统计移到正文上方，避免 390px 下三项挤一行
       mobile || round === null
         ? null
-        : h(Stats, { steps: steps.length, calls: round.totals.calls, failed: round.totals.failed, blocked: round.totals.blocked }),
+        : h(Stats, { steps: steps.length, calls: visibleTotals.calls, failed: visibleTotals.failed, blocked: visibleTotals.blocked }),
       controls
     )
   })
@@ -912,15 +1113,15 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   }
 
   const body = ((): ReturnType<typeof h> => {
-    if (state.kind === 'loading') {
+    if (loading) {
       return h('div', { style: { padding: 24 } }, h(Skeleton, { rows: 3, height: METRICS.stepHeaderHeight }))
     }
-    if (state.kind === 'error') {
+    if (loadError !== null) {
       return h('div', { style: { padding: 24 } },
         h(EmptyState, {
           icon: 'warning',
           text: '取不到这一轮',
-          sub: state.message,
+          sub: loadError,
           action: h(Button, { variant: 'secondary', onClick: () => setTick(value => value + 1), children: '重试' })
         })
       )
@@ -931,7 +1132,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         h(EmptyState, {
           icon: 'plugin-tool-search',
           text: allHidden ? '这一轮的调用都被预设隐藏了' : '这一轮还没有工具调用',
-          sub: allHidden ? '预设里关闭了这些插件的记录显示。' : '先在预设页确认一次工作集，模型才会按方案去选工具。',
+          sub: allHidden ? '预设只显示已选插件，可切到「查看全部」。' : '先在预设页确认一次工作集，模型才会按方案去选工具。',
           action: h(Button, {
             variant: 'secondary',
             onClick: () => allHidden ? setShowHidden(true) : props.onViewChange?.('plan'),
@@ -1210,6 +1411,8 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         ? h('div', { style: { padding: 16 } }, h(Text, { size: 12, tone: 'secondary' }, '选中一个插件、步骤或调用查看细节。'))
         : h(RecordInspector, {
             level: inspectorLevel,
+            preferResult: worksetDestination(props.ctx.navigation?.params) === 'results',
+            navigationRevision: props.ctx.navigation?.revision,
             call: selectedCall,
             step: selectedStepView,
             plugin: pluginDetail,
@@ -1244,7 +1447,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     )
   })()
 
-  const recordReady = state.kind === 'ready' && steps.length > 0
+  const recordReady = round !== null && steps.length > 0
   const recordSkipLinks = skipLinks(recordReady, [
     { href: `#${RECORD_FLOW_ID}`, label: '跳到流程' },
     { href: `#${RECORD_INSPECTOR_ID}`, label: '跳到检查器' }
@@ -1266,8 +1469,8 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       : h(LiveBar, {
           mode: liveMode,
           current: runningCall,
-          totalCalls: round.totals.calls,
-          blockedCount: round.totals.blocked,
+          totalCalls: visibleTotals.calls,
+          blockedCount: visibleTotals.blocked,
           showBackToCurrent: !follow && currentStepIndex !== null,
           mobile,
           onBackToCurrent: () => {
@@ -1278,7 +1481,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     h(PluginFilterBar, {
       totals: pluginAggregates,
       value: pluginFilter,
-      totalCalls: round?.totals.calls ?? 0,
+      totalCalls: visibleTotals.calls,
       onChange: next => {
         setPluginFilter(next)
         setSelectedStep(null)
@@ -1300,10 +1503,10 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             background: token.surfaceInset
           }
         },
-        h(Text, { size: 12, tone: 'secondary' },
+        h(Text, { size: 12, tone: 'secondary', style: { ...ellipsisStyle, flex: '0 1 auto', minWidth: 0 } },
           showHidden
-            ? `已显示全部：预设隐藏了 ${hiddenPlugins.length} 个插件`
-            : `已按预设隐藏 ${hiddenPlugins.length} 个插件：${hiddenPlugins.join('、')}`),
+            ? `已显示全部：按预设本应隐藏 ${hiddenPlugins.length} 个来源`
+            : `只显示预设里的 ${pluginAggregates.length} 个来源；已隐藏 ${hiddenPlugins.length} 个：${hiddenNames}`),
         h('span', { style: { flex: 1 } }),
         h(Button, {
           variant: 'text',

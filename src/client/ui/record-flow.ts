@@ -1,4 +1,4 @@
-import { createElement as h } from 'react'
+import { createElement as h, memo } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
 import { Icon, ellipsisStyle, middleEllipsis, monoFont, tabularStyle, transitionStyle, type IconName } from './primitives.ts'
 import { ELLIPSIS, METRICS, ROW_HEIGHT } from './metrics.ts'
@@ -186,7 +186,7 @@ export interface StepNodeProps {
   nodeRef?: (el: HTMLDivElement | null) => void
 }
 
-export function StepNode(props: StepNodeProps): ReactElement {
+function StepNodeView(props: StepNodeProps): ReactElement {
   const s = props.step
   const visible = s.calls.slice(0, METRICS.maxVisiblePills)
   const hidden = s.calls.length - visible.length
@@ -319,6 +319,20 @@ export function StepNode(props: StepNodeProps): ReactElement {
   )
 }
 
+/**
+ * 步骤框按引用比对：增量刷新时没被改动的步骤保持同一个 record 对象，直接跳过重渲染。
+ * 回调（onSelect / onSelectCall / onToggleExpand / nodeRef）只写 ref 与选中态，
+ * 每次渲染换新引用是正常的，比对时忽略它们，否则 memo 永远不会命中。
+ */
+export const StepNode = memo(StepNodeView, (prev, next) =>
+  prev.step === next.step
+  && prev.selected === next.selected
+  && prev.selectedCallSeq === next.selectedCallSeq
+  && prev.mobile === next.mobile
+  && prev.expanded === next.expanded
+  && prev.fill === next.fill
+)
+
 /* ---------- 箭头与条数标注 ---------- */
 
 /**
@@ -409,7 +423,7 @@ export function canCollapse(step: StepRecord): boolean {
   return step.status === 'done'
 }
 
-export function CollapsedRow(props: {
+export function CollapsedRowView(props: {
   step: StepRecord
   expanded: boolean
   mobile: boolean
@@ -449,6 +463,13 @@ export function CollapsedRow(props: {
     })
   )
 }
+
+/** 折叠行同步骤框：step 引用没变就跳过重渲染。 */
+export const CollapsedRow = memo(CollapsedRowView, (prev, next) =>
+  prev.step === next.step
+  && prev.expanded === next.expanded
+  && prev.mobile === next.mobile
+)
 
 /* ---------- 超 8 步提示 ---------- */
 

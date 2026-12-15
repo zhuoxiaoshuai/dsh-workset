@@ -2,7 +2,7 @@
  * 记录页的数据源：把一轮的会话日志派生成"步骤 + 调用"结构。
  *
  * 原则（与前端落地方案 §5 一致）：
- * - 只读日志，不另立存储；页面刷新即重算，不做增量补丁。
+ * - 只读日志，不另立存储；首屏整轮派生，运行中由 `sliceRound` 只回传有变化的步骤。
  * - 时间统一换算成"相对本轮起点"的毫秒；缺开始时间就不编结束时间。
  * - 调用与结果按 callId 配对；没结果时在步骤或轮次已收口后判为中断。
  * - 调用级只放轻摘要；结果正文、审批、PTC、产物由详情接口按 seq 懒加载。
@@ -18,6 +18,8 @@ export { declarationFrom } from './declaration.ts'
 /**
  * 被工作集/审批拦下的错误码。`APPROVAL_DENIED` 是旧日志兼容；alpha.2 的真实码是
  * APPROVAL_REJECTED / APPROVAL_CANCELLED / APPROVAL_UNAVAILABLE。
+ * `INSTANCE_MISMATCH` / `INSTANCE_UNKNOWN` 同样只用于读旧日志（目标/实例概念已删除，
+ * 核对层不再产生这两个码），保留是为了让历史会话里的方块仍能识别成 guard 拦截。
  */
 export const BLOCK_CODES = [
   'ENV_MISMATCH',
@@ -63,6 +65,8 @@ export interface RoundStepView {
   readonly edgeLabel?: { readonly text: string; readonly failed: boolean }
   /** 本步 assistant/message 上报的用量；只能归因到整步，不能归因单次工具。 */
   readonly usage?: TokenUsage
+  /** 本步内最后一个事件的 seq；增量拉取（`since`）只回传比它之后的步骤。 */
+  readonly lastSeq?: number
 }
 
 export interface RoundView {
@@ -74,6 +78,8 @@ export interface RoundView {
   readonly durationMs: number | null
   readonly steps: readonly RoundStepView[]
   readonly totals: { readonly calls: number; readonly failed: number; readonly blocked: number }
+  /** 本轮最后一个事件的 seq；页面拿它作为增量拉取的游标。 */
+  readonly lastSeq?: number
   /** 本轮 `workspace/changes` 事件的 seq；P2 由页面再取汇总，不把文件清单塞进列表。 */
   readonly changes?: { readonly seq: number }
   /** turn/end 的 reason.kind；没有收口时缺省。 */
@@ -151,7 +157,7 @@ function turnEndReasonOf(event: SessionEvent | undefined): string | undefined {
 export function deriveRound(events: readonly SessionEvent[], turn?: number | null): RoundView {
   const target = turn ?? latestTurn(events)
   if (target === null) {
-    return { turn: null, open: false, originEpoch: null, startedAt: null, durationMs: null, steps: [], totals: { calls: 0, failed: 0, blocked: 0 } }
+    return { turn: null, open: false, originEpoch: null, startedAt: null, durationMs: null, steps: [], totals: { calls: 0, failed: 0, blocked: 0 }, lastSeq: 0 }
   }
 
   const inTurn: SessionEvent[] = []
@@ -175,12 +181,17 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
   const stepStart = new Map<number, number>()
   const stepEnd = new Map<number, number>()
   const usage = new Map<number, TokenUsage>()
+  /** 每一步最后一条事件的 seq：增量拉取按它判断哪些步骤需要重传。 */
+  const stepLastSeq = new Map<number, number>()
   const pairs = new Map<string, Pairing>()
   const order: Pairing[] = []
+  let turnLastSeq = 0
 
   for (const event of inTurn) {
+    if (event.seq > turnLastSeq) turnLastSeq = event.seq
     const data = event.data as Record<string, unknown>
     if (typeof data.step !== 'number') continue
+    stepLastSeq.set(data.step, Math.max(stepLastSeq.get(data.step) ?? 0, event.seq))
     if (event.type === 'step/start') {
       if (!stepStart.has(data.step)) stepStart.set(data.step, event.time)
       continue
@@ -302,6 +313,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
       startedAt: start === undefined ? null : rel(start),
       durationMs: start === undefined || end === undefined ? null : Math.max(0, end - start),
       calls: rendered,
+      lastSeq: stepLastSeq.get(index) ?? 0,
       ...(usage.has(index) ? { usage: usage.get(index) } : {}),
       ...(previous === undefined ? {} : { edgeLabel: edgeOf(previous) }),
     }
@@ -320,6 +332,7 @@ export function deriveRound(events: readonly SessionEvent[], turn?: number | nul
     durationMs: turnEnd === undefined ? null : Math.max(0, turnEnd.time - origin),
     steps,
     totals: { calls, failed: failedTotal, blocked: blockedTotal },
+    lastSeq: turnLastSeq,
     ...(changes === undefined ? {} : { changes: { seq: changes.seq } }),
     ...(endReason === undefined ? {} : { endReason }),
   }
@@ -329,6 +342,25 @@ function edgeOf(step: RoundStepView): { text: string; failed: boolean } {
   const count = step.calls.length
   const failed = step.calls.some(call => call.status === 'failed' || call.status === 'blocked')
   return { text: `${count} 条结果`, failed }
+}
+
+/**
+ * 增量切片：只留自 `since` 之后有事件的步骤，并把紧随其后的那一步一起带上。
+ *
+ * 后一步必须带上的原因：箭头上的「N 条结果」标注由前一步派生，前一步的调用数变了，
+ * 后一步的标注也跟着变；少传一步，前端合并后箭头就会停在旧数字上。
+ * 轮次级字段（totals / open / durationMs / changes / endReason）始终是整轮的当前值。
+ */
+export function sliceRound(round: RoundView, since: number): { round: RoundView; replaced: readonly number[] } {
+  const changed = new Set<number>()
+  round.steps.forEach((step, index) => {
+    if ((step.lastSeq ?? 0) <= since) return
+    changed.add(step.index)
+    const next = round.steps[index + 1]
+    if (next !== undefined) changed.add(next.index)
+  })
+  const steps = round.steps.filter(step => changed.has(step.index))
+  return { round: { ...round, steps }, replaced: steps.map(step => step.index) }
 }
 
 /** 轮次索引：下拉用，只给统计，不铺开每一步。 */

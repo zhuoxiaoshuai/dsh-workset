@@ -449,13 +449,6 @@ function PlanView(props: { readonly plan: WorksetCallDetail['plan'] }): ReturnTy
     return h(Text, { size: 12, tone: 'secondary' }, '这次调用发生时还没有已生效的方案记录。')
   }
   const fields = props.plan.entry?.fields
-  const targets = props.plan.entry?.instances
-    ?? (props.plan.entry?.instance === undefined ? [] : [props.plan.entry.instance])
-  const targetsText = targets.length === 0
-    ? undefined
-    : targets.map(target => target.children === undefined || target.children.length === 0
-      ? target.id
-      : `${target.id}（${target.children.join('、')}）`).join('；')
   const fieldsText = fields === undefined || Object.keys(fields).length === 0
     ? undefined
     : Object.entries(fields).map(([key, value]) => `${key} ${JSON.stringify(value)}`).join(' · ')
@@ -467,7 +460,6 @@ function PlanView(props: { readonly plan: WorksetCallDetail['plan'] }): ReturnTy
         { label: '修订', value: `r${props.plan.revision} · seq ${props.plan.seq}`, mono: true },
         { label: '环境', value: props.plan.environment.displayName ?? props.plan.environment.id, mono: true },
         { label: '注入', value: props.plan.injected ? '是' : '否' },
-        ...(targetsText === undefined ? [] : [{ label: '目标', value: targetsText, mono: true }]),
         ...(props.plan.entry?.recordVisible === undefined
           ? []
           : [{ label: '记录', value: props.plan.entry.recordVisible ? '显示' : '隐藏' }]),
@@ -1124,12 +1116,6 @@ function PluginOverview(props: { readonly detail: PluginDetailView }): ReturnTyp
   const detail = props.detail
   const entry = detail.entry
   const planEntry = detail.planEntry
-  const plannedTargets = planEntry?.instances ?? (planEntry?.instance === undefined ? [] : [planEntry.instance])
-  const plannedTargetsText = plannedTargets.length === 0
-    ? '未指定'
-    : plannedTargets.map(target => target.children === undefined || target.children.length === 0
-      ? target.id
-      : `${target.id}（${target.children.join('、')}）`).join('；')
   return h(
     'div',
     { style: detailBodyStyle },
@@ -1151,8 +1137,6 @@ function PluginOverview(props: { readonly detail: PluginDetailView }): ReturnTyp
         ? h(Notice, { text: '目录里找不到这个插件；只展示调用记录。', tone: 'warning' })
         : h(DetailRows, { rows: [
             { label: '工具', value: entry.tools.join('、'), mono: true },
-            { label: '实例参数', value: entry.instanceArg === undefined ? '未声明' : entry.instanceArg, mono: true },
-            { label: '实例', value: entry.instances.length === 0 ? '未声明' : entry.instances.map(item => `${item.label}${item.environment === undefined ? '' : ` · ${item.environment}`}`).join('；') },
             { label: '业务字段', value: entry.fields === undefined || entry.fields.length === 0 ? '无' : entry.fields.map(field => field.label).join('、') }
           ] })
     ),
@@ -1164,24 +1148,9 @@ function PluginOverview(props: { readonly detail: PluginDetailView }): ReturnTyp
         ? h(Notice, { text: '当前方案没有这个插件的条目；本轮可能沿用更早的确认。', tone: 'neutral' })
         : h(DetailRows, { rows: [
             { label: '环境', value: detail.planEnvironment ?? '—' },
-            { label: '目标', value: plannedTargetsText, mono: true },
             { label: '记录显示', value: planEntry.recordVisible === false ? '隐藏' : '显示' },
             { label: '提示语', value: planEntry.hint === undefined ? '—' : planEntry.hint }
           ] })
-    ),
-    h(DetailSection, {
-      title: '实际触达实例',
-      badge: h(Badge, { text: detail.instanceArg === undefined ? '未声明参数' : detail.instances.length === 0 ? '未读取' : `${detail.instances.length} 个` })
-    },
-      detail.instanceArg === undefined
-        ? h(Notice, { text: '插件没有声明 instanceArg，不能从参数反推实例。', tone: 'neutral' })
-        : detail.instances.length === 0
-          ? h(Notice, { text: '本次调用参数里没有读到实例值；不猜。', tone: 'warning' })
-          : h(DetailRows, { rows: detail.instances.map((instance, index) => ({
-              label: `实例 ${index + 1}`,
-              value: `${instance.value} ${instance.inPlan ? '· 方案内' : '· 方案外'}`,
-              mono: true
-            })) })
     ),
     h(DetailSection, { title: '调用统计' },
       h(DetailRows, { rows: [
@@ -1244,7 +1213,6 @@ function PluginPlan(props: { readonly detail: PluginDetailView }): ReturnType<ty
         ? h(Notice, { text: '当前方案没有这个插件的条目。', tone: 'neutral' })
         : h(DetailRows, { rows: [
             { label: '环境', value: props.detail.planEnvironment ?? '—' },
-            { label: '实例', value: entry.instance?.id ?? '未指定', mono: true },
             { label: '记录显示', value: entry.recordVisible === false ? '隐藏' : '显示' },
             { label: '提示语', value: entry.hint ?? '—' }
           ] })
@@ -1270,6 +1238,8 @@ function PluginPlan(props: { readonly detail: PluginDetailView }): ReturnType<ty
 
 export interface RecordInspectorProps {
   readonly level: 'call' | 'step' | 'plugin'
+  readonly preferResult?: boolean
+  readonly navigationRevision?: number | undefined
   readonly call: { readonly call: HostCall; readonly pluginRef: PluginRef } | null
   readonly step: RoundStepView | null
   readonly plugin: PluginDetailView | null
@@ -1294,7 +1264,7 @@ export function RecordInspector(props: RecordInspectorProps): ReturnType<typeof 
       : `plugin-${props.plugin?.ref.plugin ?? 'none'}`
   const activeTab: InspectorTab = tabs.includes(tab) ? tab : 'overview'
 
-  useEffect(() => { setTab('overview') }, [key])
+  useEffect(() => { setTab(props.preferResult && props.level !== 'plugin' ? 'result' : 'overview') }, [key, props.level, props.preferResult, props.navigationRevision])
 
   const detail = (() => {
     const raw = props.detail ?? { kind: 'loading' as const }
