@@ -8,15 +8,17 @@ import { groupColor, token } from './theme.ts'
 import { METRICS, ROW_HEIGHT } from './metrics.ts'
 
 /**
- * 目录栏：搜索 + 已接入插件（按分类）+ 自动发现工具（按命名空间，可折叠）。
+ * 目录栏：搜索 + 已接入插件 + 自动发现工具（按命名空间，可折叠）。
  *
- * 设计取舍：
- *   - 分组说明（「注册过目标/字段」「未注册，按命名空间归组」）不再进可见文案，
- *     它们是实现口径，不是用户要看的信息；计数留在标题右侧。
- *   - 未注册命名空间默认折叠，只在没有已接入插件或用户主动展开时显示，
- *     避免 20+ 个命名空间把目录撑成日志。
- *   - 行内两行：插件名 + 事实（工具数/目标数）；名称行右端只放状态（已加入/预览中），
- *     状态对齐成一列，扫一眼就知道哪些在方案里。
+ * 这一版的分层只靠三样东西：字号字重、8px 光学网格、hover 底。
+ *   - 面板是唯一带描边的卡片，行不再各自描边（原来 6 个插件 = 6 个盒子套在盒子里）；
+ *   - 分区标题降为 12/500 secondary（原来 14/500 比插件名还重，层级是反的），
+ *     计数改成右端 11/400 小胶囊，和行尾对齐成一列；
+ *   - 分类签从「L2 底 + 2px 竖条」的标签块改成「4px 分组色圆点 + 12/400 secondary」，
+ *     且只在分类里真有两个以上插件时才出现——分类名和插件名重复时（工具 / 工具检索）
+ *     那一行标题只是在重复内容；
+ *   - 所有行、折叠头、分区标题共用 8px 内缩，文字左沿落在同一条 20px 线上，
+ *     计数与状态右沿落在同一条 194 线上。
  */
 
 export interface CatalogPanelProps {
@@ -30,95 +32,52 @@ export interface CatalogPanelProps {
   readonly onRow: (plugin: string) => void
 }
 
-const countStyle: CSSProperties = {
-  fontSize: 12,
-  fontWeight: METRICS.weightRegular,
-  color: token.textSecondary,
-  fontVariantNumeric: 'tabular-nums'
-}
-
-/**
- * 目录网格：窄栏 1 列，宽栏按最小 168 自动排 2–3 列。
- * 用 auto-fill 而不是 auto-fit：每个插件固定落在一个卡片轨道里，1 个和 3 个都是同一张卡片，
- * 单插件分类不会被拉成横条；空轨道保留，已排好的列不会因数量变化而跳动。
- */
-const catalogGridStyle: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))',
-  gap: '4px 8px',
-  listStyle: 'none',
-  margin: 0,
-  padding: 0
-}
-
-const sectionHeadStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  padding: '10px 8px 4px'
-}
-
-const autoSectionStyle: CSSProperties = {
-  borderTop: `${METRICS.stroke}px solid ${token.border}`,
-  marginTop: 8,
-  paddingTop: 2
-}
+/** 8px 光学网格：行、折叠头、分区标题的内缩；文字左沿因此都在同一条线上。 */
+const INSET = 8
 
 const scrollStyle: CSSProperties = {
   overflow: 'auto',
   minHeight: 0,
   flex: 1,
-  padding: '0 8px 10px'
+  padding: '0 12px 12px'
 }
 
-/**
- * 二级分类签：L2 底 + 2px 分组色竖条 + 12/500 primary，按内容收窄（不铺满整行）。
- * 目的是把「分区标题（14/500）→ 分类签（12/500）→ 插件行（13/500）」拉开三级；
- * 分类签是标签不是按钮，所以不加 hover、不加计数。
- */
-function CategoryHeader(props: { label: string; accent: string }): ReactElement {
+const listStyle: CSSProperties = {
+  listStyle: 'none',
+  margin: 0,
+  padding: 0
+}
+
+/** 分区标题右侧的计数胶囊：只有数字，11/400 mono 数字对齐，不参与正文层级。 */
+function CountPill(props: { count: number }): ReactElement {
   return h(
-    'div',
+    'span',
     {
-      role: 'heading',
-      'aria-level': 3,
       style: {
-        display: 'flex',
+        display: 'inline-flex',
         alignItems: 'center',
-        gap: 6,
-        margin: '10px 0 4px 8px',
-        padding: '3px 8px',
-        width: 'fit-content',
-        maxWidth: '100%',
-        minWidth: 0,
+        justifyContent: 'center',
+        height: 16,
+        minWidth: 16,
+        padding: '0 5px',
+        boxSizing: 'border-box',
+        borderRadius: 4,
         background: token.surfaceInset,
-        borderRadius: 'var(--ws-radius-sm)'
+        color: token.textSecondary,
+        fontSize: METRICS.fontMin,
+        lineHeight: '16px',
+        fontVariantNumeric: 'tabular-nums'
       }
     },
-    h('span', {
-      'aria-hidden': 'true',
-      style: { flex: 'none', width: 2, height: 12, borderRadius: 1, background: props.accent }
-    }),
-    h(Text, { size: 12, weight: 500, tone: 'primary', lineHeight: 16, style: { ...ellipsisStyle } }, props.label)
-  )
-}
-
-function SectionTitle(props: { label: string; count: number; level?: 2 | 3 }): ReactElement {
-  const heading = props.level === undefined
-    ? {}
-    : { role: 'heading' as const, 'aria-level': props.level }
-  return h(
-    'div',
-    { ...heading, style: { display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 } },
-    h(Text, { size: 13, weight: 500, lineHeight: 18 }, props.label),
-    h('span', { style: countStyle }, String(props.count))
+    String(props.count)
   )
 }
 
 function PanelHead(): ReactElement {
   return h(
     'div',
-    { style: { display: 'flex', alignItems: 'center', padding: '12px 14px 0', flex: 'none' } },
-    h(Text, { size: 14, weight: 500, lineHeight: 20 }, '插件目录')
+    { style: { display: 'flex', alignItems: 'center', padding: '14px 12px 0', flex: 'none' } },
+    h(Text, { size: 13, weight: 500, lineHeight: 18 }, '插件目录')
   )
 }
 
@@ -132,7 +91,7 @@ function SearchBox(props: { query: string; onQuery: (next: string) => void }): R
   }
   return h(
     'div',
-    { style: { padding: '12px 12px 10px', flex: 'none' } },
+    { style: { padding: '10px 12px 0', flex: 'none' } },
     h(
       'div',
       {
@@ -141,15 +100,15 @@ function SearchBox(props: { query: string; onQuery: (next: string) => void }): R
           position: 'relative',
           display: 'flex',
           alignItems: 'center',
-          height: 34,
+          height: 32,
           boxSizing: 'border-box',
-          borderRadius: 'var(--ws-radius-md)'
+          borderRadius: 'var(--ws-radius-sm)'
         }
       },
       h(Icon, {
         name: 'search',
         size: 14,
-        style: { position: 'absolute', left: 10, color: token.textSecondary, pointerEvents: 'none' }
+        style: { position: 'absolute', left: 9, color: token.textSecondary, pointerEvents: 'none' }
       }),
       h('input', {
         ref: inputRef,
@@ -162,8 +121,8 @@ function SearchBox(props: { query: string; onQuery: (next: string) => void }): R
           minWidth: 0,
           height: '100%',
           boxSizing: 'border-box',
-          // 左侧给图标留位，右侧给清空按钮留位；无清空时右侧仍留 10px 视觉平衡
-          padding: empty ? '0 10px 0 30px' : '0 28px 0 30px',
+          // 左侧给图标留位，右侧给清空按钮留位；无清空时右侧仍留 8px 视觉平衡
+          padding: empty ? '0 8px 0 28px' : '0 26px 0 28px',
           border: 'none',
           background: 'transparent',
           color: token.textPrimary,
@@ -182,11 +141,12 @@ function SearchBox(props: { query: string; onQuery: (next: string) => void }): R
               onClick: clear,
               style: {
                 position: 'absolute',
-                right: 4,
+                right: 3,
                 width: 24,
                 height: 24,
                 padding: 0,
                 border: 'none',
+                borderRadius: 6,
                 background: 'transparent',
                 color: token.textSecondary,
                 cursor: 'pointer',
@@ -201,7 +161,54 @@ function SearchBox(props: { query: string; onQuery: (next: string) => void }): R
   )
 }
 
-function CatalogRowList(props: {
+/** 分区标题：12/500 secondary + 右端计数。原来 14/500 比插件名重，层级是反的。 */
+function SectionHead(props: { label: string; count: number; first?: boolean }): ReactElement {
+  return h(
+    'div',
+    {
+      role: 'heading',
+      'aria-level': 2,
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 24,
+        padding: `0 ${INSET}px`,
+        marginTop: props.first === true ? 8 : 16,
+        marginBottom: 2
+      }
+    },
+    h(Text, { size: 12, weight: 500, lineHeight: 16, tone: 'secondary' }, props.label),
+    h('span', { style: { flex: 1 } }),
+    h(CountPill, { count: props.count })
+  )
+}
+
+/** 分类签：4px 分组色圆点 + 12/400 secondary。只在分类里有 ≥2 个插件时出现。 */
+function CategoryHead(props: { label: string; accent: string }): ReactElement {
+  return h(
+    'div',
+    {
+      role: 'heading',
+      'aria-level': 3,
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        height: 22,
+        padding: `0 ${INSET}px`,
+        marginTop: 6
+      }
+    },
+    h('span', {
+      'aria-hidden': 'true',
+      style: { flex: 'none', width: 4, height: 4, borderRadius: 2, background: props.accent }
+    }),
+    h(Text, { size: 12, tone: 'secondary', lineHeight: 16, style: { ...ellipsisStyle } }, props.label)
+  )
+}
+
+function RowList(props: {
   entries: readonly CatalogEntry[]
   joined: ReadonlySet<string>
   preview: string | null
@@ -216,7 +223,7 @@ function CatalogRowList(props: {
     {
       role: 'list',
       ...(props.id === undefined ? {} : { id: props.id }),
-      style: { ...catalogGridStyle, ...props.style }
+      style: { ...listStyle, ...props.style }
     },
     props.entries.map(entry => h(CatalogRow, {
       key: entry.plugin,
@@ -233,10 +240,19 @@ function CatalogRowList(props: {
 function CatalogEmpty(props: { searching: boolean }): ReactElement {
   return h(
     'div',
-    { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '28px 12px' } },
-    h(Icon, { name: 'search', size: 16, style: { color: token.textSecondary } }),
-    h(Text, { size: 12, tone: 'secondary' }, props.searching ? '没有匹配的插件' : '还没有可用的插件'),
-    h(Text, { size: 12, tone: 'secondary' },
+    {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 4,
+        padding: '32px 12px'
+      }
+    },
+    h(Icon, { name: 'search', size: 16, style: { color: token.textSecondary, marginBottom: 4 } }),
+    h(Text, { size: 12, lineHeight: 18, tone: 'secondary' },
+      props.searching ? '没有匹配的插件' : '还没有可用的插件'),
+    h(Text, { size: 12, lineHeight: 18, tone: 'secondary' },
       props.searching ? '换个关键词试试' : '接入插件后会出现在目录里')
   )
 }
@@ -244,50 +260,39 @@ function CatalogEmpty(props: { searching: boolean }): ReactElement {
 function RegisteredSection(props: {
   groups: readonly CatalogCategoryGroup[]
   count: number
-  searching: boolean
   joined: ReadonlySet<string>
   preview: string | null
   mobile: boolean
   rowHeight: number
   onRow: (plugin: string) => void
 }): ReactElement {
+  // 分类名常常就是插件名（数据 / 数据库、可视化 / 可视化）；只给一个插件挂分类签等于重复内容。
+  // 因此分类签只在分类里真有 ≥2 个插件时出现，其余行直接顺着往下排。
   return h(
     'section',
-    { 'aria-label': '已接入插件', style: { padding: '0 0 2px' } },
-    h(
-      'div',
-      { style: sectionHeadStyle },
-      h(SectionTitle, { label: '已接入插件', count: props.count, level: 2 })
-    ),
-    props.count === 0
-      ? h(
-          'div',
-          { style: { padding: '2px 8px 8px' } },
-          h(Text, { size: 12, tone: 'secondary' },
-            props.searching ? '没有匹配的已接入插件' : '还没有插件注册')
-        )
-      : h(
-          'div',
-          {},
-          props.groups.map(group =>
-            h(
-              'div',
-              { key: group.category, style: { padding: '0 0 2px' } },
-              h(CategoryHeader, {
-                label: group.category,
-                accent: groupColor[group.entries[0]?.group ?? 'tool']
-              }),
-              h(CatalogRowList, {
-                entries: group.entries,
-                joined: props.joined,
-                preview: props.preview,
-                mobile: props.mobile,
-                rowHeight: props.rowHeight,
-                onRow: props.onRow
-              })
-            )
-          )
-        )
+    { 'aria-label': '已接入插件' },
+    h(SectionHead, { label: '已接入插件', count: props.count, first: true }),
+    props.groups.map((group, index) => {
+      const labelled = group.entries.length > 1
+      return h(
+        'div',
+        { key: group.category, style: index === 0 || !labelled ? undefined : { marginTop: 2 } },
+        labelled
+          ? h(CategoryHead, {
+              label: group.category,
+              accent: groupColor[group.entries[0]?.group ?? 'tool']
+            })
+          : null,
+        h(RowList, {
+          entries: group.entries,
+          joined: props.joined,
+          preview: props.preview,
+          mobile: props.mobile,
+          rowHeight: props.rowHeight,
+          onRow: props.onRow
+        })
+      )
+    })
   )
 }
 
@@ -295,6 +300,7 @@ function AutoSection(props: {
   entries: readonly CatalogEntry[]
   open: boolean
   onToggle: () => void
+  first: boolean
   joined: ReadonlySet<string>
   preview: string | null
   mobile: boolean
@@ -304,7 +310,7 @@ function AutoSection(props: {
   const listId = useId()
   return h(
     'section',
-    { 'aria-label': '自动发现工具', style: autoSectionStyle },
+    { 'aria-label': '自动发现工具', style: { marginTop: props.first ? 4 : 0 } },
     h(
       'button',
       {
@@ -316,31 +322,34 @@ function AutoSection(props: {
         style: {
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 8,
           width: '100%',
-          height: 36,
-          padding: '0 8px',
+          height: 30,
+          padding: `0 ${INSET}px`,
+          boxSizing: 'border-box',
           border: 'none',
-          borderRadius: 'var(--ws-radius-md)',
+          borderRadius: 'var(--ws-radius-sm)',
           cursor: 'pointer',
           textAlign: 'left',
           outlineOffset: -2
         }
       },
-      h(SectionTitle, { label: '自动发现工具', count: props.entries.length }),
+      h(Text, { size: 12, weight: 500, lineHeight: 16, tone: 'secondary' }, '自动发现工具'),
       h('span', { style: { flex: 1 } }),
+      h(CountPill, { count: props.entries.length }),
       h(Icon, {
         name: 'chevron',
         size: 12,
         style: {
           color: token.textSecondary,
+          // 旋转是状态指示，瞬时完成，不做 transition（避免缩放/位移动画）
           transform: props.open ? 'rotate(90deg)' : 'rotate(0deg)',
           transition: 'none'
         }
       })
     ),
     // 列表常驻 DOM：aria-controls 指向的节点必须存在；折叠时 display:none 同时移出 Tab 序
-    h(CatalogRowList, {
+    h(RowList, {
       id: listId,
       entries: props.entries,
       joined: props.joined,
@@ -348,7 +357,7 @@ function AutoSection(props: {
       mobile: props.mobile,
       rowHeight: props.rowHeight,
       onRow: props.onRow,
-      style: { paddingTop: 2, display: props.open ? 'grid' : 'none' }
+      style: { display: props.open ? 'block' : 'none' }
     })
   )
 }
@@ -388,22 +397,34 @@ export function CatalogPanel(props: CatalogPanelProps): ReactElement {
         : h(
             'div',
             {},
-            h(RegisteredSection, {
-              groups: props.registered,
-              count: registeredCount,
-              searching,
-              joined: props.joined,
-              preview: props.preview,
-              mobile: props.mobile,
-              rowHeight,
-              onRow: props.onRow
-            }),
+            registeredCount === 0
+              ? null
+              : h(RegisteredSection, {
+                  groups: props.registered,
+                  count: registeredCount,
+                  joined: props.joined,
+                  preview: props.preview,
+                  mobile: props.mobile,
+                  rowHeight,
+                  onRow: props.onRow
+                }),
+            props.auto.length === 0
+              ? null
+              : h('div', {
+                  'aria-hidden': 'true',
+                  style: {
+                    height: METRICS.stroke,
+                    margin: registeredCount === 0 ? '0' : '12px 8px 0',
+                    background: token.border
+                  }
+                }),
             props.auto.length === 0
               ? null
               : h(AutoSection, {
                   entries: props.auto,
                   open,
                   onToggle: toggleAuto,
+                  first: registeredCount === 0,
                   joined: props.joined,
                   preview: props.preview,
                   mobile: props.mobile,

@@ -1,5 +1,5 @@
 /**
- * 预设页：把目录里的插件拖成一张画布，配实例/只读/决策提示，确认成方案。
+ * 预设页：把目录里的插件拖成一张画布，配业务参数与决策提示，确认成方案。
  *
  * 数据：目录来自 `GET /plugins/workset/catalog`（正式注册优先，其次自动发现）；
  * 已确认部分来自 `GET /plugins/workset/state`；写入只走 `POST /plugins/workset/confirm`。
@@ -7,12 +7,13 @@
  */
 import { createElement as h, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
+import { worksetDestination } from '../action-card.ts'
 import type { WorksetView } from './view-tabs.ts'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
 import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
-import { HINT_LIMIT, type WorksetPlanFieldValue, type WorksetPlanInstance } from '../workset/types.ts'
+import { HINT_LIMIT, type WorksetPlanFieldValue } from '../workset/types.ts'
 import { validateFieldValues } from '../workset/entries.ts'
 import {
   CanvasBlock,
@@ -33,12 +34,12 @@ import {
   loadTemplates,
   saveTemplate,
   templateSummary,
+  builtinTemplates,
   type TemplateIssue,
   type TemplateList,
   type TemplateSnapshot,
   type WorksetTemplate
 } from './templates.ts'
-import { defaultTargets, targetOptions, targetSummary } from './targets.ts'
 import { skipLinkProps, skipLinks, Icon } from './ui/primitives.ts'
 import {
   canUndo,
@@ -61,8 +62,6 @@ interface PlanPayload {
     readonly injectedTools: readonly string[]
     readonly entries: readonly {
       plugin: string
-      instance?: { id: string; children?: readonly string[] }
-      instances?: readonly { id: string; children?: readonly string[] }[]
       hint?: string
       fields?: Readonly<Record<string, WorksetPlanFieldValue>>
       recordVisible?: boolean
@@ -73,7 +72,6 @@ interface PlanPayload {
 
 interface DraftEntry {
   readonly plugin: string
-  readonly targets: readonly WorksetPlanInstance[]
   readonly hint: string
   readonly fields: Readonly<Record<string, WorksetPlanFieldValue>>
   readonly recordVisible: boolean
@@ -303,10 +301,6 @@ function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
   if (plan === null) return []
   return plan.entries.map(entry => ({
     plugin: entry.plugin,
-    targets: (entry.instances ?? (entry.instance === undefined ? [] : [entry.instance])).map(target => ({
-      id: target.id,
-      children: [...(target.children ?? [])],
-    })),
     hint: entry.hint ?? '',
     fields: entry.fields ?? {},
     recordVisible: entry.recordVisible !== false,
@@ -346,6 +340,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const [canvasWidth, setCanvasWidth] = useState(0)
   // 点阵铺满可见画布：高度不再只跟内容走，否则下方会露出一块没有点阵的空白
   const [canvasHeight, setCanvasHeight] = useState(0)
+  const handledTemplateRequest = useRef<string | undefined>(undefined)
   const [templateMode, setTemplateMode] = useState<TemplatePanelMode | 'closed'>('closed')
   const [templateList, setTemplateList] = useState<TemplateList | null>(null)
   const [templateLoading, setTemplateLoading] = useState(false)
@@ -441,10 +436,8 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const add = (plugin: string): void => {
     if (joined.has(plugin)) return
     const catalog = entries.find(entry => entry.plugin === plugin) ?? null
-    const targets = defaultTargets(targetOptions(catalog))
     commit([...draft, {
       plugin,
-      targets,
       hint: '',
       fields: defaultFields(catalog?.fields),
       recordVisible: true,
@@ -473,7 +466,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     setPreview(next.preview)
   }
 
-  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'targets' | 'hint' | 'fields' | 'recordVisible'>>): void => {
+  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'hint' | 'fields' | 'recordVisible'>>): void => {
     setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
   }
 
@@ -518,12 +511,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           environment: ENV,
           entries: draft.map(item => ({
             plugin: item.plugin,
-            ...(item.targets.length === 0 ? {} : {
-              instances: item.targets.map(target => ({
-                id: target.id,
-                ...(target.children === undefined || target.children.length === 0 ? {} : { children: target.children }),
-              })),
-            }),
             ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
             ...(Object.keys(item.fields).length === 0 ? {} : { fields: item.fields }),
             ...(item.recordVisible ? {} : { recordVisible: false }),
@@ -564,7 +551,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     environment: ENV,
     entries: draft.map(item => ({
       plugin: item.plugin,
-      instances: item.targets,
       ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
       recordVisible: item.recordVisible,
       fields: item.fields,
@@ -595,6 +581,15 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     setTemplateError(null)
     setTemplateMode('save')
   }
+
+  const templateRequest = worksetDestination(props.navigation?.params) === 'template'
+    ? `${sessionId}:${props.navigation?.revision ?? 0}`
+    : undefined
+  useEffect(() => {
+    if (loading || error !== null || templateRequest === undefined || handledTemplateRequest.current === templateRequest) return
+    handledTemplateRequest.current = templateRequest
+    openSaveTemplate()
+  }, [loading, error, templateRequest, draft.length])
 
   const saveCurrentTemplate = async (): Promise<void> => {
     if (templateName.trim() === '' || templateLoading) return
@@ -655,7 +650,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     }
   }
 
-  // 第一行右侧：方案级操作（模板）→ 分隔 → 目标环境。环境只有一个且不可改，压成 160 宽。
+  // 第一行右侧：方案级操作（模板）→ 分隔 → 执行环境。环境只有一个且不可改，压成 160 宽。
   const headerActions = h(
     'div',
     { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 'none' } },
@@ -683,7 +678,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           h(Text, { size: 12, tone: 'secondary' }, '环境'),
           h('span', { style: { width: 160 }, title: '宿主只提供本机环境' },
             h(Select, {
-              label: '目标环境',
+              label: '执行环境',
               placeholder: '选择环境',
               value: ENV.id,
               width: '100%',
@@ -771,7 +766,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           y: pos.y,
           selected: selected === item.plugin,
           state: 'normal',
-          instanceId: targetSummary(item.targets, targetOptions(entry)),
           // 「提示未生效」写后读回未接入（D-HINT-ECHO），不传 hintIneffective：恒不显示标记
           onSelect: (plugin: string) => { setSelected(plugin); setPreview(null) },
           onRemove: (plugin: string) => remove(plugin)
@@ -789,8 +783,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   )
 
   const inspectorEntry = selectedEntry ?? previewEntry
-  const inspectorTargetOptions = targetOptions(inspectorEntry)
-  const inspectorTargetInvalid = selectedDraft?.targets.some(target => !inspectorTargetOptions.some(option => option.value === target.id)) ?? false
 
   const inspector = h(
     'div',
@@ -810,19 +802,15 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     },
     h(Inspector, {
       entry: inspectorEntry,
-      instanceOptions: inspectorTargetOptions,
-      instanceId: selectedDraft?.targets[0]?.id ?? null,
-      targets: selectedDraft?.targets,
-      instanceInvalid: inspectorTargetInvalid,
-      environmentUnreachable: false,
       hint: selectedDraft?.hint ?? '',
       fields: (selectedEntry ?? previewEntry)?.fields ?? [],
+      groups: (selectedEntry ?? previewEntry)?.groups,
       fieldValues: selectedDraft?.fields ?? defaultFields((selectedEntry ?? previewEntry)?.fields),
       recordVisible: selectedDraft?.recordVisible ?? true,
       frozen: inspectorFrozen({ selected, preview }, saving),
       preview: preview !== null && selected === null,
-      onInstanceChange: (id: string) => { if (selected !== null) update(selected, { targets: [{ id, children: [] }] }) },
-      onTargetsChange: (next) => { if (selected !== null) update(selected, { targets: next }) },
+      // 桌面三栏里检查器自己滚动，面板头吸顶；移动端贴在页尾，吸顶会顶到宿主页头。
+      stickyHeader: !mobile,
       onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) },
       onFieldChange: (key: string, value: WorksetPlanFieldValue | undefined) => {
         if (selected === null) return
@@ -874,6 +862,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       ? h(TemplateDialog, {
           mode: templateMode,
           list: templateList,
+          builtins: builtinTemplates(ENV),
           loading: templateLoading,
           error: templateError,
           name: templateName,

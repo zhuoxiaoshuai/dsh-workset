@@ -23,6 +23,7 @@ export type IconName =
   | 'lock'
   | 'eye'
   | 'plus'
+  | 'minus'
   | 'grip'
   | 'chevron'
   | 'search'
@@ -99,6 +100,7 @@ const PATHS: Record<IconName, (string | { d: string; fill?: boolean; dash?: stri
     { d: 'M8 6.2a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 0 0 0-3.6z' }
   ],
   plus: [{ d: 'M8 3.5v9M3.5 8h9' }],
+  minus: [{ d: 'M3.5 8h9' }],
   /** 6 点 grip */
   grip: [
     { d: 'M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01' }

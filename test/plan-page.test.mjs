@@ -127,23 +127,26 @@ test('自动发现项不伪装成已注册：未接入行保留焦点和 aria-di
   assert.match(markup, /未接入/)
 })
 
-test('目录行在 1 个和多个插件时都按同一张卡片渲染', () => {
-  const base = { query: '', onQuery: () => {}, auto: [], joined: new Set(), preview: null, mobile: false, onRow: () => {} }
-  const one = renderToStaticMarkup(h(CatalogPanel, {
-    ...base, registered: groupCatalogByCategory([panelEntry()])
+test('目录只有面板一道描边；分类签只在分类内有两个以上插件时出现', () => {
+  const render = registered => renderToStaticMarkup(h(CatalogPanel, {
+    query: '', onQuery: () => {}, auto: [], joined: new Set(), preview: null, mobile: false, onRow: () => {},
+    registered: groupCatalogByCategory(registered)
   }))
-  const many = renderToStaticMarkup(h(CatalogPanel, {
-    ...base,
-    registered: groupCatalogByCategory([
-      panelEntry(),
-      panelEntry({ plugin: 'dsh-tool-search', group: '工具', label: '工具检索', category: 'tool', order: 50, tools: ['tool_search'] })
-    ])
-  }))
-  for (const markup of [one, many]) {
-    assert.match(markup, /插件目录/)
-    assert.match(markup, /auto-fill/)
-    assert.match(markup, /border:0\.5px solid/)
-  }
+
+  const one = render([panelEntry()])
+  assert.match(one, /插件目录/)
+  // 面板 0.5px 描边是全栏唯一一道：目录行不再各自套盒子
+  assert.equal((one.match(/border:0\.5px solid/g) ?? []).length, 1)
+  // 单插件分类的标题会和插件名重复，因此不画分类签
+  assert.equal(one.includes('aria-level="3"'), false)
+  assert.match(one, /已接入插件/)
+
+  const many = render([
+    panelEntry(),
+    panelEntry({ plugin: 'dsh-visualization', group: '数据', label: '可视化', category: '数据', order: 60, tools: ['chart_render'] })
+  ])
+  assert.match(many, /aria-level="3"/)
+  assert.match(many, /数据/)
 })
 
 test('搜索无结果时给空状态，不渲染空的分组标题', () => {
@@ -166,7 +169,7 @@ test('预设页出三栏骨架与页头口径', () => {
   assert.match(markup, /工作集/)
   assert.match(markup, /执行记录/)
   assert.match(markup, /预设/)
-  assert.match(markup, /目标环境/)
+  assert.match(markup, /执行环境/)
   assert.match(markup, /本机/)
   assert.match(markup, /确认并开始/)
 })

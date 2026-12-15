@@ -22,6 +22,9 @@ import { ResultView } from '../src/client/ui/result-view.ts'
 import { ResultBlockList, resultCopyText } from '../src/client/ui/result-block.ts'
 import { ResultOverlay } from '../src/client/ui/result-overlay.ts'
 import { Inspector } from '../src/client/ui/plan-inspector.ts'
+import { FieldControls } from '../src/client/ui/field-controls.ts'
+import { chipWindow, expandedAfterCheck, toggleTreeValue, visibleRows } from '../src/client/ui/tree-select.ts'
+import { indexFieldOptions, treeSelectionOf } from '../src/workset/entries.ts'
 import { themeVars, token } from '../src/client/ui/theme.ts'
 
 const ref = { plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database' }
@@ -183,8 +186,8 @@ test('plugin inspector exposes plugin, calls and plan tabs', () => {
   const plugin = {
     ref,
     turn: 1,
-    entry: { ...dbEntry, instanceArg: 'connection', fields: [{ key: 'table', label: '数据表', type: 'text', required: true }] },
-    planEntry: { plugin: 'dsh-database', instance: { id: 'conn-1' }, fields: { table: 'users' }, recordVisible: false, hint: '只查不写' },
+    entry: { ...dbEntry, fields: [{ key: 'table', label: '数据表', type: 'text', required: true }] },
+    planEntry: { plugin: 'dsh-database', fields: { table: 'users' }, recordVisible: false, hint: '只查不写' },
     planRevision: 3,
     planEnvironment: '本机',
     totals: { calls: 2, failed: 1, blocked: 0, interrupted: 0, running: 0, durationMs: 500 },
@@ -195,9 +198,7 @@ test('plugin inspector exposes plugin, calls and plan tabs', () => {
     }],
     calls: [],
     longest: { seq: 6, step: 1, tool: 'database_query', status: 'failed', durationMs: 300 },
-    actualTools: ['database_query'],
-    instances: [{ value: 'conn-1', inPlan: true }],
-    instanceArg: 'connection'
+    actualTools: ['database_query']
   }
   const markup = render(h(RecordInspector, {
     level: 'plugin', call: null, step: null, plugin, mobile: false, resolve: () => ref, onRetry: () => {}
@@ -208,7 +209,8 @@ test('plugin inspector exposes plugin, calls and plan tabs', () => {
   assert.match(markup, /方案/)
   assert.match(markup, /插件身份/)
   assert.match(markup, /只查不写/)
-  assert.match(markup, /conn-1/)
+  // 「目标」不再是工作集维度：插件概览只讲身份、声明、方案绑定与统计。
+  assert.equal(/目标/.test(markup), false)
 })
 
 test('typed result cards render terminal and search shapes', () => {
@@ -341,22 +343,22 @@ test('themeVars exposes radiusSm mapped to host token', () => {
 
 const dbEntry = {
   plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database',
-  tools: ['database_query'], instances: [], registered: true, available: true
+  tools: ['database_query'], fields: [], registered: true, available: true
 }
 
 test('error copy does not use state-error as text color', () => {
   const block = render(h(CanvasBlock, {
-    entry: dbEntry, x: 24, y: 24, selected: false, state: 'instance-invalid',
-    instanceId: 'order-test-mysql', onSelect: () => {}, onRemove: () => {}
+    entry: dbEntry, x: 24, y: 24, selected: false, state: 'plugin-unavailable',
+    onSelect: () => {}, onRemove: () => {}
   }))
-  assert.match(block, /目标失效 · 重选/)
+  assert.match(block, /插件不可用/)
   assert.equal(/color:var\(--ws-state-error\)/.test(block), false)
 
   const select = render(h(Select, {
-    options: [], value: null, onChange: () => {}, label: '实例', placeholder: '选择实例',
-    invalid: true, errorText: '实例已失效，请重选'
+    options: [], value: null, onChange: () => {}, label: '环境', placeholder: '选择环境',
+    invalid: true, errorText: '环境已失效，请重选'
   }))
-  assert.match(select, /实例已失效，请重选/)
+  assert.match(select, /环境已失效，请重选/)
   assert.match(select, /role="alert"/)
   assert.equal(/color:var\(--ws-state-error\)/.test(select), false)
 
@@ -367,28 +369,23 @@ test('error copy does not use state-error as text color', () => {
   assert.equal(/color:var\(--ws-state-error\)/.test(params), false)
 
   const inspector = render(h(Inspector, {
-    entry: dbEntry, instanceOptions: [], instanceId: null, instanceInvalid: false,
-    environmentUnreachable: false, hint: 'x'.repeat(201), frozen: false
+    entry: dbEntry, hint: 'x'.repeat(201), frozen: false, onHintChange: () => {}
   }))
   assert.match(inspector, /超出 1 字，无法确认/)
   assert.equal(/color:var\(--ws-state-error\)/.test(inspector), false)
 })
 
-test('block tells the user how many targets are available when none is selected', () => {
-  const entry = {
-    ...dbEntry,
-    targetRegistered: true,
-    instances: Array.from({ length: 9 }, (_, index) => ({ id: `conn-${index}`, label: `连接 ${index}` }))
-  }
+test('block keeps a single labelled tool-count fact row', () => {
+  const entry = { ...dbEntry, tools: ['database_query', 'database_tables', 'database_catalog'] }
   const block = render(h(CanvasBlock, {
     entry, x: 24, y: 24, selected: false, state: 'normal',
-    instanceId: null, onSelect: () => {}, onRemove: () => {}
+    onSelect: () => {}, onRemove: () => {}
   }))
-  assert.match(block, /未选 · 9 个可选/)
-  // 目标 / 工具两行成表：标签在左列，数字带单位，避免「9」「18」两个裸数字并排
-  assert.match(block, /目标/)
+  // 标签在左列、数字带单位，避免两个裸数字并排
   assert.match(block, /工具/)
-  assert.equal(/无目标选项/.test(block), false)
+  assert.match(block, /3 个/)
+  // 目标不再是工作集维度：方块上不再有「目标」行或目标数
+  assert.equal(/目标/.test(block), false)
 })
 
 test('inspector renders plugin-declared business fields and the record switch', () => {
@@ -400,10 +397,6 @@ test('inspector renders plugin-declared business fields and the record switch', 
   ]
   const html = render(h(Inspector, {
     entry: dbEntry,
-    instanceOptions: [],
-    instanceId: null,
-    instanceInvalid: false,
-    environmentUnreachable: false,
     hint: '',
     fields,
     fieldValues: { limit: 200, publish: 'workbench', brief: true },
@@ -421,34 +414,194 @@ test('inspector renders plugin-declared business fields and the record switch', 
   assert.match(html, /aria-checked="false"/)
 })
 
-test('inspector renders multi-target selection and per-target database section', () => {
-  const entry = {
-    ...dbEntry,
-    instances: [
-      { id: 'c1', label: '订单库 · SIT', environment: 'sit', children: [{ id: 'orders', label: 'orders' }] },
-      { id: 'c2', label: '用户库 · UAT', environment: 'uat' },
-    ]
-  }
-  const html = render(h(Inspector, {
-    entry,
-    instanceOptions: [
-      { value: 'c1', label: '订单库 · SIT', sub: 'SIT', children: [{ value: 'orders', label: 'orders' }] },
-      { value: 'c2', label: '用户库 · UAT', sub: 'UAT' },
-    ],
-    instanceId: null,
-    targets: [{ id: 'c1', children: ['orders'] }],
-    instanceInvalid: false,
-    environmentUnreachable: false,
-    hint: '',
-    frozen: false,
-    onInstanceChange: () => {},
-    onTargetsChange: () => {}
+test('tree multi-select renders branches collapsed with tri-state checks', () => {
+  const html = render(h(FieldControls, {
+    fields: [{
+      key: 'tables',
+      label: '数据表',
+      type: 'tree-multi-select',
+      options: [
+        {
+          value: 'c1',
+          label: '订单库',
+          children: [
+            { value: 'orders', label: 'orders' },
+            { value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] },
+          ],
+        },
+        { value: 'c2', label: '用户库' },
+      ],
+    }],
+    values: { tables: ['users'] },
+    disabled: false,
+    onChange: () => {}
   }))
-  // 多选能力写在段标题右侧的摘要里（"9 个可选 · 可多选"），不再单起一行说明
-  assert.match(html, /可多选/)
-  assert.match(html, /订单库 · SIT 的数据库/)
-  assert.match(html, /aria-label="订单库 · SIT 的数据库"/)
-  assert.match(html, />orders</)
+  assert.match(html, /数据表/)
+  assert.match(html, /role="checkbox"/)
+  // 深层 users 被勾住，但父项没展开：父项显示半选，且不渲染 users 这一行。
+  assert.match(html, /aria-checked="mixed"/)
+  assert.match(html, /aria-expanded="false"/)
+  // 深层 users 只在 chips 里出现，树里没有它的行。
+  assert.doesNotMatch(html, /aria-label="订单库 \/ 库1 \/ users"/)
+  assert.match(html, /已选 1 项/)
+  assert.match(html, /清空/)
+  assert.doesNotMatch(html, /刷新/)
+})
+
+test('tree starts fully collapsed and only checks expand a node', () => {
+  const options = [{
+    value: 'c1',
+    label: '订单库',
+    children: [
+      { value: 'orders', label: 'orders' },
+      { value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] },
+    ],
+  }, { value: 'c2', label: '用户库' }]
+  const collapsed = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', options }],
+    values: {},
+    disabled: false,
+    onChange: () => {}
+  }))
+  // 没有已选值时全收起：深层节点一个都不渲染，根行都是收起态。
+  assert.match(collapsed, /订单库/)
+  assert.match(collapsed, /用户库/)
+  assert.doesNotMatch(collapsed, /库1/)
+  assert.doesNotMatch(collapsed, /users/)
+  assert.match(collapsed, /aria-expanded="false"/)
+
+  // 单选树选中深层节点也不自动展开：值留在 chips/计数里，树保持收起。
+  const single = render(h(FieldControls, {
+    fields: [{ key: 'table', label: '数据表', type: 'tree-select', options }],
+    values: { table: 'users' },
+    disabled: false,
+    onChange: () => {}
+  }))
+  assert.doesNotMatch(single, /aria-label="订单库 \/ 库1 \/ users"/)
+  assert.match(single, /aria-expanded="false"/)
+  assert.match(single, /data-ws-chips/)
+  assert.match(single, /users/)
+})
+
+test('checking a node expands it; unchecking or collapsing never re-expands', () => {
+  // 勾上：expanded 加这一项（这是唯一会自动展开的情形）。
+  const checkedParent = expandedAfterCheck(new Set(), 'c1', ['c1'])
+  assert.deepEqual([...checkedParent], ['c1'])
+  // 取消勾选：展开状态不动，也不会自动收起。
+  assert.deepEqual([...expandedAfterCheck(new Set(['c1']), 'c1', [])], ['c1'])
+  // 勾上子项也记进 expanded，但叶子没有子项，可见行不变。
+  assert.deepEqual([...expandedAfterCheck(new Set(), 'orders', ['orders'])], ['orders'])
+  // 点子项导致父项散开（值里没有父项）：不展开父项。
+  assert.deepEqual([...expandedAfterCheck(new Set(), 'c1', ['orders'])], [])
+})
+
+test('manual expand and collapse only changes visibility, never the value', () => {
+  const options = [{
+    value: 'c1',
+    label: '订单库',
+    children: [{ value: 'orders', label: 'orders' }, { value: 'users', label: 'users' }],
+  }]
+  const index = indexFieldOptions(options)
+  const labels = rows => rows.map(node => node.value)
+  const selected = new Set(['c1'])
+  const { checked } = treeSelectionOf(index, selected)
+
+  // 首次渲染：只有根。
+  assert.deepEqual(labels(visibleRows(index, new Set(), 'all', '', checked, selected)), ['c1'])
+  // 勾上后自动展开一层（组件在点击时把 c1 加进 expanded）。
+  assert.deepEqual(labels(visibleRows(index, new Set(['c1']), 'all', '', checked, selected)), ['c1', 'orders', 'users'])
+  // 勾完再手动收起：子项隐藏，但值还在（checked 不影响可见行计算）。
+  assert.deepEqual(labels(visibleRows(index, new Set(), 'all', '', checked, selected)), ['c1'])
+  const collapsed = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', options }],
+    values: { tables: ['c1', 'orders'] },
+    disabled: false,
+    onChange: () => {}
+  }))
+  // 收起态下不自动展开回来：子项行不渲染，值照旧列在 chips 与计数里。
+  assert.doesNotMatch(collapsed, /aria-label="订单库 \/ users"/)
+  assert.match(collapsed, /aria-expanded="false"/)
+  assert.match(collapsed, /已选 2 项/)
+})
+
+test('tree values stay literal: no collapsing, children can be dropped one by one', () => {
+  const options = [
+    { value: 'c1', label: '订单库', children: [
+      { value: 'orders', label: 'orders' },
+      { value: 'users', label: 'users' },
+    ]},
+    { value: 'c2', label: '用户库' },
+  ]
+  // 选子项：值就是这一项，不补父项。
+  assert.deepEqual(toggleTreeValue(options, [], 'orders'), ['orders'])
+  // 两个子项都选：仍是两项，不收敛成父项。
+  assert.deepEqual(toggleTreeValue(options, ['orders'], 'users'), ['orders', 'users'])
+  // 选父项：值里只有父项，子项显示上跟随（treeSelectionOf）。
+  assert.deepEqual(toggleTreeValue(options, [], 'c1'), ['c1'])
+  const index = indexFieldOptions(options)
+  const implied = treeSelectionOf(index, new Set(['c1']))
+  assert.deepEqual([...implied.checked], ['c1', 'orders', 'users'])
+  assert.deepEqual([...implied.partial], [])
+  // 父 + 一个显式子项同时存在，是合法组合（先点子项、再点父项）。
+  assert.deepEqual(toggleTreeValue(options, ['orders'], 'c1'), ['c1', 'orders'])
+  // 勾父项后单独取消一个子项 → 父 + 其余子。
+  assert.deepEqual(toggleTreeValue(options, ['c1'], 'orders'), ['c1', 'users'])
+  // 取消父项后子项保留。
+  assert.deepEqual(toggleTreeValue(options, ['c1', 'users'], 'c1'), ['users'])
+})
+
+test('grouping nodes are not toggleable and never enter the value', () => {
+  const grouped = [{ value: 'g', label: '分组', selectable: false, children: [{ value: 'x', label: 'x' }] }]
+  assert.deepEqual(toggleTreeValue(grouped, [], 'g'), [])
+  assert.deepEqual(toggleTreeValue(grouped, ['x'], 'g'), ['x'])
+})
+
+test('chips collapse past the preview count instead of truncating', () => {
+  const many = Array.from({ length: 20 }, (_, index) => `v${index}`)
+  assert.deepEqual(chipWindow(many, false).shown.length, 12)
+  assert.equal(chipWindow(many, false).extra, 8)
+  assert.deepEqual(chipWindow(many, true).shown.length, 20)
+  assert.equal(chipWindow(many, true).extra, 0)
+  assert.deepEqual(chipWindow(['a', 'b'], false), { shown: ['a', 'b'], extra: 0 })
+
+  const options = many.map(value => ({ value, label: value }))
+  const html = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', options }],
+    values: { tables: many },
+    disabled: false,
+    onChange: () => {}
+  }))
+  assert.match(html, /还有 8 项/)
+  assert.equal((html.match(/aria-label="移除 /g) ?? []).length, 12)
+})
+
+test('dynamic tree field renders loading state and a refresh control', () => {
+  const html = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', dynamicOptions: true }],
+    values: {},
+    disabled: false,
+    plugin: 'demo',
+    onChange: () => {}
+  }))
+  assert.match(html, /正在读取选项/)
+  assert.match(html, /刷新中/)
+  assert.match(html, /刷新「数据表」选项/)
+})
+
+test('inspector has no target section and keeps the business-parameter one', () => {
+  // 连接一类的范围由插件用自己的字段表达：检查器里不应再有「目标」段，也不再按目标分节。
+  const html = render(h(Inspector, {
+    entry: dbEntry,
+    hint: '',
+    fields: [{ key: 'scope', label: '连接与库', type: 'text' }],
+    fieldValues: { scope: 'orders' },
+    frozen: false,
+    onFieldChange: () => {}
+  }))
+  assert.match(html, /业务参数/)
+  assert.match(html, /连接与库/)
+  assert.equal(/目标/.test(html), false)
+  assert.equal(/实例/.test(html), false)
 })
 
 test('inspector tabs wire controls to tabpanel', () => {
@@ -572,4 +725,120 @@ test('postNoContent maps non-2xx statuses to host error codes', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('single-select tree puts a radio on every level and stays collapsed by default', () => {
+  const html = render(h(FieldControls, {
+    fields: [{
+      key: 'table', label: '数据表', type: 'tree-select',
+      options: [{
+        value: 'c1', label: '订单库',
+        children: [
+          { value: 'orders', label: 'orders' },
+          { value: 'users', label: 'users' },
+        ],
+      }],
+    }],
+    values: { table: 'orders' },
+    disabled: false,
+    onChange: () => {},
+  }))
+  // 单选树根是 radiogroup；父节点既能展开（aria-expanded），也能被选中（radio）。
+  assert.match(html, /role="radiogroup"/)
+  assert.match(html, /aria-expanded=/)
+  assert.match(html, /role="radio"/)
+  assert.match(html, /aria-label="订单库"/)
+  // 收起态不渲染子行，但已选值仍在底部显示完整路径。
+  assert.doesNotMatch(html, /aria-label="订单库 \/ orders"/)
+  assert.match(html, /已选 订单库 \/ orders/)
+  assert.match(html, /清空/)
+})
+
+test('field groups render as section cards with titles, descriptions and two-column layout', () => {
+  const groups = [
+    { key: 'base', label: '基础', description: '连接与模式', order: 1 },
+    { key: 'extra', label: '高级', columns: 2, order: 2 },
+  ]
+  const html = render(h(FieldControls, {
+    fields: [
+      { key: 'name', label: '名称', type: 'text', group: 'base' },
+      { key: 'mode', label: '模式', type: 'select', group: 'extra', options: [{ value: 'a', label: 'A' }] },
+      { key: 'note', label: '备注', type: 'text' },
+    ],
+    groups,
+    values: {},
+    disabled: false,
+    onChange: () => {},
+  }))
+  assert.match(html, /data-ws-group="base"/)
+  assert.match(html, /基础/)
+  assert.match(html, /连接与模式/)
+  assert.match(html, /data-ws-group="extra"/)
+  // columns:2 的组内出两列网格。
+  assert.match(html, /grid-template-columns:1fr 1fr/)
+  // 未分组字段不进任何卡片：备注控件仍留在面板里。
+  assert.match(html, /备注/)
+})
+
+test('selected chips expose remove labels and collapse past the preview count', () => {
+  const many = Array.from({ length: 25 }, (_, index) => ({ value: `t${index}`, label: `表${index}` }))
+  const html = render(h(FieldControls, {
+    fields: [{
+      key: 'tables', label: '数据表', type: 'tree-multi-select',
+      options: [{ value: 'db1', label: '库1', children: many }],
+    }],
+    values: { tables: many.map(item => item.value) },
+    disabled: false,
+    onChange: () => {},
+  }))
+  assert.match(html, /data-ws-chips/)
+  assert.match(html, /aria-label="移除 库1 \/ 表0"/)
+  // 没有 20 个的硬上限：先折叠成「还有 N 项」，点开能看全部。
+  assert.equal((html.match(/aria-label="移除 /g) ?? []).length, 12)
+  assert.match(html, /还有 13 项/)
+  assert.match(html, /data-ws-chips-more/)
+})
+
+test('panel exposes a refresh-all action when the plugin has dynamic fields', () => {
+  const html = render(h(Inspector, {
+    entry: dbEntry,
+    instanceOptions: [],
+    instanceId: null,
+    instanceInvalid: false,
+    environmentUnreachable: false,
+    hint: '',
+    frozen: false,
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', dynamicOptions: true }],
+    fieldValues: {},
+    onInstanceChange: () => {},
+    onHintChange: () => {},
+    onFieldChange: () => {},
+  }))
+  assert.match(html, /aria-label="刷新全部动态选项"/)
+})
+
+test('panel marks stale values and offers a cleanup action', () => {
+  const html = render(h(Inspector, {
+    entry: dbEntry,
+    instanceOptions: [],
+    instanceId: null,
+    instanceInvalid: false,
+    environmentUnreachable: false,
+    hint: '',
+    frozen: false,
+    fields: [
+      // 动态字段只为挂出面板动作行；失效判定落在下面这个静态 select 上。
+      { key: 'tables', label: '数据表', type: 'tree-multi-select', dynamicOptions: true },
+      {
+        key: 'mode', label: '模式', type: 'select',
+        options: [{ value: 'a', label: 'A' }],
+      },
+    ],
+    fieldValues: { mode: 'missing' },
+    onInstanceChange: () => {},
+    onHintChange: () => {},
+    onFieldChange: () => {},
+  }))
+  assert.match(html, /1 项已失效/)
+  assert.match(html, /aria-label="清理失效值"/)
 })

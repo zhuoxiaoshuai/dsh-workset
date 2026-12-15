@@ -16,6 +16,7 @@ export type TemplatePanelMode = 'pick' | 'save' | 'apply'
 export function TemplateDialog(props: {
   readonly mode: TemplatePanelMode
   readonly list: TemplateList | null
+  readonly builtins?: readonly WorksetTemplate[]
   readonly loading: boolean
   readonly error: string | null
   readonly name: string
@@ -59,7 +60,9 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
     return h('div', { style: rowStyle, children: h(Text, { size: 12, tone: 'secondary' }, '正在读取模板…') })
   }
   const list = props.list
-  if (list === null || list.templates.length === 0) {
+  const saved = list?.templates ?? []
+  const templates = [...(props.builtins ?? []), ...saved]
+  if (templates.length === 0) {
     return h(EmptyState, {
       icon: 'plugin-tool-search',
       text: '还没有模板',
@@ -67,8 +70,9 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
     })
   }
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-    h(Text, { size: 11, tone: 'secondary' }, `项目共享 · ${list.storage === 'project' ? '项目目录' : '用户目录（项目不可写）'} · ${list.templates.length} 个模板`),
-    ...list.templates.map(template => h(TemplateRow, {
+    list === null ? null : h(Text, { size: 11, tone: 'secondary' }, `${list.storage === 'project' ? '项目目录' : '用户目录'} · ${saved.length} 个已保存模板`),
+    ...templates.map(template => h(TemplateRow, {
+      key: template.id,
       template,
       onApply: props.onApply,
       onDelete: props.onDelete,
@@ -97,10 +101,11 @@ function TemplateRow(props: {
   h('div', { style: { minWidth: 0, flex: 1 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
       h(Text, { size: 12, weight: 500 }, props.template.name),
-      h(Text, { size: 11, tone: 'secondary' }, `${count} 个插件`)),
+      h(Text, { size: 11, tone: 'secondary' }, props.template.builtin ? `内置 · ${count} 个插件` : `${count} 个插件`)),
     props.template.note === undefined ? null
       : h(Text, { size: 11, tone: 'secondary' }, props.template.note)),
-  h(Button, { variant: 'text', onClick: () => props.onDelete(props.template), disabled: props.disabled, children: '删除' }),
+  props.template.builtin ? null
+    : h(Button, { variant: 'text', onClick: () => props.onDelete(props.template), disabled: props.disabled, children: '删除' }),
   h(Button, { variant: 'secondary', onClick: () => props.onApply(props.template), disabled: props.disabled, children: '应用' }))
 }
 

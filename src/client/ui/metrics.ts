@@ -11,7 +11,8 @@ export const ROW_HEIGHT = {
   gantt: { desktop: 32, mobile: 36 },
   pill: { desktop: 28, mobile: 36 },
   collapsed: { desktop: 36, mobile: 44 },
-  catalog: { desktop: 48, mobile: 56 }
+  /* 目录行两行信息：名称 18 + 间距 2 + 事实 16 + 上下各 8 = 52（移动端上下各 10） */
+  catalog: { desktop: 52, mobile: 56 }
 } as const
 
 export const METRICS = {
@@ -109,8 +110,6 @@ export const ELLIPSIS = {
   catalogNamePx: 100,
   /** 方块名 max-width：160 − 内边距 24 − 图标 16 − 间距 8 − 移除按钮 20（含 6px 间隙）= 92 */
   blockNamePx: 92,
-  blockInstancePx: 106,
-  instanceValuePx: 280,
   laneNamePx: 88
 } as const
 
