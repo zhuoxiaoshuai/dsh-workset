@@ -2,19 +2,20 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { pluginVersion } from 'dsh-plugin-kit/host'
 import { PLUGIN_ID } from './identity.ts'
+import { registerWorksetCards } from './workset/action-cards.ts'
 import { WorksetEntries } from './workset/entries.ts'
+import { scopedToolNames } from './workset/discover.ts'
 import { createWorksetGuard } from './workset/guard.ts'
 import { PlanStore } from './workset/plan-store.ts'
+import { createWorksetPlansService } from './workset/plans-service.ts'
 import { createPromptSection } from './workset/prompt.ts'
 import { declarationFrom } from './workset/round.ts'
 import { registerWorksetRoutes } from './workset/routes.ts'
 import { TemplateStore } from './workset/template-store.ts'
 
 export const name = PLUGIN_ID
-// cordis 4.2：访问嵌套服务属性也要求显式 inject（缺了就 throw "cannot get property ... without inject"）。
-// `connection.authentication` 不在宿主侧提供（0.2.2-rc.5 全部内置包里都搜不到这个服务名），
-// 写进 inject 会让插件永远停在 pending，apply 不执行、路由一条都不注册，页面就只剩 404。
-export const inject = ['connection', 'webServer', 'sessions', 'tools', 'systemPrompt']
+// Cordis 解析 connection.admit 时需要可见的认证子服务。
+export const inject = ['connection', 'connection.authentication', 'webServer', 'sessions', 'tools', 'systemPrompt']
 
 /**
  * 可见工具名。工具注册表的读法在两个版本间改过名：宿主 0.2.2-rc.5 是
@@ -40,6 +41,8 @@ export function apply(ctx: Context): void {
   const templates = new TemplateStore()
 
   ctx.provide('worksetEntries', entries)
+  ctx.provide('worksetPlans', createWorksetPlansService(store))
+  registerWorksetCards(ctx)
 
   ctx.effect(() => ctx.tools.guard(createWorksetGuard({
     planOf: sessionId => store.read(sessionId),
@@ -48,9 +51,8 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => ctx.systemPrompt.section(createPromptSection(
     sessionId => store.read(sessionId),
-    plugin => entries.instanceArgOf(plugin),
     plugin => entries.fieldsOf(plugin),
-    plugin => entries.childArgOf(plugin),
+    (plugin, key) => entries.optionsSnapshot(plugin, key),
   )), PLUGIN_ID + ': prompt')
 
   const attachments = (ctx as unknown as { get?: (name: string) => unknown }).get?.('attachments') as
@@ -66,6 +68,13 @@ export function apply(ctx: Context): void {
     },
     toolOf: toolName => ctx.tools.get(toolName) as unknown as import('./workset/call-detail.ts').PresentationDefinition | undefined,
     toolNames: () => visibleToolNames(ctx),
+    scopedToolNames: id => {
+      try {
+        return scopedToolNames(ctx.tools, ctx.get('agents', false)?.get(id))
+      } catch {
+        return undefined
+      }
+    },
     ...(attachments?.imageHostPath === undefined
       ? {}
       : { imagePathOf: (ref: unknown) => attachments.imageHostPath!(ref) })
