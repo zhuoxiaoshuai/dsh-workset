@@ -66,7 +66,7 @@
 | --- | --- | --- | --- |
 | 步骤状态优先级 `running > has-failed > has-blocked > interrupted > done` | 符合 | `round.ts:213-222`；测试 `host.test.mjs` `step status follows the documented priority: running beats failed` | HOST §5 L139 |
 | 调用状态：成功 / 失败 / 被拦下 / 进行中 / 中断 | 符合 | `round.ts:188-194` 状态联合同序；测试 `round derivation pairs calls with results...`、`a closed step with an unanswered call reports interrupted at both levels` | HOST §5 L135 |
-| `blocked` 只认四个拦截码 | 符合 | `round.ts:11,67-70` `BLOCK_CODES` = ENV_MISMATCH / INSTANCE_MISMATCH / INSTANCE_UNKNOWN / APPROVAL_DENIED；测试 `INSTANCE_MISMATCH` 用例 | HOST §5 L136 |
+| `blocked` 只认八个拦截码（基线四个，2026-12-16 复核为八个） | 符合 | `round.ts:22-32` `BLOCK_CODES` = ENV_MISMATCH / INSTANCE_MISMATCH / INSTANCE_UNKNOWN / PARAM_MISMATCH / APPROVAL_REJECTED / APPROVAL_CANCELLED / APPROVAL_UNAVAILABLE / APPROVAL_DENIED（末码仅兼容旧日志）；命中判定 `round.ts:104-115`；测试 `INSTANCE_MISMATCH` 用例、`PARAM_MISSING is not a block code…` | HOST §5 L136 |
 | 没结果不虚构结束时间 | 符合 | `round.ts:206,227-228,236,243`；`durationMs: null`；两条未收口 / 中断用例均断言 `durationMs === null` | HOST §5 L140、L142 |
 | `unlogged`（桥接调用不落盘） | blocked | `round.ts:18` 状态联合五态不含 `unlogged`；桥接调用经 `ctx.tools.execute` 不带 `log`，日志无痕迹 | HOST §5 L146、§9 B5（D-UNLOGGED） |
 | 整轮重拉，不 merge；选中态独立 | 符合 | `record-page.ts:185-200` 每次取数整轮 `setState` 替换；选中态 `selectedSeq` 独立于轮次数据 | FE §5 L164 |

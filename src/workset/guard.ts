@@ -1,8 +1,19 @@
 /**
  * 一致性核对：在 `pre-execute` 与审批之后、工具体之前单调拒绝（`ctx.tools.guard()`）。
  *
- * 三层按强度递减：环境 → 实例 → 未声明。拒绝必须带 `info.code`，
- * 否则视图无法区分"被拦下"和"工具自己报错"。
+ * 四层，按 环境 → 实例 → 未声明 → 参数 核对，前一层拒绝即返回；层按对外拒绝码划分，
+ * 一个码一层，与内部核对函数的个数（三个）无关：
+ * 环境 `ENV_MISMATCH`、实例 `INSTANCE_MISMATCH`、未声明 `INSTANCE_UNKNOWN`、参数 `PARAM_MISMATCH`。
+ *
+ * 两处容易读错，先写明：
+ * - `childArg` 一个参数名被实例层与参数层共用、互相让位，不是重复校验：方案里目标声明了子项时
+ *   `childArg` 归实例层核、参数层跳过；目标下没选库时，若插件级已确认同名字段则实例层放行、
+ *   交参数层复核，否则实例层直接按 `PARAM_MISMATCH` 拒。
+ * - 「未声明」有两义：闸门里的「未声明工具」（不在 `injectedTools` 里）是**放行**；第四层的
+ *   未声明指「没带实例标识」（`INSTANCE_UNKNOWN`），属**拒绝**。另有未确认方案与核对自身
+ *   出错，同样放行，都不算层。
+ *
+ * 拒绝必须带 `info.code`，否则视图无法区分"被拦下"和"工具自己报错"。
  */
 import type { ToolExecution, ToolGuard, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type { WorksetEntries } from './entries.ts'

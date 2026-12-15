@@ -12,7 +12,7 @@ DSH 的「工作集」插件：把一次任务要用的插件、实例、环境�
 
 - **方案记录**：`plugin:workset/plan` 写入会话日志、读回与校验在 `src/workset/plugin-record.ts`（写走 `dsh-session-store` 的 `appendPluginRecord`，读是本地实现）；缓存、`planAt` / `latestPlan` 与修订号在 `src/workset/plan-store.ts`
 - **系统提示词段**：`plugin:workset`，order 190，只在确认后出现（`src/workset/prompt.ts`）
-- **一致性 guard**：环境 / 实例 / 未声明三层，拒绝带 `ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`（`src/workset/guard.ts`）
+- **一致性 guard**：环境 / 实例 / 未声明 / 参数四层（按对外拒绝码计），拒绝带 `ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`、`PARAM_MISMATCH`（`src/workset/guard.ts`）
 - **页面读写路由**：`/plugins/workset/catalog|state|confirm|rounds|round|header`（`src/workset/routes.ts`）
 - **记录页数据派生**：一轮的步骤与调用从日志重算（`src/workset/round.ts`）；请求头只给字段名与字节数（`src/workset/header.ts`）
 - **选项提供方接缝**：`ctx.worksetEntries.register(...)`

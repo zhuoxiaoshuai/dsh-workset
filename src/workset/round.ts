@@ -18,13 +18,14 @@ export { declarationFrom } from './declaration.ts'
 /**
  * 被工作集/审批拦下的错误码。`APPROVAL_DENIED` 是旧日志兼容；alpha.2 的真实码是
  * APPROVAL_REJECTED / APPROVAL_CANCELLED / APPROVAL_UNAVAILABLE。
+ * 只放真实会被产出的码：本插件 guard 只发前四个（`guard.ts` 的 `denial()`），
+ * 审批码由宿主 `ApprovalError` 给出；宿主与兄弟插件都没有的参数码不要凭设计预留塞进来。
  */
 export const BLOCK_CODES = [
   'ENV_MISMATCH',
   'INSTANCE_MISMATCH',
   'INSTANCE_UNKNOWN',
   'PARAM_MISMATCH',
-  'PARAM_MISSING',
   'APPROVAL_REJECTED',
   'APPROVAL_CANCELLED',
   'APPROVAL_UNAVAILABLE',

@@ -68,7 +68,7 @@
 
 派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
 
-`blockCode`：只有调用结果的 `error.code` 命中下表才判 `blocked`，集合外的码按结果成败走 `success` / `failed`。集合即 `src/workset/round.ts` 的 `BLOCK_CODES`，共九个；`blockKind` 看错误名（`workset` → `guard`、`ApprovalError` → `approval`），缺名的旧日志按 `APPROVAL_` 前缀分。
+`blockCode`：只有调用结果的 `error.code` 命中下表才判 `blocked`，集合外的码按结果成败走 `success` / `failed`。集合即 `src/workset/round.ts` 的 `BLOCK_CODES`，共八个；`blockKind` 看错误名（`workset` → `guard`、`ApprovalError` → `approval`），缺名的旧日志按 `APPROVAL_` 前缀分。
 
 | `blockCode` | `blockKind` | 语义 |
 | --- | --- | --- |
@@ -76,7 +76,6 @@
 | `INSTANCE_MISMATCH` | `guard` | 调用参数里的实例标识不在方案选中的目标里 |
 | `INSTANCE_UNKNOWN` | `guard` | 方案要求实例，但调用没带该 `instanceArg` 参数 |
 | `PARAM_MISMATCH` | `guard` | 参数里的子库或业务字段值与方案确认值不一致 |
-| `PARAM_MISSING` | `guard` | 参数层缺必需字段；本插件 guard 与确认路由都不产生，仅供识别 |
 | `APPROVAL_REJECTED` | `approval` | 审批被拒 |
 | `APPROVAL_CANCELLED` | `approval` | 审批被取消 |
 | `APPROVAL_UNAVAILABLE` | `approval` | 没有可用审批方，审批无法完成 |
@@ -147,11 +146,14 @@
 
 `ctx.tools.guard()` 在 `pre-execute` 与审批之后、工具体之前单调拒绝；只核对 `injectedTools` 里的工具。
 
+核对按「环境 → 实例（含未声明）→ 参数」的顺序进行，前一层拒绝即返回。层按对外拒绝码计、一个码一层，与内部核对函数个数无关；`childArg` 这一个参数名被实例层与参数层共用、互相让位（目标下选了库由实例层核，没选库时交参数层兜底），不是重复校验。
+
 | 层 | 条件 | `info.code` |
 | --- | --- | --- |
 | 环境 | 方案 env 与实际执行主机不一致（`execution.host`，缺省即本机） | `ENV_MISMATCH` |
 | 实例 | 参数里的实例标识与方案不同 | `INSTANCE_MISMATCH` |
 | 未声明 | 方案要求实例，但参数里根本没有该字段 | `INSTANCE_UNKNOWN` |
+| 参数 | 方案里确认的参数值与本次调用实参不一致（子库按该目标下的 `children` 核，业务字段按注册声明的 `arg` 核） | `PARAM_MISMATCH` |
 
 拒绝理由同时写进 `reason` 与 `info.reason`，视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
 

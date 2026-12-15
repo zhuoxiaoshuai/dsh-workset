@@ -6,7 +6,7 @@ import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan, planAt } from '../src/workset/plan-store.ts'
 import { renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan } from '../src/workset/routes.ts'
-import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
+import { BLOCK_CODES, deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
 import { buildCallDetail } from '../src/workset/call-detail.ts'
 import { buildStepDetail } from '../src/workset/step-detail.ts'
 import { scopeHeaderTools, summarizeHeader } from '../src/workset/header.ts'
@@ -570,6 +570,23 @@ test('approval rejection and parameter mismatch are blocked, not ordinary failur
   assert.equal(round.steps[0].calls[1].status, 'blocked')
   assert.equal(round.steps[0].calls[1].blockCode, 'PARAM_MISMATCH')
   assert.equal(round.steps[0].calls[1].blockKind, 'guard')
+})
+
+test('PARAM_MISSING is not a block code: an unnamed error carrying it stays a failure', () => {
+  const events = [
+    ev('turn/start', { turn: 1 }, 1, 1000),
+    ev('step/start', { turn: 1, step: 1 }, 2, 1000),
+    ev('tool/call', { turn: 1, step: 1, callId: 'a', name: 'database_query', arguments: '{}' }, 3, 1010),
+    ev('tool/result', { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'a', isError: true }, error: { code: 'PARAM_MISSING', reason: '缺参数' } }, 4, 1020),
+    ev('step/end', { turn: 1, step: 1 }, 5, 1030),
+    ev('turn/end', { turn: 1 }, 6, 1040),
+  ]
+  const round = deriveRound(events)
+  // 本插件 guard 与确认路由都不产生该码，宿主也没有这个错误码：留在识别集里等于给读代码的人一条走不到的路。
+  assert.equal(BLOCK_CODES.includes('PARAM_MISSING'), false)
+  assert.equal(round.steps[0].calls[0].status, 'failed')
+  assert.equal(round.steps[0].calls[0].blockCode, undefined)
+  assert.equal(round.totals.blocked, 0)
 })
 
 test('turn/end without step/end interrupts an unanswered call', () => {

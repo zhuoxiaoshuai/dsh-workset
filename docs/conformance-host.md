@@ -17,7 +17,7 @@
 1. ~~**只读（readOnly）口径未进入执行期核对**~~：条目级「权限 / 只读」段、`readOnly` 字段与提示段的只读行已删除；guard 不含只读层成为设计本身，不再是缺口。
 2. **实例级核对无转审批（ask）分支**：功能设计 §6.4 允许"拒绝或转审批"，代码 `ToolGuard` 只能放行/拒绝，没有 `{ kind: 'ask' }` 路径（§3，3.8）。
 3. **确认时未写"模型可见 user/message 摘要"**：功能设计 §4.6 确认产出三样，代码只写了记录与提示段（§2，2.10）。
-4. **revision 无幂等键、无并发写锁**：重复提交会追加多条记录；同进程串行下 revision 单调，并发/重入场景存在读到同一旧修订号的窗口（§6，6.2、6.3）。
+4. **无并发写锁，幂等已落地（2026-12-16 复核）**：~~重复提交会追加多条记录~~现行代码按 `isSamePlan` 短路——同方案重复确认返回既有修订号、不落新记录（§6）；同进程串行下 revision 单调，但并发/重入仍无锁，存在读到同一旧修订号的窗口（§6，6.2、6.3）。
 
 受宿主能力限制（无 environments 服务包、无实例注册表 HTTP 出口、客户端无事件订阅口、六件平行插件未注册）的条目，按基线 D2/D4/D5/D6 标 `blocked` 或受宿主限制，不计为插件缺失。
 
@@ -33,7 +33,7 @@
 
 > 计数口径：§1–§6 主表逐条计数（符合 65 / 偏差 8 / 缺失 4 / blocked 1）；§7 错误码汇总表不重复计入；§8 超出设计项不计入五种状态。
 >
-> 2026-12-16 补记：§1 追加模板四路由行（均标「符合」），符合项实为 69；上表 65 为当年审计时点计数，其余各项不变。
+> 2026-12-16 补记：§1 追加模板四路由行（均标「符合」），符合项实为 69；上表 65 为当年审计时点计数，其余各项不变。同日复核 §6 幂等行由「偏差」改判「符合」（`isSamePlan` 短路已落地）：符合实为 70、偏差实为 7。
 
 ---
 
@@ -143,7 +143,7 @@
 | host-contract.md §2 行 69：`tool/call` 与 `tool/result` 按 `callId` 配对 | `src/workset/round.ts:145,152` | 测试 `host.test.mjs`「round derivation pairs calls with results and keeps relative timings」：`toolCallId: 'a'` 配对成功，`startedAt=50、durationMs=200` | 符合 | 无 `callId` 的 call 事件跳过（:134）；无配对的 result 丢弃（:153） |
 | host-contract.md §2 行 69：没结果时，步骤已收口判 `interrupted`，否则 `running` | `src/workset/round.ts:192-194` | 测试「an unfinished turn stays open and its unanswered call is running」（running，`durationMs: null`）；「a closed step with an unanswered call reports interrupted at both levels」（interrupted，`durationMs: null`） | 符合 | 不虚构结束时间 |
 | host-contract.md §2 行 67：call 状态 `success \| failed \| blocked \| running \| interrupted` | `src/workset/round.ts:188-194` | 静态断言状态联合类型同序；`blockCode` 优先于结果成败判定（:188-189） | 符合 | 无 `unlogged` 态，见 5.15 |
-| host-contract.md §2 行 71：`blockCode` 只认 `BLOCK_CODES` 的九个码（`ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`、`PARAM_MISMATCH`、`PARAM_MISSING`、`APPROVAL_REJECTED`、`APPROVAL_CANCELLED`、`APPROVAL_UNAVAILABLE`、`APPROVAL_DENIED`） | `src/workset/round.ts:22-32,104-115` | 测试「round derivation pairs…」：`error.code === 'INSTANCE_MISMATCH'` 记入 `blockCode`，集合外的码不命中；「approval rejection and parameter mismatch are blocked, not ordinary failures」：`APPROVAL_REJECTED` → `blockKind: 'approval'`、`PARAM_MISMATCH` → `blockKind: 'guard'` | 符合 | `PARAM_MISSING` 与 `APPROVAL_*` 只作识别，本插件 guard 不产生这些码（见 §7） |
+| host-contract.md §2 行 71：`blockCode` 只认 `BLOCK_CODES` 的八个码（`ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`、`PARAM_MISMATCH`、`APPROVAL_REJECTED`、`APPROVAL_CANCELLED`、`APPROVAL_UNAVAILABLE`、`APPROVAL_DENIED`） | `src/workset/round.ts:22-32,104-115` | 测试「round derivation pairs…」：`error.code === 'INSTANCE_MISMATCH'` 记入 `blockCode`，集合外的码不命中；「approval rejection and parameter mismatch are blocked, not ordinary failures」：`APPROVAL_REJECTED` → `blockKind: 'approval'`、`PARAM_MISMATCH` → `blockKind: 'guard'`；「PARAM_MISSING is not a block code…」：该码不在集合内，无 name 的同类结果判 `failed` | 符合 | `APPROVAL_*` 只作识别，本插件 guard 不产生这些码（见 §7） |
 | host-contract.md §2 行 67：`failure?` 为错误名与 reason | `src/workset/round.ts:157-161,209` | 测试同上：`failure.reason === '实例对不上'`；`name` 缺省 `'Error'` | 符合 | 非对象 `error` 不产 `failure` |
 | host-contract.md §2 行 67：`argsRaw?` ≤ 4096 字符 | `src/workset/round.ts:63,142` | 静态断言：`MAX_ARG_CHARS = 4096`；超长 `slice(0, 4096)` 后追加 `…` | 偏差 | 截断后追加省略号，实际长度 4097 字符，略超 4096 上限；若消费方按 4096 硬裁剪需注意 |
 | host-contract.md §2 行 85 / 落地方案 §5.4：步骤状态优先级 `running > has-failed > has-blocked > interrupted > done` | `src/workset/round.ts:213-222` | 测试 `host.test.mjs`「step status follows the documented priority: running beats failed」：同步骤含 failed + running 调用 → 步骤 `running` | 符合 | 空步骤且未收口也判 `running`（:214） |
@@ -163,7 +163,7 @@
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
 | host-contract.md §2 行 45：修订号为上一条 +1；首次确认是 1 | `src/workset/plan-store.ts:66-68` | 测试 `host.test.mjs`「confirmation derives injected tools…」：`nextRevision() => 2`；`read()?.revision ?? 0` 兜底首条为 1 | 符合 | 无旧记录时基线 0 |
-| 功能设计 §4.6 行 144：中途修订每次重写三样并递增 `revision`；重复提交幂等（同方案不应产生重复生效记录） | `src/workset/routes.ts:40-53`；`src/workset/plan-store.ts:67-72` | 静态断言：confirm 不做请求体哈希/幂等键比对；每次确认都 `appendPluginRecord` 新记录并 revision +1 | 偏差 | 双击/网络重试重复提交会落多条方案记录，末条生效；旧记录仍留在日志里 |
+| 功能设计 §4.6 行 144：中途修订每次重写三样并递增 `revision`；重复提交幂等（同方案不应产生重复生效记录） | `src/workset/routes.ts:108-133`（短路在 :117-124）；`src/workset/types.ts:229-243`；`src/workset/plan-store.ts:67-72` | 测试 `host.test.mjs`「confirm with an unchanged plan reuses the existing revision」（`plan.revision === 1`、`written.length === 0`）与「isSamePlan normalizes entries and ignores tool order」；静态断言：confirm 不带请求体哈希键，改按 `isSamePlan` 语义判等（环境 id、条目归一排序后逐项、注入工具按集合比对），相同时直接返回既有 plan，不写记录、不调 `nextRevision`；方案不同才 `write` 新记录并 revision +1 | 符合（2026-12-16 复核） | 同方案重复确认返回同一修订号，不再产生重复生效记录；换方案才追加记录并 +1，旧记录仍留在日志里 |
 | 并发/重入是否可能丢更新：写路径无锁、无条件写（CAS） | `src/workset/plan-store.ts:38-40,52-72,80-82` | 静态断言：`#plans` Map + `#empty` Set 为进程内内存态；`nextRevision` 先读缓存/扫日志再 +1，`write` 直接追加；无互斥、无 revision 期望值校验 | 偏差（低风险） | Node 单线程内 authorize/handle 同步执行，串行下 revision 单调；两个并发确认若在 `read` 与 `write` 之间交错，可能读到同一旧修订号并写出重复 revision；跨进程/崩溃重放无防护 |
 | 读缓存失效接口（供会话销毁/重载后清缓存） | `src/workset/plan-store.ts:74-77` | 静态断言：`forget(sessionId)` 同时清 `#plans` 与 `#empty` | 符合（内部维护接口）；未在十二条路由中暴露 | 属实现加速机制，设计未要求 HTTP 出口 |
 
