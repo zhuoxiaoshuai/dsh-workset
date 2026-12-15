@@ -219,6 +219,85 @@ test('instance guard accepts any selected target and enforces child selection', 
   assert.equal(guard(execution('database_query', {})).info.code, 'INSTANCE_UNKNOWN')
 })
 
+test('instance guard rejects an explicit child when the target selected no child database', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'dsh-database', group: '数据', tools: ['database_query'],
+    instanceArg: 'connectionId', childArg: 'schema',
+  })
+  const plan = localPlan({
+    entries: [{
+      plugin: 'dsh-database',
+      instances: [{ id: 'orders', children: ['orders'] }, { id: 'users' }],
+    }],
+  })
+  const guard = createWorksetGuard({ planOf: () => plan, entries })
+  assert.equal(guard(execution('database_query', { connectionId: 'orders', schema: 'orders' })), undefined)
+  assert.equal(guard(execution('database_query', { connectionId: 'orders', schema: 'prod' })).info.code, 'PARAM_MISMATCH')
+  // 目标下没选库时，不传子库仍按默认库放行；显式传子库等于绕过用户的选择，必须拒绝。
+  assert.equal(guard(execution('database_query', { connectionId: 'users' })), undefined)
+  const denial = guard(execution('database_query', { connectionId: 'users', schema: 'prod' }))
+  assert.equal(denial.info.code, 'PARAM_MISMATCH')
+  assert.match(denial.reason, /users/)
+  assert.match(denial.reason, /没选库/)
+})
+
+test('instance guard still accepts the child value the plan confirmed as a plugin field', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'dsh-database', group: '数据', tools: ['database_execute_sql'],
+    instanceArg: 'connectionId', childArg: 'schema',
+    fields: [{ key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema', tools: ['database_execute_sql'] }],
+  })
+  const plan = localPlan({
+    injectedTools: ['database_execute_sql'],
+    entries: [{ plugin: 'dsh-database', instances: [{ id: 'users' }], fields: { schema: 'public' } }],
+  })
+  const guard = createWorksetGuard({ planOf: () => plan, entries })
+  // 方案在插件级确认过这个参数（全局默认 schema），值一致时仍算按方案执行。
+  assert.equal(guard(execution('database_execute_sql', { connectionId: 'users', schema: 'public' })), undefined)
+  assert.equal(guard(execution('database_execute_sql', { connectionId: 'users', schema: 'other' })).info.code, 'PARAM_MISMATCH')
+})
+
+test('confirmation rejects an entry that leaves a target-declaring plugin without targets', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connectionId',
+    instances: [{ id: 'orders', label: '订单库' }],
+  })
+  const written = []
+  const store = { read: () => undefined, nextRevision: () => 2, write: (_session, plan) => { written.push(plan) } }
+  // 声明了目标清单的插件在确认时就必须选好目标；实例层不再替它兜底核对。
+  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database' }],
+    injectedTools: [],
+  }), error => error.status === 400 && error.code === 'target-invalid' && /需要选择目标/.test(error.message))
+  assert.equal(written.length, 0)
+
+  // 声明了目标清单但当前一个目标都没有：说明「先添加目标」，而不是让人在空清单里找。
+  entries.register({ plugin: 'dsh-empty', group: '数据', tools: ['empty_query'], instanceArg: 'connectionId', instances: [] })
+  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-empty' }],
+    injectedTools: [],
+  }), error => error.status === 400 && error.code === 'target-invalid' && /没有可用目标/.test(error.message))
+
+  // 没有目标清单的插件（自动发现项）不受这条约束。
+  assert.deepEqual(confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'auto:team' }],
+    injectedTools: [],
+  }).entries, [{ plugin: 'auto:team' }])
+
+  // 选了目标的既有流程不受影响。
+  assert.deepEqual(confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database', instances: [{ id: 'orders' }] }],
+    injectedTools: [],
+  }).entries[0].instances, [{ id: 'orders' }])
+})
+
 test('prompt renders every selected target and its child databases', () => {
   const text = renderPlanPrompt(localPlan({
     entries: [{

@@ -51,12 +51,26 @@ export interface TemplateList {
   readonly projectKey: string
   readonly storage: 'project' | 'user'
   readonly templates: readonly WorksetTemplate[]
+  /** 文件里认得、但结构不合法的条目：列表里标成不可用，写回时原样保留。 */
+  readonly invalid: readonly TemplateInvalidEntry[]
 }
+
+export interface TemplateInvalidEntry {
+  /** 该条目在文件里的原始位置，便于人工定位。 */
+  readonly index: number
+  /** 为什么这条模板不可用。 */
+  readonly reason: string
+}
+
+type TemplateBookItem =
+  | { readonly template: WorksetTemplate }
+  | { readonly broken: TemplateInvalidEntry & { readonly raw: unknown } }
 
 interface TemplateBook {
   readonly version: 1
   readonly projectKey: string
-  readonly templates: readonly WorksetTemplate[]
+  /** 归一化后的模板与未识别的原始条目按原顺序混排；写回时逐条还原，不丢数据。 */
+  readonly items: readonly TemplateBookItem[]
 }
 
 const MAX_TEMPLATES = 100
@@ -103,7 +117,12 @@ export function templatePathFor(projectKey: string, home = userHome()): { readon
 }
 
 function emptyBook(projectKey: string): TemplateBook {
-  return { version: 1, projectKey, templates: [] }
+  return { version: 1, projectKey, items: [] }
+}
+
+/** 路由层用：模板 id 不存在按 404 回，而不是 400「格式无效」。 */
+export function isTemplateNotFound(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'template-not-found'
 }
 
 function normalizeSnapshot(raw: unknown): WorksetTemplateSnapshot {
@@ -164,24 +183,26 @@ function normalizeSnapshot(raw: unknown): WorksetTemplateSnapshot {
   }
 }
 
-function normalizeTemplate(raw: unknown): WorksetTemplate | undefined {
-  if (!isObject(raw)) return undefined
+function normalizeTemplate(raw: unknown): { readonly template: WorksetTemplate } | { readonly reason: string } {
+  if (!isObject(raw)) return { reason: '模板条目不是对象。' }
   const id = text(raw.id)
   const name = optionalText(raw.name, NAME_LIMIT)
-  if (id === '' || name === undefined) return undefined
+  if (id === '' || name === undefined) return { reason: '模板条目缺少 id 或名称。' }
   const createdAt = typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : 0
   const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : createdAt
   try {
     return {
-      id,
-      name,
-      ...(optionalText(raw.note, NOTE_LIMIT) === undefined ? {} : { note: optionalText(raw.note, NOTE_LIMIT) }),
-      createdAt,
-      updatedAt,
-      snapshot: normalizeSnapshot(raw.snapshot),
+      template: {
+        id,
+        name,
+        ...(optionalText(raw.note, NOTE_LIMIT) === undefined ? {} : { note: optionalText(raw.note, NOTE_LIMIT) }),
+        createdAt,
+        updatedAt,
+        snapshot: normalizeSnapshot(raw.snapshot),
+      },
     }
-  } catch {
-    return undefined
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : '模板条目结构不正确。' }
   }
 }
 
@@ -195,21 +216,45 @@ function parseBook(raw: string, projectKey: string): TemplateBook {
   if (!isObject(parsed) || parsed.version !== 1 || !Array.isArray(parsed.templates)) {
     throw new SyntaxError('模板文件结构不正确。')
   }
+  const items: TemplateBookItem[] = []
+  parsed.templates.forEach((item: unknown, index: number) => {
+    const normalized = normalizeTemplate(item)
+    items.push('template' in normalized
+      ? normalized
+      : { broken: { index, reason: normalized.reason, raw: item } })
+  })
   return {
     version: 1,
     projectKey: text(parsed.projectKey) || projectKey,
-    templates: parsed.templates
-      .map(normalizeTemplate)
-      .filter((item): item is WorksetTemplate => item !== undefined)
-      .slice(0, MAX_TEMPLATES),
+    items: items.slice(0, MAX_TEMPLATES),
   }
 }
 
 function writeAtomic(path: string, book: TemplateBook): void {
   mkdirSync(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
-  writeFileSync(temp, `${JSON.stringify(book, null, 2)}\n`, 'utf8')
+  const body = {
+    version: book.version,
+    projectKey: book.projectKey,
+    templates: book.items.map(item => ('template' in item ? item.template : item.broken.raw)),
+  }
+  writeFileSync(temp, `${JSON.stringify(body, null, 2)}\n`, 'utf8')
   renameSync(temp, path)
+}
+
+function templatesOf(book: TemplateBook): readonly WorksetTemplate[] {
+  return book.items.flatMap(item => ('template' in item ? [item.template] : []))
+}
+
+function invalidOf(book: TemplateBook): readonly TemplateInvalidEntry[] {
+  return book.items.flatMap(item => ('broken' in item ? [{ index: item.broken.index, reason: item.broken.reason }] : []))
+}
+
+/** 模板 id 不存在：路由层据此回 404，不再是「改成功了」。 */
+function templateNotFound(id: string): TypeError {
+  const error = new TypeError(`模板「${id}」不存在，可能已被删除。`)
+  ;(error as TypeError & { code?: string }).code = 'template-not-found'
+  return error
 }
 
 function canWriteProject(path: string): boolean {
@@ -240,7 +285,7 @@ export class TemplateStore {
     const storage: 'project' | 'user' = projectReadable ? 'project' : (paths.project !== null && canWriteProject(paths.project) ? 'project' : 'user')
     const selected = storage === 'project' && paths.project !== null ? paths.project : paths.user
     const book = this.#read(selected, projectKey)
-    return { projectKey, storage, templates: book.templates }
+    return { projectKey, storage, templates: templatesOf(book), invalid: invalidOf(book) }
   }
 
   save(session: Session, input: { readonly name: unknown; readonly note?: unknown; readonly snapshot: unknown }): TemplateList {
@@ -259,7 +304,7 @@ export class TemplateStore {
     }
     return this.#mutate(session, projectKey, book => ({
       ...book,
-      templates: [template, ...book.templates].slice(0, MAX_TEMPLATES),
+      items: [{ template }, ...book.items].slice(0, MAX_TEMPLATES),
     }))
   }
 
@@ -268,30 +313,42 @@ export class TemplateStore {
     const id = text(input.id)
     if (id === '') throw new TypeError('模板 id 不能为空。')
     const name = input.name === undefined ? undefined : optionalText(input.name, NAME_LIMIT)
+    // 显式传了 name 却归一化成空：与 `save` 同一个口径，不能当成「不改名」静默放过。
+    if (input.name !== undefined && name === undefined) throw new TypeError('模板名称不能为空。')
     const note = input.note === undefined ? undefined : optionalText(input.note, NOTE_LIMIT)
     const snapshot = input.snapshot === undefined ? undefined : normalizeSnapshot(input.snapshot)
-    return this.#mutate(session, projectKey, book => ({
-      ...book,
-      templates: book.templates.map(template => template.id === id
-        ? {
-            ...template,
-            ...(name === undefined ? {} : { name }),
-            ...(note === undefined ? {} : { note }),
-            ...(snapshot === undefined ? {} : { snapshot }),
-            updatedAt: Date.now(),
+    return this.#mutate(session, projectKey, book => {
+      if (!book.items.some(item => 'template' in item && item.template.id === id)) throw templateNotFound(id)
+      return {
+        ...book,
+        items: book.items.map((item): TemplateBookItem => {
+          if (!('template' in item) || item.template.id !== id) return item
+          const template = item.template
+          return {
+            template: {
+              ...template,
+              ...(name === undefined ? {} : { name }),
+              ...(note === undefined ? {} : { note }),
+              ...(snapshot === undefined ? {} : { snapshot }),
+              updatedAt: Date.now(),
+            },
           }
-        : template),
-    }))
+        }),
+      }
+    })
   }
 
   remove(session: Session, id: unknown): TemplateList {
     const projectKey = this.projectKey(session)
     const templateId = text(id)
     if (templateId === '') throw new TypeError('模板 id 不能为空。')
-    return this.#mutate(session, projectKey, book => ({
-      ...book,
-      templates: book.templates.filter(template => template.id !== templateId),
-    }))
+    return this.#mutate(session, projectKey, book => {
+      if (!book.items.some(item => 'template' in item && item.template.id === templateId)) throw templateNotFound(templateId)
+      return {
+        ...book,
+        items: book.items.filter(item => !('template' in item) || item.template.id !== templateId),
+      }
+    })
   }
 
   #read(path: string, projectKey: string): TemplateBook {
@@ -315,11 +372,11 @@ export class TemplateStore {
     if (paths.project !== null && canWriteProject(paths.project)) {
       const book = change(this.#read(paths.project, projectKey))
       writeAtomic(paths.project, book)
-      return { projectKey, storage: 'project', templates: book.templates }
+      return { projectKey, storage: 'project', templates: templatesOf(book), invalid: invalidOf(book) }
     }
     const userPath = paths.user
     const book = change(this.#read(userPath, projectKey))
     writeAtomic(userPath, book)
-    return { projectKey, storage: 'user', templates: book.templates }
+    return { projectKey, storage: 'user', templates: templatesOf(book), invalid: invalidOf(book) }
   }
 }

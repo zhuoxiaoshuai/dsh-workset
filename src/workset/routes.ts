@@ -20,7 +20,7 @@ import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { instancesOf, validateFieldValues } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
-import type { TemplateList, TemplateStore } from './template-store.ts'
+import { isTemplateNotFound, type TemplateList, type TemplateStore } from './template-store.ts'
 import { attachDeclarations, deriveRound, latestTurn, listRounds, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
 import { isSamePlan, parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
@@ -46,6 +46,12 @@ interface Confirmed {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** 模板写操作的回包口径：id 不存在回 404，格式/取值问题回 400。 */
+function templateRouteError(error: unknown): RouteError {
+  const message = error instanceof Error ? error.message : '模板格式无效。'
+  return isTemplateNotFound(error) ? new RouteError(404, 'template-not-found', message) : new RouteError(400, 'template-invalid', message)
+}
 
 /** 确认时按当前注册 schema 校验业务参数；未知键丢弃，校验失败整单不落。 */
 function validatePlanFields(entries: WorksetEntries, input: WorksetConfirmInput): WorksetConfirmInput {
@@ -74,8 +80,14 @@ function validatePlanTargets(entries: WorksetEntries, input: WorksetConfirmInput
     const declaration = entries.declarationOf(entry.plugin)
     if (declaration?.instances === undefined) return entry
     const targets = entry.instances ?? (entry.instance === undefined ? [] : [entry.instance])
-    if (targets.length === 0) return entry
+    // 声明了目标清单的插件必须在确认时就选好目标：实例层只有“已选目标之间不许跨”，
+    // 没有目标就没有任何可核对的范围，等于任意连接都能跑（WS-03）。
     const available = instancesOf(declaration)
+    if (targets.length === 0) {
+      throw new RouteError(400, 'target-invalid', available.length === 0
+        ? `「${entry.plugin}」需要选择目标，但当前没有可用目标：请先添加目标，或从画布移除该插件后再确认。`
+        : `「${entry.plugin}」需要选择目标：请回到预设页为该插件选一个目标后再确认。`)
+    }
     for (const target of targets) {
       const match = available.find(item => item.id === target.id)
       if (match === undefined) {
@@ -250,7 +262,7 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
           snapshot: authorized.body.snapshot,
         })
       } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
+        throw templateRouteError(error)
       }
     },
   })
@@ -273,7 +285,7 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
           snapshot: authorized.body.snapshot,
         })
       } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
+        throw templateRouteError(error)
       }
     },
   })
@@ -291,7 +303,7 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
       try {
         return deps.templates.remove(authorized.session, authorized.body.id)
       } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
+        throw templateRouteError(error)
       }
     },
   })

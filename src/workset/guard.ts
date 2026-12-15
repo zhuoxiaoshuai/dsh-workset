@@ -64,12 +64,23 @@ function instanceDenial(plan: WorksetPlanData, execution: Readonly<ToolExecution
     return denial('INSTANCE_MISMATCH', `调用「${execution.name}」的「${arg}」是「${String(value)}」，不在方案选中的目标「${names}」里。同一插件内不要跨目标执行。`)
   }
   const childArg = declaration.childArg
-  if (childArg === undefined || matched.children === undefined || matched.children.length === 0) return undefined
+  if (childArg === undefined) return undefined
   const child = record?.[childArg]
-  // 子项不是必填：不传就用该目标的默认库/schema；传了就必须是已选项。
-  if (child === undefined || child === null || String(child) === '') return undefined
-  if (matched.children.includes(String(child))) return undefined
-  return denial('PARAM_MISMATCH', `调用「${execution.name}」的「${childArg}」是「${String(child)}」，方案在目标「${matched.id}」下只选了「${matched.children.join('、')}」。请按方案调用，或回到工作集重新确认。`)
+  const provided = child !== undefined && child !== null && String(child) !== ''
+  const selected = matched.children ?? []
+  // 子项不是必填：没选子库（或该目标本来没有子项）时不传就按默认库/schema 执行。
+  if (selected.length === 0) {
+    if (!provided) return undefined
+    // 方案在插件级确认过这个参数（如全局默认 schema）且值一致时仍算按方案执行，交参数层再核一遍；
+    // 其余情况「目标下没选库」等于没锁库，显式传子库就是绕过用户的选择。
+    const fieldKey = entries.fieldArgsOf(declaration.plugin).find(field => field.arg === childArg)?.key
+    const confirmed = fieldKey === undefined ? undefined : planned?.fields?.[fieldKey]
+    if (confirmed !== undefined && String(confirmed) === String(child)) return undefined
+    return denial('PARAM_MISMATCH', `调用「${execution.name}」的「${childArg}」是「${String(child)}」，但方案在目标「${matched.id}」下没选库。请回工作集为该目标选库，或按默认库调用（不传「${childArg}」）。`)
+  }
+  if (!provided) return undefined
+  if (selected.includes(String(child))) return undefined
+  return denial('PARAM_MISMATCH', `调用「${execution.name}」的「${childArg}」是「${String(child)}」，方案在目标「${matched.id}」下只选了「${selected.join('、')}」。请按方案调用，或回到工作集重新确认。`)
 }
 
 /** 参数层：声明了 `arg` 的业务字段与调用参数不一致时拒绝；调用方没带该参数不拦。 */

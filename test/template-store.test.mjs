@@ -46,7 +46,7 @@ test('模板按项目目录保存并在另一个会话里可见', () => {
   } finally { cleanup() }
 })
 
-test('更新与删除会持久化，不存在的 id 不报错', () => {
+test('更新与删除会持久化；不存在的 id 报 template-not-found，列表不变', () => {
   const { root, session, cleanup } = fixture()
   try {
     const store = new TemplateStore(root)
@@ -55,10 +55,43 @@ test('更新与删除会持久化，不存在的 id 不报错', () => {
     assert.equal(updated.templates[0].name, 'B')
     assert.equal(updated.templates[0].note, '改过')
     assert.ok(updated.templates[0].updatedAt >= saved.updatedAt)
-    const missing = store.update(session, { id: 'tpl_missing', name: 'C' })
-    assert.equal(missing.templates.length, 1)
+    // 不存在的 id 不能回「改成功了」。
+    assert.throws(() => store.update(session, { id: 'tpl_missing', name: 'C' }), error => error.code === 'template-not-found')
+    // 显式传空名与 save 同口径。
+    assert.throws(() => store.update(session, { id: saved.id, name: '   ' }), /模板名称不能为空/)
+    assert.throws(() => store.remove(session, 'tpl_missing'), error => error.code === 'template-not-found')
+    assert.deepEqual(store.list(session).templates.map(template => template.name), ['B'])
     const removed = store.remove(session, saved.id)
     assert.deepEqual(removed.templates, [])
+  } finally { cleanup() }
+})
+
+test('无法解析的模板条目在列表里标成不可用，下一次写入时原样保留', () => {
+  const { root, session, cleanup } = fixture()
+  try {
+    const store = new TemplateStore(root)
+    const path = join(root, '.dsh', 'workset', 'templates.json')
+    store.list(session)
+    writeFileSync(path, `${JSON.stringify({
+      version: 1,
+      projectKey: store.projectKey(session),
+      templates: [
+        { id: 'tpl_ok', name: '好模板', createdAt: 1, updatedAt: 1, snapshot: SNAPSHOT },
+        { id: 'tpl_broken', name: null, createdAt: 1, updatedAt: 1, snapshot: SNAPSHOT },
+      ],
+    }, null, 2)}\n`, 'utf8')
+
+    const listed = store.list(session)
+    assert.deepEqual(listed.templates.map(template => template.id), ['tpl_ok'])
+    assert.equal(listed.invalid.length, 1)
+    assert.equal(listed.invalid[0].index, 1)
+    assert.match(listed.invalid[0].reason, /名称/)
+
+    store.save(session, { name: '新模板', snapshot: SNAPSHOT })
+    const raw = JSON.parse(readFileSync(path, 'utf8'))
+    assert.equal(raw.templates.length, 3)
+    assert.ok(raw.templates.some(item => item.id === 'tpl_broken' && item.name === null), '非法条目被写操作永久删除')
+    assert.deepEqual(store.list(session).templates.map(template => template.name), ['新模板', '好模板'])
   } finally { cleanup() }
 })
 
