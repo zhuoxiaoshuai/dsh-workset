@@ -301,7 +301,16 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     }),
     handle: ({ authorized }): TemplateList => {
       try {
-        return deps.templates.remove(authorized.session, authorized.body.id)
+        // 坏条目没有 id，页面按它在 `invalid[]` 里的位置删；两者互斥，同时给了 `invalidIndex` 就按位置删。
+        // `invalidFileIndex` / `invalidReason` / `invalidCount` 是请求方读到的那个坏条目，只用于一致性比对：
+        // 位置过期时 Host 回 404，不会删到另一条坏条目。
+        return authorized.body.invalidIndex === undefined
+          ? deps.templates.remove(authorized.session, authorized.body.id)
+          : deps.templates.removeInvalid(authorized.session, authorized.body.invalidIndex, {
+              index: authorized.body.invalidFileIndex,
+              reason: authorized.body.invalidReason,
+              count: authorized.body.invalidCount,
+            })
       } catch (error) {
         throw templateRouteError(error)
       }

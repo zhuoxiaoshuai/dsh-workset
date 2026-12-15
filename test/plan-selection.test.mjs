@@ -120,16 +120,18 @@ test('dirty draft derives revising', () => {
   assert.equal(derivePlanState(record, draftB, committed), 'revising')
 })
 
-test('confirmOutcome maps success and error states', () => {
+test('confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入', () => {
   const ok = confirmOutcome({ draft: draftA, committed, history: [committed] }, { kind: 'success', plan: { revision: 2 } })
   assert.match(ok.notice, /修订号 2/)
   assert.equal(ok.noticeRole, 'status')
   assert.deepEqual(ok.draft, draftA)
   assert.deepEqual(ok.history, [])
 
+  // 失败（例如 Host 回 400 target-invalid）不能让画布打回已提交方案：
+  // 提示语要用户「回到预设页选目标」，草稿丢了就原地做不到，只能重新应用模板。
   const fail = confirmOutcome({ draft: draftA, committed, history: [committed] }, { kind: 'error', message: '网络错误' })
-  assert.deepEqual(fail.draft, committed)
-  assert.deepEqual(fail.history, [])
+  assert.deepEqual(fail.draft, draftA)
+  assert.deepEqual(fail.history, [committed])
   assert.match(fail.notice, /网络错误/)
   assert.equal(fail.noticeRole, 'alert')
 })

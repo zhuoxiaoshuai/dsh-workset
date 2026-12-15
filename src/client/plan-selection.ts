@@ -134,7 +134,11 @@ export type ConfirmOutcome<T extends DraftLike = DraftLike> = {
 
 /**
  * 确认结果收口：成功保持草稿、清空历史、以 status 播报修订号；
- * 失败回滚到已提交草稿、清空历史、以 alert 播报错误，不产生半成品修订。
+ * 失败同样保持草稿与撤销历史，以 alert 播报错误，不产生半成品修订。
+ *
+ * 失败不回滚是刻意取舍：Host 的早拒（`target-invalid` / `PARAM_MISMATCH`）要求用户
+ * 「回到预设页为该插件选目标」，草稿被打回已提交版本就等于把刚应用出来的内容连同
+ * undo 一起扔掉，提示语描述的补救动作在原地已经做不到（WS-03 尾巴）。
  */
 export function confirmOutcome<T extends DraftLike>(
   state: { readonly draft: readonly T[]; readonly committed: readonly T[]; readonly history: readonly T[][] },
@@ -149,8 +153,8 @@ export function confirmOutcome<T extends DraftLike>(
     }
   }
   return {
-    draft: [...state.committed],
-    history: [],
+    draft: [...state.draft],
+    history: [...state.history],
     notice: result.message,
     noticeRole: 'alert'
   }

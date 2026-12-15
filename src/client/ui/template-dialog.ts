@@ -8,7 +8,7 @@ import type { ReactElement } from 'react'
 import { Button, EmptyState, Text } from './controls.ts'
 import { ResultOverlay } from './result-overlay.ts'
 import { token } from './theme.ts'
-import type { TemplateIssue, TemplateList, WorksetTemplate } from '../templates.ts'
+import type { TemplateInvalidEntry, TemplateIssue, TemplateList, WorksetTemplate } from '../templates.ts'
 import { templateSummary } from '../templates.ts'
 
 export type TemplatePanelMode = 'pick' | 'save' | 'apply'
@@ -28,6 +28,8 @@ export function TemplateDialog(props: {
   readonly onSave: () => void
   readonly onApply: (template: WorksetTemplate) => void
   readonly onDelete: (template: WorksetTemplate) => void
+  /** 删除坏条目：按它在 `list.invalid` 里的位置寻址（坏条目没有 id）。 */
+  readonly onDeleteInvalid: (position: number) => void
   readonly onConfirmApply: () => void
 }): ReactElement {
   const title = props.mode === 'save' ? '保存为模板' : props.mode === 'apply' ? '应用模板' : '从模板开始'
@@ -59,7 +61,8 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
     return h('div', { style: rowStyle, children: h(Text, { size: 12, tone: 'secondary' }, '正在读取模板…') })
   }
   const list = props.list
-  if (list === null || list.templates.length === 0) {
+  const invalid = list?.invalid ?? []
+  if (list === null || (list.templates.length === 0 && invalid.length === 0)) {
     return h(EmptyState, {
       icon: 'plugin-tool-search',
       text: '还没有模板',
@@ -67,13 +70,50 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
     })
   }
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-    h(Text, { size: 11, tone: 'secondary' }, `项目共享 · ${list.storage === 'project' ? '项目目录' : '用户目录（项目不可写）'} · ${list.templates.length} 个模板`),
+    h(Text, { size: 11, tone: 'secondary' }, `项目共享 · ${list.storage === 'project' ? '项目目录' : '用户目录（项目不可写）'} · ${list.templates.length} 个模板${invalid.length === 0 ? '' : ` · ${invalid.length} 条不可用`}`),
     ...list.templates.map(template => h(TemplateRow, {
       template,
       onApply: props.onApply,
       onDelete: props.onDelete,
       disabled: props.loading,
+    })),
+    // 坏条目照样列出来：不展示就只剩「文件里有、界面上没有」，连删都删不掉。
+    ...invalid.map((entry, position) => h(InvalidTemplateRow, {
+      entry,
+      position,
+      onDelete: props.onDeleteInvalid,
+      disabled: props.loading,
     })))
+}
+
+function InvalidTemplateRow(props: {
+  readonly entry: TemplateInvalidEntry
+  readonly position: number
+  readonly onDelete: (position: number) => void
+  readonly disabled: boolean
+}): ReactElement {
+  return h('div', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      padding: '9px 10px',
+      border: '1px dashed ' + token.border,
+      borderRadius: 'var(--ws-radius-sm)',
+      background: token.surfaceInset,
+    },
+  },
+  h('div', { style: { minWidth: 0, flex: 1 } },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+      h(Text, { size: 12, weight: 500, tone: 'secondary' }, `第 ${props.position + 1} 条模板不可用`),
+      h(Text, { size: 11, tone: 'secondary' }, '不可应用')),
+    h(Text, { size: 11, tone: 'secondary', style: { color: token.stateWarn } }, props.entry.reason)),
+  h(Button, {
+    variant: 'text',
+    onClick: () => props.onDelete(props.position),
+    disabled: props.disabled,
+    children: '删除',
+  }))
 }
 
 function TemplateRow(props: {

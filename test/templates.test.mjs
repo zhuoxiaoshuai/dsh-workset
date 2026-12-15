@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTemplateDraft, templateSummary } from '../src/client/templates.ts'
+import { buildTemplateDraft, deleteInvalidTemplate, templateSummary } from '../src/client/templates.ts'
 
 const ENV = { id: 'local', displayName: '本机' }
 
@@ -71,4 +71,90 @@ test('模板应用：字段缺失、未知字段与环境变化都会被标出',
   assert.ok(result.issues.some(issue => issue.kind === 'field-invalid' && issue.message.includes('Schema')))
   assert.ok(result.issues.some(issue => issue.kind === 'field-invalid' && issue.message.includes('old')))
   assert.equal(templateSummary(result.issues), '字段失效 2 · 环境变化 1')
+})
+
+test('模板应用：目标全失效时明确要求重新选目标，而不是留下一条无目标条目', () => {
+  // 模板里只写了已下线的 uat，当前目录只有 sit：应用后这条会变成 targets: []，
+  // 确认时被 Host 以 400 target-invalid 拒。应用阶段就必须说清「该插件需要重新选择目标」。
+  const result = buildTemplateDraft(template([{
+    plugin: 'dsh-database',
+    instances: [{ id: 'uat' }],
+  }]), CATALOG, ENV)
+  assert.deepEqual(result.entries[0].targets, [])
+  const required = result.issues.filter(issue => issue.kind === 'target-required')
+  assert.equal(required.length, 1)
+  assert.equal(required[0].plugin, 'dsh-database')
+  assert.match(required[0].message, /「数据库」需要重新选择目标/)
+  assert.match(required[0].message, /再确认/)
+  assert.match(templateSummary(result.issues), /需补选目标 1/)
+})
+
+test('模板应用：目标全失效且插件当前没有可选项时，给出可执行的出口', () => {
+  const emptyCatalog = [{ ...CATALOG[0], instances: [] }]
+  const result = buildTemplateDraft(template([{
+    plugin: 'dsh-database',
+    instances: [{ id: 'uat' }],
+  }]), emptyCatalog, ENV)
+  const required = result.issues.filter(issue => issue.kind === 'target-required')
+  assert.equal(required.length, 1)
+  assert.match(required[0].message, /需要重新选择目标/)
+  assert.match(required[0].message, /没有可用目标/)
+  assert.match(required[0].message, /添加目标|移除该插件/)
+})
+
+test('模板应用：只要还留着一个有效目标，就不报「需要重新选目标」', () => {
+  const result = buildTemplateDraft(template([{
+    plugin: 'dsh-database',
+    instances: [{ id: 'uat' }, { id: 'sit' }],
+  }]), CATALOG, ENV)
+  assert.deepEqual(result.entries[0].targets, [{ id: 'sit' }])
+  assert.equal(result.issues.some(issue => issue.kind === 'target-required'), false)
+})
+
+test('删除不可用模板按 invalid 位置提交，不再要求 id', async () => {
+  const original = globalThis.fetch
+  const seen = []
+  try {
+    globalThis.fetch = async (path, init) => {
+      seen.push([path, JSON.parse(init.body)])
+      return new Response(JSON.stringify({ projectKey: '/p', storage: 'project', templates: [], invalid: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const next = await deleteInvalidTemplate('session-1', 1)
+    assert.deepEqual(seen, [['/plugins/workset/templates/delete', { sessionId: 'session-1', invalidIndex: 1 }]])
+    assert.deepEqual(next.invalid, [])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('删除不可用模板把读到的 index/reason 与 invalid 总数一并回传，供 Host 判断位置是否过期', async () => {
+  const original = globalThis.fetch
+  const seen = []
+  try {
+    globalThis.fetch = async (path, init) => {
+      seen.push([path, JSON.parse(init.body)])
+      return new Response(JSON.stringify({ projectKey: '/p', storage: 'project', templates: [], invalid: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    await deleteInvalidTemplate('session-1', 0, {
+      invalid: [
+        { index: 2, reason: '模板条目不是对象。' },
+        { index: 5, reason: '模板条目缺少 id 或名称。' },
+      ],
+    })
+    assert.deepEqual(seen, [['/plugins/workset/templates/delete', {
+      sessionId: 'session-1',
+      invalidIndex: 0,
+      invalidFileIndex: 2,
+      invalidReason: '模板条目不是对象。',
+      invalidCount: 2,
+    }]])
+  } finally {
+    globalThis.fetch = original
+  }
 })

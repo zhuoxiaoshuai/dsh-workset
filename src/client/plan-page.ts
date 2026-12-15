@@ -29,6 +29,7 @@ import { WorksetTopbar } from './ui/workset-header.ts'
 import { TemplateDialog, type TemplatePanelMode } from './ui/template-dialog.ts'
 import {
   buildTemplateDraft,
+  deleteInvalidTemplate,
   deleteTemplate,
   loadTemplates,
   saveTemplate,
@@ -655,6 +656,23 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     }
   }
 
+  // 坏条目没有 id：按它在 invalid[] 里的位置删，删完用回包刷新列表。
+  // 回传读到的那个条目做比对：位置在此期间换人时 Host 回 404，不会删到另一条。
+  const removeInvalidTemplate = async (position: number): Promise<void> => {
+    if (!window.confirm('删除这条不可用模板？删除后无法恢复。')) return
+    setTemplateLoading(true)
+    setTemplateError(null)
+    try {
+      setTemplateList(await deleteInvalidTemplate(sessionId, position, templateList))
+      setNotice('已删除不可用模板')
+      setNoticeRole('status')
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '删除模板失败')
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
+
   // 第一行右侧：方案级操作（模板）→ 分隔 → 目标环境。环境只有一个且不可改，压成 160 宽。
   const headerActions = h(
     'div',
@@ -890,6 +908,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           onSave: () => { void saveCurrentTemplate() },
           onApply: applyTemplate,
           onDelete: template => { void removeTemplate(template) },
+          onDeleteInvalid: position => { void removeInvalidTemplate(position) },
           onConfirmApply: confirmApplyTemplate,
         })
       : null

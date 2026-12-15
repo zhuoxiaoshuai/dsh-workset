@@ -22,6 +22,7 @@ import { ResultView } from '../src/client/ui/result-view.ts'
 import { ResultBlockList, resultCopyText } from '../src/client/ui/result-block.ts'
 import { ResultOverlay } from '../src/client/ui/result-overlay.ts'
 import { Inspector } from '../src/client/ui/plan-inspector.ts'
+import { TemplateDialog } from '../src/client/ui/template-dialog.ts'
 import { themeVars, token } from '../src/client/ui/theme.ts'
 
 const ref = { plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database' }
@@ -572,4 +573,58 @@ test('postNoContent maps non-2xx statuses to host error codes', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+const templateDialogBase = {
+  mode: 'pick',
+  list: null,
+  loading: false,
+  error: null,
+  name: '',
+  note: '',
+  draftCount: 0,
+  applying: null,
+  onClose: () => {},
+  onName: () => {},
+  onNote: () => {},
+  onSave: () => {},
+  onApply: () => {},
+  onDelete: () => {},
+  onDeleteInvalid: () => {},
+  onConfirmApply: () => {}
+}
+
+const templateRow = (over = {}) => ({
+  id: 'tpl_1',
+  name: '回归',
+  createdAt: 1,
+  updatedAt: 1,
+  snapshot: { version: 1, environment: { id: 'local' }, entries: [{ plugin: 'dsh-database' }] },
+  ...over
+})
+
+test('模板浮层把坏条目渲染成不可用项：给原因、只给删除，不给应用', () => {
+  const invalid = [
+    { index: 2, reason: '模板条目缺少 id 或名称。' },
+    { index: 3, reason: '模板条目不是对象。' },
+  ]
+  const mixed = render(h(TemplateDialog, {
+    ...templateDialogBase,
+    list: { projectKey: '/p', storage: 'project', templates: [templateRow()], invalid },
+  }))
+  assert.match(mixed, /不可用/)
+  assert.match(mixed, /模板条目缺少 id 或名称。/)
+  assert.match(mixed, /模板条目不是对象。/)
+  // 只有可用模板那一行能应用；两条坏条目都只能删
+  assert.equal((mixed.match(/>应用</g) ?? []).length, 1)
+  assert.equal((mixed.match(/>删除</g) ?? []).length, 3)
+
+  const onlyInvalid = render(h(TemplateDialog, {
+    ...templateDialogBase,
+    list: { projectKey: '/p', storage: 'project', templates: [], invalid },
+  }))
+  assert.equal(onlyInvalid.includes('还没有模板'), false)
+  assert.equal((onlyInvalid.match(/>应用</g) ?? []).length, 0)
+  assert.equal((onlyInvalid.match(/>删除</g) ?? []).length, 2)
+  assert.match(onlyInvalid, /2 条不可用/)
 })

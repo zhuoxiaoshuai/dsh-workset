@@ -62,6 +62,21 @@ export interface TemplateInvalidEntry {
   readonly reason: string
 }
 
+/**
+ * 删除坏条目时请求方回传的比对线索（`index` / `reason` / `count` 即它读到的 `invalid[]`）。
+ *
+ * 位置会过期（另一个客户端先删过），所以这些字段**只做一致性比对**，不参与寻址；
+ * 寻址仍然是「坏条目数组里的第几条」。
+ *
+ * 三项都要比：删掉一条后剩下的条目会顶到同一位置、两条坏条目的 `reason` 也可能一模一样，
+ * 只有 `count`（读时的坏条目总数）能稳定区分「同一条」和「换了一条」。
+ */
+export interface TemplateInvalidExpectation {
+  readonly index?: unknown
+  readonly reason?: unknown
+  readonly count?: unknown
+}
+
 type TemplateBookItem =
   | { readonly template: WorksetTemplate }
   | { readonly broken: TemplateInvalidEntry & { readonly raw: unknown } }
@@ -250,11 +265,57 @@ function invalidOf(book: TemplateBook): readonly TemplateInvalidEntry[] {
   return book.items.flatMap(item => ('broken' in item ? [{ index: item.broken.index, reason: item.broken.reason }] : []))
 }
 
+/**
+ * 写回前把坏条目的 `index` 对齐成写盘后的位置。
+ *
+ * `index` 是读时的文件位置，一旦本次写操作插入了新模板（`save` 把新模板放头部），
+ * 后续条目的位置就整体后移；不重算的话回包里的 `index` 会滞后一条，
+ * 下一次删除拿它做一致性比对就会误判成 404。
+ */
+function reindexBroken(book: TemplateBook): TemplateBook {
+  return {
+    ...book,
+    items: book.items.map((item, index) => ('broken' in item && item.broken.index !== index
+      ? { broken: { ...item.broken, index } }
+      : item)),
+  }
+}
+
 /** 模板 id 不存在：路由层据此回 404，不再是「改成功了」。 */
 function templateNotFound(id: string): TypeError {
   const error = new TypeError(`模板「${id}」不存在，可能已被删除。`)
   ;(error as TypeError & { code?: string }).code = 'template-not-found'
   return error
+}
+
+/** 坏条目没有 id：按位置删除时位置不存在，同样回 404。 */
+function invalidNotFound(position: number): TypeError {
+  const error = new TypeError(`第 ${position + 1} 条不可用模板不存在，列表可能已被改动，请重新读取。`)
+  ;(error as TypeError & { code?: string }).code = 'template-not-found'
+  return error
+}
+
+/** 位置还在，但已经不是请求方看到的那一条：回 404 让它重读，绝不删到另一条坏条目。 */
+function invalidChanged(position: number): TypeError {
+  const error = new TypeError(`第 ${position + 1} 条不可用模板已被改动，为避免删错请重新读取列表。`)
+  ;(error as TypeError & { code?: string }).code = 'template-not-found'
+  return error
+}
+
+function readExpectationIndex(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new TypeError('不可用模板的比对位置无效。')
+  }
+  return value
+}
+
+function readExpectationCount(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new TypeError('不可用模板的比对数量无效。')
+  }
+  return value
 }
 
 function canWriteProject(path: string): boolean {
@@ -351,6 +412,40 @@ export class TemplateStore {
     })
   }
 
+  /**
+   * 删除坏条目：按它在 `list().invalid` 里的顺序寻址。
+   *
+   * 坏条目没有 id；`invalid[].index` 是它在文件里的位置，只能按「坏条目数组里的顺序」定位——
+   * 页面拿到的正是这个顺序。只会删坏条目，可用模板仍必须按 id 删，避免位置漂移删错。
+   *
+   * 位置会过期：两个客户端各持旧列表时，「第 1 条」可能已经换成了另一条坏条目。
+   * 所以请求方要带上它读到的 `index` / `reason` / `count`，与当前文件里的坏条目比对，
+   * 不一致就回 404 `template-not-found`（同信封），宁可让用户重读列表也不删错。
+   */
+  removeInvalid(session: Session, position: unknown, expected: TemplateInvalidExpectation = {}): TemplateList {
+    const projectKey = this.projectKey(session)
+    if (typeof position !== 'number' || !Number.isInteger(position) || position < 0) {
+      throw new TypeError('不可用模板的位置无效。')
+    }
+    const expectedIndex = readExpectationIndex(expected.index)
+    const expectedReason = typeof expected.reason === 'string' ? expected.reason : undefined
+    const expectedCount = readExpectationCount(expected.count)
+    return this.#mutate(session, projectKey, book => {
+      const broken = book.items.flatMap((item, index) => ('broken' in item ? [index] : []))
+      const target = broken[position]
+      if (target === undefined) throw invalidNotFound(position)
+      const current = book.items[target]
+      // 位置一致不代表还是同一条：另一个客户端先删过，位置会落到下一条坏条目上，
+      // 那条的 index 还会因为后移而正好等于旧位置，只有总数和 reason 能拆开。
+      if (expectedCount !== undefined && broken.length !== expectedCount) throw invalidChanged(position)
+      if (current !== undefined && 'broken' in current) {
+        if (expectedIndex !== undefined && current.broken.index !== expectedIndex) throw invalidChanged(position)
+        if (expectedReason !== undefined && current.broken.reason !== expectedReason) throw invalidChanged(position)
+      }
+      return { ...book, items: book.items.filter((_, index) => index !== target) }
+    })
+  }
+
   #read(path: string, projectKey: string): TemplateBook {
     if (!existsSync(path)) return emptyBook(projectKey)
     try {
@@ -370,12 +465,12 @@ export class TemplateStore {
     // 写失败直接抛出（route 回 400），不再静默落到用户目录——否则下一次 `list` 仍读项目文件，
     // 表现为「保存成功但刷新后模板消失」。
     if (paths.project !== null && canWriteProject(paths.project)) {
-      const book = change(this.#read(paths.project, projectKey))
+      const book = reindexBroken(change(this.#read(paths.project, projectKey)))
       writeAtomic(paths.project, book)
       return { projectKey, storage: 'project', templates: templatesOf(book), invalid: invalidOf(book) }
     }
     const userPath = paths.user
-    const book = change(this.#read(userPath, projectKey))
+    const book = reindexBroken(change(this.#read(userPath, projectKey)))
     writeAtomic(userPath, book)
     return { projectKey, storage: 'user', templates: templatesOf(book), invalid: invalidOf(book) }
   }
