@@ -5,17 +5,18 @@ import { HINT_LIMIT, METRICS } from './metrics.ts'
 import { token } from './theme.ts'
 import { EmptyState, MultiSelect, ReadOnlySwitch, Select, Text } from './controls.ts'
 import { GROUP_LABEL, type CatalogEntry } from './plan-canvas.ts'
-import { FieldControls } from './field-controls.ts'
 import { HelpTipButton, HelpTipNote } from './help-tip.ts'
 import type { TargetOption } from '../targets.ts'
-import type { WorksetFieldDeclaration, WorksetFieldValue } from '../../workset/entries.ts'
 import type { WorksetPlanInstance } from '../../workset/types.ts'
 
 /**
- * 检查器：固定分段（声明摘要 / 目标 / 业务参数 / 执行记录 / 决策提示）。
+ * 检查器：固定分段（声明摘要 / 目标 / 执行记录 / 决策提示）。
  *
  * 条目级「权限 / 只读」段已删除：它只把 readOnly 写进记录与提示段，
  * guard 的三层核对（环境 / 实例 / 未声明）从不读它；写操作限制归插件与审批策略。
+ *
+ * 插件自定义业务字段段已删除：字段渲染链（field-controls.ts）不再进页面，
+ * 确认请求也不再带 fields，只看目标与决策提示。
  *
  * 版式（改版目标：一列四五个同权重标题 + 每条说明都顶在控件上方 = 像文档，不像面板）：
  *   - 卡片底与描边归宿主容器；本组件只画一条头部下缘和段间 0.5px，避免双层描边。
@@ -72,9 +73,6 @@ export interface InspectorProps {
   hint: string
   /** 多选目标（新页面传；旧页面不传时走单值 Select）。 */
   targets?: readonly WorksetPlanInstance[]
-  /** 插件注册的业务字段；空数组不渲染该段。 */
-  fields?: readonly WorksetFieldDeclaration[]
-  fieldValues?: Readonly<Record<string, WorksetFieldValue>>
   /** 是否在执行记录里显示本插件；默认 true。 */
   recordVisible?: boolean
   /** 方案已确认后的只读态 */
@@ -84,7 +82,6 @@ export interface InspectorProps {
   onInstanceChange: (id: string) => void
   onTargetsChange?: (next: readonly WorksetPlanInstance[]) => void
   onHintChange: (next: string) => void
-  onFieldChange?: (key: string, value: WorksetFieldValue | undefined) => void
   onRecordVisibleChange?: (next: boolean) => void
 }
 
@@ -124,7 +121,6 @@ function SectionHeader(props: {
 export function Inspector(props: InspectorProps): ReactElement {
   const titleId = useId()
   const instTitleId = useId()
-  const fieldsTitleId = useId()
   const recordTitleId = useId()
   const recordLabelId = useId()
   const recordDescId = useId()
@@ -143,8 +139,6 @@ export function Inspector(props: InspectorProps): ReactElement {
     )
   }
 
-  const fields = props.fields ?? []
-  const fieldValues = props.fieldValues ?? {}
   const recordVisible = props.recordVisible !== false
 
   const noInstances = props.instanceOptions.length === 0
@@ -199,7 +193,6 @@ export function Inspector(props: InspectorProps): ReactElement {
         summaryRow('插件', e.plugin),
         summaryRow('显示名', e.displayName),
         summaryRow('工具', `${e.tools.length} 个：${e.tools.join('、')}`),
-        ...(fields.length === 0 ? [] : [summaryRow('业务字段', `${fields.length} 个：${fields.map(field => field.label).join('、')}`)]),
       )
     : null
 
@@ -252,22 +245,7 @@ export function Inspector(props: InspectorProps): ReactElement {
           })
     ),
 
-    /* ---- 第 2 段：业务参数 ---- */
-    fields.length === 0
-      ? null
-      : h(
-          'section',
-          { 'aria-labelledby': fieldsTitleId, style: sectionStyle },
-          h(SectionHeader, { id: fieldsTitleId, title: '业务参数', meta: `插件声明 · ${fields.length} 项` }),
-          h(FieldControls, {
-            fields,
-            values: fieldValues,
-            disabled: props.frozen,
-            onChange: props.onFieldChange ?? (() => {})
-          })
-        ),
-
-    /* ---- 第 3 段：执行记录 ---- */
+    /* ---- 第 2 段：执行记录 ---- */
     h(
       'section',
       { 'aria-labelledby': recordTitleId, style: sectionStyle },
@@ -292,7 +270,7 @@ export function Inspector(props: InspectorProps): ReactElement {
       h('span', { id: recordDescId, style: srOnlyStyle }, '关闭只影响记录页显示，不改变执行与日志。')
     ),
 
-    /* ---- 第 4 段：决策提示 ---- */
+    /* ---- 第 3 段：决策提示 ---- */
     h(
       'section',
       { 'aria-labelledby': hintTitleId, style: sectionStyle },

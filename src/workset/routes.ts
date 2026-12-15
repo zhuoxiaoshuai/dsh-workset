@@ -20,7 +20,6 @@ import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { instancesOf, validateFieldValues } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
-import type { TemplateList, TemplateStore } from './template-store.ts'
 import { attachDeclarations, deriveRound, latestTurn, listRounds, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
 import { isSamePlan, parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
@@ -28,7 +27,6 @@ interface RouteDeps {
   readonly store: PlanStore
   readonly entries: WorksetEntries
   readonly sessions: SessionStore
-  readonly templates: TemplateStore
   /** 工具声明查找：找不到就空态，不阻断派生。 */
   readonly declarationOf: (toolName: string) => ToolDeclaration | undefined
   /** 附件图片的宿主可读路径；宿主没有 attachment 服务时保持缺省，不伪造缩略图。 */
@@ -50,6 +48,14 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /** 确认时按当前注册 schema 校验业务参数；未知键丢弃，校验失败整单不落。 */
 function validatePlanFields(entries: WorksetEntries, input: WorksetConfirmInput): WorksetConfirmInput {
   const normalized = input.entries.map(entry => {
+    // 预设页已不再渲染插件自定义字段，确认请求不带 fields。
+    // 此时不能拿注册里的 required 去卡确认，否则「插件声明了必填字段」的方案永远确认不了；
+    // 带了 fields 的请求（旧页面、外部调用）仍照旧校验。
+    if (entry.fields === undefined) {
+      const rest = { ...entry }
+      delete rest.fields
+      return rest
+    }
     const { values, issues } = validateFieldValues(entries.fieldsOf(entry.plugin), entry.fields)
     if (issues.length > 0) {
       throw new RouteError(400, issues[0]!.code, issues.map(issue => issue.message).join('；'))
@@ -222,78 +228,6 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     handle: ({ authorized }): { turns: readonly RoundIndexEntry[] } => ({
       turns: listRounds(authorized.session.snapshotEvents())
     }),
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {
-    path: '/plugins/workset/templates',
-    methods: ['GET'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ url }) => ({ session: sessionById(deps.sessions, url.searchParams.get('sessionId')) }),
-    handle: ({ authorized }): TemplateList => deps.templates.list(authorized.session),
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; body: Record<string, unknown> }>(ctx, {
-    path: '/plugins/workset/templates/create',
-    methods: ['POST'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ body }) => ({
-      session: sessionById(deps.sessions, typeof body.sessionId === 'string' ? body.sessionId : undefined),
-      body,
-    }),
-    handle: ({ authorized }): TemplateList => {
-      try {
-        return deps.templates.save(authorized.session, {
-          name: authorized.body.name,
-          note: authorized.body.note,
-          snapshot: authorized.body.snapshot,
-        })
-      } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
-      }
-    },
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; body: Record<string, unknown> }>(ctx, {
-    path: '/plugins/workset/templates/update',
-    methods: ['POST'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ body }) => ({
-      session: sessionById(deps.sessions, typeof body.sessionId === 'string' ? body.sessionId : undefined),
-      body,
-    }),
-    handle: ({ authorized }): TemplateList => {
-      try {
-        return deps.templates.update(authorized.session, {
-          id: authorized.body.id,
-          name: authorized.body.name,
-          note: authorized.body.note,
-          snapshot: authorized.body.snapshot,
-        })
-      } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
-      }
-    },
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; body: Record<string, unknown> }>(ctx, {
-    path: '/plugins/workset/templates/delete',
-    methods: ['POST'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ body }) => ({
-      session: sessionById(deps.sessions, typeof body.sessionId === 'string' ? body.sessionId : undefined),
-      body,
-    }),
-    handle: ({ authorized }): TemplateList => {
-      try {
-        return deps.templates.remove(authorized.session, authorized.body.id)
-      } catch (error) {
-        throw new RouteError(400, 'template-invalid', error instanceof Error ? error.message : '模板格式无效。')
-      }
-    },
   })
 
   registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; seq: number | null }>(ctx, {

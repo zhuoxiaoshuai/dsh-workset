@@ -391,13 +391,7 @@ test('block tells the user how many targets are available when none is selected'
   assert.equal(/无目标选项/.test(block), false)
 })
 
-test('inspector renders plugin-declared business fields and the record switch', () => {
-  const fields = [
-    { key: 'schema', label: '默认 Schema', type: 'text', placeholder: 'public' },
-    { key: 'limit', label: '结果行数上限', type: 'number', min: 1, max: 10000, default: 200 },
-    { key: 'publish', label: '结果发布', type: 'select', options: [{ value: 'workbench', label: '工作台' }, { value: 'model', label: '仅模型' }] },
-    { key: 'brief', label: '表结构摘要', type: 'switch', default: true },
-  ]
+test('inspector no longer renders plugin business fields but keeps the record switch', () => {
   const html = render(h(Inspector, {
     entry: dbEntry,
     instanceOptions: [],
@@ -405,18 +399,12 @@ test('inspector renders plugin-declared business fields and the record switch', 
     instanceInvalid: false,
     environmentUnreachable: false,
     hint: '',
-    fields,
-    fieldValues: { limit: 200, publish: 'workbench', brief: true },
     recordVisible: false,
     frozen: false
   }))
-  assert.match(html, /业务参数/)
-  assert.match(html, /默认 Schema/)
-  assert.match(html, /结果行数上限/)
-  assert.match(html, /结果发布/)
-  assert.match(html, /工作台/)
-  assert.match(html, /仅模型/)
-  assert.match(html, /表结构摘要/)
+  // 业务参数段随字段渲染链一起移除：预设页不再渲染插件自定义 fields
+  assert.equal(html.includes('业务参数'), false)
+  assert.equal(html.includes('默认 Schema'), false)
   assert.match(html, /在记录页显示/)
   assert.match(html, /aria-checked="false"/)
 })

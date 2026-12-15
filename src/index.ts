@@ -8,7 +8,6 @@ import { PlanStore } from './workset/plan-store.ts'
 import { createPromptSection } from './workset/prompt.ts'
 import { declarationFrom } from './workset/round.ts'
 import { registerWorksetRoutes } from './workset/routes.ts'
-import { TemplateStore } from './workset/template-store.ts'
 
 export const name = PLUGIN_ID
 // cordis 4.2：访问嵌套服务属性也要求显式 inject（缺了就 throw "cannot get property ... without inject"）。
@@ -37,7 +36,6 @@ function visibleToolNames(ctx: Context): readonly string[] {
 export function apply(ctx: Context): void {
   const entries = new WorksetEntries()
   const store = new PlanStore(id => ctx.sessions.get(id))
-  const templates = new TemplateStore()
 
   ctx.provide('worksetEntries', entries)
 
@@ -59,7 +57,6 @@ export function apply(ctx: Context): void {
     store,
     entries,
     sessions: ctx.sessions,
-    templates,
     declarationOf: toolName => {
       const definition = ctx.tools.get(toolName) as { description?: unknown; parameters?: unknown } | undefined
       return declarationFrom(definition)

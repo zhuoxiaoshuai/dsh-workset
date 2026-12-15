@@ -12,8 +12,7 @@ import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
 import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
-import { HINT_LIMIT, type WorksetPlanFieldValue, type WorksetPlanInstance } from '../workset/types.ts'
-import { validateFieldValues } from '../workset/entries.ts'
+import { HINT_LIMIT, type WorksetPlanInstance } from '../workset/types.ts'
 import {
   CanvasBlock,
   CanvasDots,
@@ -26,18 +25,6 @@ import {
 import { CatalogPanel } from './ui/catalog-panel.ts'
 import { Inspector } from './ui/plan-inspector.ts'
 import { WorksetTopbar } from './ui/workset-header.ts'
-import { TemplateDialog, type TemplatePanelMode } from './ui/template-dialog.ts'
-import {
-  buildTemplateDraft,
-  deleteTemplate,
-  loadTemplates,
-  saveTemplate,
-  templateSummary,
-  type TemplateIssue,
-  type TemplateList,
-  type TemplateSnapshot,
-  type WorksetTemplate
-} from './templates.ts'
 import { defaultTargets, targetOptions, targetSummary } from './targets.ts'
 import { skipLinkProps, skipLinks, Icon } from './ui/primitives.ts'
 import {
@@ -64,7 +51,6 @@ interface PlanPayload {
       instance?: { id: string; children?: readonly string[] }
       instances?: readonly { id: string; children?: readonly string[] }[]
       hint?: string
-      fields?: Readonly<Record<string, WorksetPlanFieldValue>>
       recordVisible?: boolean
     }[]
   } | null
@@ -75,7 +61,6 @@ interface DraftEntry {
   readonly plugin: string
   readonly targets: readonly WorksetPlanInstance[]
   readonly hint: string
-  readonly fields: Readonly<Record<string, WorksetPlanFieldValue>>
   readonly recordVisible: boolean
 }
 
@@ -308,15 +293,8 @@ function draftFromPlan(plan: PlanPayload['plan']): DraftEntry[] {
       children: [...(target.children ?? [])],
     })),
     hint: entry.hint ?? '',
-    fields: entry.fields ?? {},
     recordVisible: entry.recordVisible !== false,
   }))
-}
-
-function defaultFields(fields: CatalogEntry['fields']): Record<string, WorksetPlanFieldValue> {
-  const values: Record<string, WorksetPlanFieldValue> = {}
-  for (const field of fields ?? []) if (field.default !== undefined) values[field.key] = field.default
-  return values
 }
 
 export type WorksetPlanPageProps = PluginPageContext & {
@@ -346,13 +324,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const [canvasWidth, setCanvasWidth] = useState(0)
   // 点阵铺满可见画布：高度不再只跟内容走，否则下方会露出一块没有点阵的空白
   const [canvasHeight, setCanvasHeight] = useState(0)
-  const [templateMode, setTemplateMode] = useState<TemplatePanelMode | 'closed'>('closed')
-  const [templateList, setTemplateList] = useState<TemplateList | null>(null)
-  const [templateLoading, setTemplateLoading] = useState(false)
-  const [templateError, setTemplateError] = useState<string | null>(null)
-  const [templateName, setTemplateName] = useState('')
-  const [templateNote, setTemplateNote] = useState('')
-  const [templateApplying, setTemplateApplying] = useState<{ readonly template: WorksetTemplate; readonly issues: readonly TemplateIssue[] } | null>(null)
 
   useEffect(() => {
     const element = canvasRef.current
@@ -446,7 +417,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       plugin,
       targets,
       hint: '',
-      fields: defaultFields(catalog?.fields),
       recordVisible: true,
     }])
     setSelected(plugin)
@@ -473,7 +443,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     setPreview(next.preview)
   }
 
-  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'targets' | 'hint' | 'fields' | 'recordVisible'>>): void => {
+  const update = (plugin: string, patch: Partial<Pick<DraftEntry, 'targets' | 'hint' | 'recordVisible'>>): void => {
     setDraft(current => current.map(item => item.plugin === plugin ? { ...item, ...patch } : item))
   }
 
@@ -493,18 +463,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
 
   const submit = async (): Promise<void> => {
     if (draft.length === 0 || saving) return
-    for (const item of draft) {
-      const catalog = byPlugin.get(item.plugin)
-      const { issues } = validateFieldValues(catalog?.fields ?? [], item.fields)
-      const issue = issues[0]
-      if (issue !== undefined) {
-        setSelected(item.plugin)
-        setPreview(null)
-        setNotice(issue.message)
-        setNoticeRole('alert')
-        return
-      }
-    }
     setSaving(true)
     setNotice(null)
     let confirmed = false
@@ -525,7 +483,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
               })),
             }),
             ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
-            ...(Object.keys(item.fields).length === 0 ? {} : { fields: item.fields }),
             ...(item.recordVisible ? {} : { recordVisible: false }),
           })),
           injectedTools: []
@@ -559,122 +516,10 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     }
   }
 
-  const currentSnapshot = (): TemplateSnapshot => ({
-    version: 1,
-    environment: ENV,
-    entries: draft.map(item => ({
-      plugin: item.plugin,
-      instances: item.targets,
-      ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
-      recordVisible: item.recordVisible,
-      fields: item.fields,
-    })),
-  })
-
-  const openTemplates = async (): Promise<void> => {
-    setTemplateMode('pick')
-    setTemplateError(null)
-    setTemplateLoading(true)
-    try {
-      setTemplateList(await loadTemplates(sessionId))
-    } catch (err) {
-      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '读取模板失败')
-    } finally {
-      setTemplateLoading(false)
-    }
-  }
-
-  const openSaveTemplate = (): void => {
-    if (draft.length === 0) {
-      setNotice('先在画布加入插件，再保存为模板')
-      setNoticeRole('alert')
-      return
-    }
-    setTemplateName('')
-    setTemplateNote('')
-    setTemplateError(null)
-    setTemplateMode('save')
-  }
-
-  const saveCurrentTemplate = async (): Promise<void> => {
-    if (templateName.trim() === '' || templateLoading) return
-    setTemplateLoading(true)
-    setTemplateError(null)
-    try {
-      const next = await saveTemplate(sessionId, {
-        name: templateName.trim(),
-        ...(templateNote.trim() === '' ? {} : { note: templateNote.trim() }),
-        snapshot: currentSnapshot(),
-      })
-      setTemplateList(next)
-      setTemplateMode('pick')
-      setNotice(`已保存模板「${templateName.trim()}」`)
-      setNoticeRole('status')
-    } catch (err) {
-      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '保存模板失败')
-    } finally {
-      setTemplateLoading(false)
-    }
-  }
-
-  const applyTemplate = (template: WorksetTemplate): void => {
-    const result = buildTemplateDraft(template, entries, ENV)
-    setTemplateApplying({ template, issues: result.issues })
-    setTemplateMode('apply')
-    setTemplateError(null)
-  }
-
-  const confirmApplyTemplate = (): void => {
-    const applying = templateApplying
-    if (applying === null) return
-    const result = buildTemplateDraft(applying.template, entries, ENV)
-    commit([...result.entries])
-    setSelected(null)
-    setPreview(null)
-    setTemplateMode('closed')
-    setTemplateApplying(null)
-    const count = result.entries.length
-    setNotice(result.issues.length === 0
-      ? `已应用模板「${applying.template.name}」· ${count} 个插件`
-      : `已应用模板「${applying.template.name}」· ${count} 个插件；${templateSummary(result.issues)}`)
-    setNoticeRole(result.issues.length === 0 ? 'status' : 'alert')
-  }
-
-  const removeTemplate = async (template: WorksetTemplate): Promise<void> => {
-    if (!window.confirm(`删除模板「${template.name}」？项目内其他会话也将看不到它。`)) return
-    setTemplateLoading(true)
-    setTemplateError(null)
-    try {
-      setTemplateList(await deleteTemplate(sessionId, template.id))
-      setNotice(`已删除模板「${template.name}」`)
-      setNoticeRole('status')
-    } catch (err) {
-      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '删除模板失败')
-    } finally {
-      setTemplateLoading(false)
-    }
-  }
-
-  // 第一行右侧：方案级操作（模板）→ 分隔 → 目标环境。环境只有一个且不可改，压成 160 宽。
+  // 第一行右侧：目标环境。环境只有一个且不可改，压成 160 宽。
   const headerActions = h(
     'div',
     { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 'none' } },
-    h(Button, {
-      variant: 'text',
-      onClick: () => { void openTemplates() },
-      style: { height: 28, padding: '0 8px' },
-      children: '模板'
-    }),
-    h(Button, {
-      variant: 'text',
-      onClick: openSaveTemplate,
-      style: { height: 28, padding: '0 8px' },
-      children: '保存模板'
-    }),
-    h('span', {
-      'aria-hidden': 'true',
-      style: { width: METRICS.stroke, height: 20, background: token.border, margin: '0 8px', flex: 'none' }
-    }),
     mobile
       ? null
       : h(
@@ -816,22 +661,12 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       instanceInvalid: inspectorTargetInvalid,
       environmentUnreachable: false,
       hint: selectedDraft?.hint ?? '',
-      fields: (selectedEntry ?? previewEntry)?.fields ?? [],
-      fieldValues: selectedDraft?.fields ?? defaultFields((selectedEntry ?? previewEntry)?.fields),
       recordVisible: selectedDraft?.recordVisible ?? true,
       frozen: inspectorFrozen({ selected, preview }, saving),
       preview: preview !== null && selected === null,
       onInstanceChange: (id: string) => { if (selected !== null) update(selected, { targets: [{ id, children: [] }] }) },
       onTargetsChange: (next) => { if (selected !== null) update(selected, { targets: next }) },
       onHintChange: (next: string) => { if (selected !== null) update(selected, { hint: next.slice(0, HINT_LIMIT) }) },
-      onFieldChange: (key: string, value: WorksetPlanFieldValue | undefined) => {
-        if (selected === null) return
-        const current = selectedDraft?.fields ?? {}
-        const next = { ...current }
-        if (value === undefined) delete next[key]
-        else next[key] = value
-        update(selected, { fields: next })
-      },
       onRecordVisibleChange: (next: boolean) => { if (selected !== null) update(selected, { recordVisible: next }) }
     })
   )
@@ -869,29 +704,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     body,
     mobile
       ? h('div', { style: { padding: 16, borderTop: `${METRICS.stroke}px solid ${token.border}` } }, inspector)
-      : null,
-    templateMode !== 'closed'
-      ? h(TemplateDialog, {
-          mode: templateMode,
-          list: templateList,
-          loading: templateLoading,
-          error: templateError,
-          name: templateName,
-          note: templateNote,
-          draftCount: draft.length,
-          applying: templateApplying,
-          onClose: () => {
-            setTemplateMode('closed')
-            setTemplateApplying(null)
-            setTemplateError(null)
-          },
-          onName: setTemplateName,
-          onNote: setTemplateNote,
-          onSave: () => { void saveCurrentTemplate() },
-          onApply: applyTemplate,
-          onDelete: template => { void removeTemplate(template) },
-          onConfirmApply: confirmApplyTemplate,
-        })
       : null
   )
 }

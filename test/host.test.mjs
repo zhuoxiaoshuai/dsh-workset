@@ -4,7 +4,7 @@ import { WorksetEntries, validateFieldValues } from '../src/workset/entries.ts'
 import { mergeCatalog } from '../src/workset/discover.ts'
 import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan, planAt } from '../src/workset/plan-store.ts'
-import { renderPlanPrompt } from '../src/workset/prompt.ts'
+import { createPromptSection, renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan } from '../src/workset/routes.ts'
 import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
 import { buildCallDetail } from '../src/workset/call-detail.ts'
@@ -135,7 +135,7 @@ test('field validation catches required, type and option errors', () => {
   assert.deepEqual(ok.unknown, ['junk'])
 })
 
-test('confirmation rejects a plan whose registered field is required but missing', () => {
+test('confirmation skips declared-field checks when the request carries no fields', () => {
   const entries = new WorksetEntries()
   entries.register({
     plugin: 'dsh-database',
@@ -144,9 +144,17 @@ test('confirmation rejects a plan whose registered field is required but missing
     fields: [{ key: 'schema', label: 'Schema', type: 'text', required: true }],
   })
   const store = { read: () => undefined, nextRevision: () => 1, write: () => {} }
-  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
+  // 预设页已不渲染插件自定义字段，确认请求不带 fields：必填声明不能把确认卡死
+  const plan = confirmPlan({ store, entries }, { id: SESSION }, {
     environment: { id: 'local' },
     entries: [{ plugin: 'dsh-database' }],
+    injectedTools: [],
+  })
+  assert.equal(plan.entries[0].fields, undefined)
+  // 带了 fields 的调用仍按注册 schema 校验
+  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database', fields: { other: 'x' } }],
     injectedTools: [],
   }), /必填/)
 })
@@ -217,6 +225,62 @@ test('instance guard accepts any selected target and enforces child selection', 
   assert.equal(guard(execution('database_query', { connectionId: 'orders', schema: 'prod' })).info.code, 'PARAM_MISMATCH')
   assert.equal(guard(execution('database_query', { connectionId: 'prod' })).info.code, 'INSTANCE_MISMATCH')
   assert.equal(guard(execution('database_query', {})).info.code, 'INSTANCE_UNKNOWN')
+})
+
+test('prompt section generated after confirmation carries the injected tools and plan entries', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'dsh-database', group: '数据', tools: ['database_query', 'database_execute_sql'],
+    instanceArg: 'connectionId', instances: [{ id: 'order-sit', label: '订单库 · SIT' }],
+  })
+  const store = { read: () => undefined, nextRevision: () => 1, write: () => {} }
+  const plan = confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database', instance: { id: 'order-sit' }, hint: '只查不写' }],
+    injectedTools: [],
+  })
+  const section = createPromptSection(
+    sessionId => sessionId === SESSION ? plan : undefined,
+    plugin => entries.instanceArgOf(plugin),
+    plugin => entries.fieldsOf(plugin),
+    plugin => entries.childArgOf(plugin),
+  )
+  const text = section.text({ session: { id: SESSION } })
+  assert.equal(section.name, 'plugin:workset')
+  assert.match(text, /修订 1/)
+  assert.match(text, /目标绑定/)
+  assert.match(text, /dsh-database：connectionId=order-sit/)
+  assert.match(text, /只查不写/)
+  // 工具名本身不进提示词段（段里按插件条目描述范围）：每个注入工具都要能落到段中的插件条目上
+  assert.deepEqual(plan.injectedTools, ['database_query', 'database_execute_sql'])
+  for (const tool of plan.injectedTools) {
+    const owner = entries.entryForTool(tool)
+    assert.ok(owner !== undefined, tool)
+    assert.match(text, new RegExp(`- ${owner.plugin}：`))
+  }
+  // 别的会话没有方案就不生成段
+  assert.equal(section.text({ session: { id: 'session-2' } }), '')
+  assert.equal(section.text({}), '')
+})
+
+test('guard only reconciles the injected tools: declared calls pass, out-of-plan calls stay with the host', () => {
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connection' })
+  const plan = localPlan({
+    injectedTools: ['database_query'],
+    entries: [{ plugin: 'dsh-database', instance: { id: 'order-sit' } }],
+  })
+  const guard = createWorksetGuard({ planOf: () => plan, entries })
+  // 方案里声明过的工具：按方案执行就放行
+  assert.equal(guard(execution('database_query', { connection: 'order-sit' })), undefined)
+  // 声明过但越界：环境、实例两层都拒绝，并带 info.code 供视图区分
+  assert.equal(guard(execution('database_query', { connection: 'order-sit' }, 'client:remote')).info.code, 'ENV_MISMATCH')
+  assert.equal(guard(execution('database_query', { connection: 'prod-main' })).info.code, 'INSTANCE_MISMATCH')
+  assert.equal(guard(execution('database_query', {})).info.code, 'INSTANCE_UNKNOWN')
+  // 不在方案注入列表里的插件工具：工作集不接管（拦它会误伤会话里其它工具），交给宿主原有策略
+  assert.equal(guard(execution('database_execute_sql', {})), undefined)
+  // 没有确认过方案就什么都不拦
+  assert.equal(createWorksetGuard({ planOf: () => undefined, entries })(execution('database_query', {})), undefined)
 })
 
 test('prompt renders every selected target and its child databases', () => {

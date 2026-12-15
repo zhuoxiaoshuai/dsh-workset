@@ -30,7 +30,6 @@ import { VirtualList } from './ui/virtual-list.ts'
 import { Notice } from './ui/detail-section.ts'
 import { Icon, ellipsisStyle, formatDuration, skipLinkProps, skipLinks } from './ui/primitives.ts'
 import { token } from './ui/theme.ts'
-import { groupColor } from './ui/theme.ts'
 
 interface RoundPayload { readonly round: HostRound; readonly latestTurn: number | null; readonly plan: WorksetPlanData | null }
 interface CatalogPayload { readonly entries: readonly HostEntry[] }
@@ -321,16 +320,6 @@ function Lanes(props: {
   })
 }
 
-interface PluginTotal {
-  readonly plugin: string
-  readonly label: string
-  readonly calls: number
-  readonly failed: number
-  readonly tools: readonly string[]
-  readonly icon: PluginRef['icon']
-  readonly group: PluginRef['group']
-}
-
 /** 预设里关闭“在记录页显示”的插件；缺省全部可见。 */
 export function hiddenPluginsOf(plan: WorksetPlanData | null): readonly string[] {
   if (plan === null) return []
@@ -356,116 +345,6 @@ export function filterSteps(steps: readonly RoundStepView[], hide: ReadonlySet<s
     .filter((step): step is RoundStepView => step !== null)
 }
 
-/** 本轮按插件聚合；调用数为 0 的插件不进摘要，避免方案里没执行的插件占位。 */
-export function pluginTotals(steps: readonly RoundStepView[], resolve: (tool: string) => PluginRef): readonly PluginTotal[] {
-  const byPlugin = new Map<string, PluginTotal>()
-  for (const step of steps) {
-    for (const call of step.calls) {
-      const ref = resolve(call.tool)
-      const current = byPlugin.get(ref.plugin) ?? {
-        plugin: ref.plugin,
-        label: ref.displayName,
-        calls: 0,
-        failed: 0,
-        tools: [],
-        icon: ref.icon,
-        group: ref.group
-      }
-      byPlugin.set(ref.plugin, {
-        ...current,
-        calls: current.calls + 1,
-        failed: current.failed + (call.status === 'failed' ? 1 : 0),
-        tools: current.tools.includes(call.tool) ? current.tools : [...current.tools, call.tool]
-      })
-    }
-  }
-  return [...byPlugin.values()].sort((a, b) => b.calls - a.calls || a.label.localeCompare(b.label))
-}
-
-/**
- * 插件摘要：一行一个插件，展示调用数、失败数与工具清单；点击按插件筛选。
- * 「未归类工具」不是真实插件，只是无法按命名空间归属的工具集合，卡片里直接把工具名列出来。
- */
-function PluginFilterBar(props: {
-  readonly totals: readonly PluginTotal[]
-  readonly value: string | null
-  readonly totalCalls: number
-  readonly onChange: (plugin: string | null) => void
-}): ReturnType<typeof h> | null {
-  if (props.totals.length === 0) return null
-  const card = (
-    plugin: string | null,
-    label: string,
-    calls: number,
-    failed: number,
-    tools: readonly string[],
-    icon: PluginRef['icon'],
-    group: PluginRef['group']
-  ): ReturnType<typeof h> => {
-    const active = props.value === plugin
-    const toolText = tools.length === 0
-      ? '本轮全部插件'
-      : `${tools.slice(0, 2).join('、')}${tools.length > 2 ? ` +${tools.length - 2}` : ''}`
-    return h(
-      'button',
-      {
-        type: 'button',
-        'aria-pressed': active ? 'true' : 'false',
-        title: tools.length > 0 ? tools.join('、') : undefined,
-        onClick: () => props.onChange(plugin),
-        style: {
-          flex: 'none',
-          width: plugin === null ? 148 : 188,
-          padding: '8px 10px',
-          borderRadius: 'var(--ws-radius-md)',
-          border: `${active ? METRICS.strokeStrong : METRICS.stroke}px solid ${active ? token.textPrimary : token.border}`,
-          background: active ? token.surfaceInset : token.surfacePanel,
-          color: token.textPrimary,
-          fontFamily: 'inherit',
-          cursor: 'pointer',
-          textAlign: 'left',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 3
-        }
-      },
-      h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, width: '100%' } },
-        plugin === null
-          ? h(Text, { size: 12, weight: 500 }, label)
-          : h(Icon, { name: icon, size: 14, style: { color: groupColor[group], flex: 'none' } }),
-        plugin === null ? null : h('span', { style: { ...ellipsisStyle, flex: 1 } }, h(Text, { size: 12, weight: 500 }, label)),
-        h('span', { style: { flex: 'none' } },
-          h(Text, { size: 11, mono: true, tabular: true, tone: 'secondary' }, `${calls} 次`))
-      ),
-      h('span', { style: { display: 'flex', alignItems: 'center', gap: 4, width: '100%' } },
-        h('span', { style: { ...ellipsisStyle, flex: 1 } },
-          h(Text, { size: 11, mono: plugin !== null && plugin !== 'other', tone: 'secondary' }, toolText)),
-        failed > 0
-          ? h(Text, { size: 11, weight: 500, style: { color: token.stateError } }, `${failed} 失败`)
-          : null
-      )
-    )
-  }
-  return h(
-    'div',
-    {
-      role: 'group',
-      'aria-label': '插件执行摘要',
-      style: {
-        display: 'flex',
-        alignItems: 'stretch',
-        gap: 8,
-        padding: '8px 16px',
-        flex: 'none',
-        overflowX: 'auto',
-        borderBottom: `${METRICS.stroke}px solid ${token.border}`
-      }
-    },
-    card(null, '全部', props.totalCalls, props.totals.reduce((sum, item) => sum + item.failed, 0), [], 'plugin-tool-search', 'tool'),
-    ...props.totals.map(item => card(item.plugin, item.label, item.calls, item.failed, item.tools, item.icon, item.group))
-  )
-}
-
 function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewChange?: (next: WorksetView) => void }): ReturnType<typeof h> {
   const sessionId = props.ctx.conversationId
   const [turn, setTurn] = useState<number | null>(null)
@@ -484,7 +363,6 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const [callDetail, setCallDetail] = useState<InspectorDetail>({ kind: 'loading' })
   const [stepDetail, setStepDetail] = useState<InspectorDetail>({ kind: 'loading' })
   const [detailTick, setDetailTick] = useState(0)
-  const [pluginFilter, setPluginFilter] = useState<string | null>(null)
   const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null)
   const [showHidden, setShowHidden] = useState(false)
   const [changes, setChanges] = useState<ChangesState | null>(null)
@@ -601,8 +479,6 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     })
   }, [selectedPlugin, state, rawSteps, resolve])
 
-  const pluginAggregates = useMemo(() => pluginTotals(steps, resolve), [steps, resolve])
-
   /** 轮次工作区改动：宿主有 `/api/changes.summary` 才显示；没有路由就静默不显示。 */
   useEffect(() => {
     setChanges(null)
@@ -623,26 +499,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     return () => { alive = false; controller.abort() }
   }, [sessionId, state.kind, round?.changes?.seq])
 
-  /** 筛选只作用于展示：步骤按插件裁剪，无该插件调用的步骤整条隐藏。 */
-  const viewSteps = useMemo(() => {
-    if (pluginFilter === null) return steps
-    return steps
-      .map((step): RoundStepView | null => {
-        const calls = step.calls.filter(call => resolve(call.tool).plugin === pluginFilter)
-        if (calls.length === 0) return null
-        const status: RoundStepView['status'] = calls.some(call => call.status === 'running')
-          ? 'running'
-          : calls.some(call => call.status === 'blocked')
-            ? 'has-blocked'
-            : calls.some(call => call.status === 'failed')
-              ? 'has-failed'
-              : 'done'
-        return { ...step, status, calls }
-      })
-      .filter((step): step is RoundStepView => step !== null)
-  }, [steps, pluginFilter, resolve])
-
-  const stepRecords = useMemo(() => viewSteps.map(step => ({
+  const stepRecords = useMemo(() => steps.map(step => ({
     record: {
       index: step.index,
       status: step.status,
@@ -652,7 +509,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       ...(step.edgeLabel === undefined ? {} : { edgeLabel: step.edgeLabel })
     } satisfies StepRecord,
     source: step
-  })), [viewSteps, resolve])
+  })), [steps, resolve])
 
   // 「回到当前」：本轮未收口时，新调用出现后滚到最后一个进行中的步骤
   const currentStepIndex = ((): number | null => {
@@ -697,7 +554,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   })()
 
   const selectedStepView: RoundStepView | null = round !== null && selectedStep !== null
-    ? (viewSteps.find(step => step.index === selectedStep) ?? null)
+    ? (steps.find(step => step.index === selectedStep) ?? null)
     : null
 
   const selectedCallSeq = selectedCall?.call.seq ?? null
@@ -850,7 +707,6 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         width: '100%',
         onChange: next => {
           setTurn(Number(next))
-          setPluginFilter(null)
           setShowHidden(false)
           setSelectedCallSeqReset()
         }
@@ -891,19 +747,19 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   }
 
   const onFlowKeyDown = (event: KeyboardEvent): void => {
-    if (viewSteps.length === 0) return
-    const index = selectedStep === null ? -1 : viewSteps.findIndex(step => step.index === selectedStep)
+    if (steps.length === 0) return
+    const index = selectedStep === null ? -1 : steps.findIndex(step => step.index === selectedStep)
     if (event.key === 'Escape') {
       setSelectedCallSeqReset()
       return
     }
-    if (event.key === 'Home') { setSelectedStep(viewSteps[0]!.index); setSelectedPlugin(null); return }
-    if (event.key === 'End') { setSelectedStep(viewSteps.at(-1)!.index); setSelectedPlugin(null); return }
+    if (event.key === 'Home') { setSelectedStep(steps[0]!.index); setSelectedPlugin(null); return }
+    if (event.key === 'End') { setSelectedStep(steps.at(-1)!.index); setSelectedPlugin(null); return }
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
       const delta = event.key === 'ArrowRight' ? 1 : -1
-      const nextIndex = index === -1 ? 0 : Math.min(viewSteps.length - 1, Math.max(0, index + delta))
-      const next = viewSteps[nextIndex]!.index
+      const nextIndex = index === -1 ? 0 : Math.min(steps.length - 1, Math.max(0, index + delta))
+      const next = steps[nextIndex]!.index
       setSelectedStep(next)
       setSelectedSeq(null)
       setSelectedPlugin(null)
@@ -927,11 +783,19 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     }
     if (steps.length === 0) {
       const allHidden = hiddenPlugins.length > 0 && !showHidden && (round?.totals.calls ?? 0) > 0
+      // 无方案也无记录：这里唯一能推进的动作是去预设页确认一次方案，文案直接说这一件事。
+      const noPlan = plan === null
       return h('div', { style: { padding: 24 } },
         h(EmptyState, {
           icon: 'plugin-tool-search',
-          text: allHidden ? '这一轮的调用都被预设隐藏了' : '这一轮还没有工具调用',
-          sub: allHidden ? '预设里关闭了这些插件的记录显示。' : '先在预设页确认一次工作集，模型才会按方案去选工具。',
+          text: allHidden
+            ? '这一轮的调用都被预设隐藏了'
+            : noPlan ? '还没有确认工作集方案' : '这一轮还没有工具调用',
+          sub: allHidden
+            ? '预设里关闭了这些插件的记录显示。'
+            : noPlan
+              ? '先去配置预设：把要用的插件拖进画布、确认一次方案，之后的调用才会记在这里。'
+              : '先在预设页确认一次工作集，模型才会按方案去选工具。',
           action: h(Button, {
             variant: 'secondary',
             onClick: () => allHidden ? setShowHidden(true) : props.onViewChange?.('plan'),
@@ -940,22 +804,11 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         })
       )
     }
-    if (viewSteps.length === 0) {
-      return h('div', { style: { padding: 24 } },
-        h(EmptyState, {
-          icon: 'search',
-          text: '这个来源本轮没有调用',
-          sub: '切换到「全部」查看其它插件的调用。',
-          action: h(Button, { variant: 'secondary', onClick: () => setPluginFilter(null), children: '查看全部' })
-        })
-      )
-    }
-
     const renderStep = (step: RoundStepView, fill: boolean): ReturnType<typeof h> => {
       const record = stepRecords.find(item => item.source.index === step.index)?.record
       if (record === undefined) return h('span', {})
       const isCollapsed = collapsed.has(step.index)
-      if (viewSteps.length > STEP_SEED && canCollapse(record) && !isCollapsed) {
+      if (steps.length > STEP_SEED && canCollapse(record) && !isCollapsed) {
         return h(CollapsedRow, {
           key: `collapsed-${step.index}`,
           step: record,
@@ -992,7 +845,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
     // 横向流程只在宽屏且不超过 3 步时使用；超过 3 步或中等宽度改为纵向，
     // 否则 4 个 200px 节点加箭头必然横向溢出，一页看不全。
-    const horizontalFlow = !mobile && tier === 'wide' && viewSteps.length <= 3
+    const horizontalFlow = !mobile && tier === 'wide' && steps.length <= 3
 
     const stepRow = h(
       'div',
@@ -1015,7 +868,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
           outline: 'none'
         }
       },
-      ...viewSteps.flatMap((step, index) => {
+      ...steps.flatMap((step, index) => {
         const record = stepRecords.find(item => item.source.index === step.index)?.record
         const node = renderStep(step, !horizontalFlow)
         if (index === 0) return [node]
@@ -1029,7 +882,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
           node
         ]
       }),
-      viewSteps.length > STEP_SEED
+      steps.length > STEP_SEED
         ? h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 8, marginLeft: 16, flex: 'none' } },
@@ -1091,7 +944,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
     const callRows = (() => {
       const rows: CallRow[] = []
-      for (const step of viewSteps) for (const call of step.calls) rows.push({ step, call })
+      for (const step of steps) for (const call of step.calls) rows.push({ step, call })
       return rows
     })()
 
@@ -1275,17 +1128,6 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             stepRefs.current.get(currentStepIndex ?? 0)?.scrollIntoView({ block: 'nearest', inline: 'end', behavior: 'auto' })
           }
         }),
-    h(PluginFilterBar, {
-      totals: pluginAggregates,
-      value: pluginFilter,
-      totalCalls: round?.totals.calls ?? 0,
-      onChange: next => {
-        setPluginFilter(next)
-        setSelectedStep(null)
-        setSelectedSeq(null)
-        setSelectedPlugin(null)
-      }
-    }),
     hiddenPlugins.length === 0
       ? null
       : h('div', {
