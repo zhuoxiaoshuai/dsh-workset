@@ -1,0 +1,10 @@
+{
+  "revision": "2026-12-16.2",
+  "hex": [],
+  "dpk": [],
+  "ws": [],
+  "dsw": [
+    "src/client/ui/plan-inspector.ts:326:dsw:--dsw-font-family",
+    "src/client/ui/primitives.ts:175:dsw:--dsw-font-family"
+  ]
+}
