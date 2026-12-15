@@ -2,7 +2,7 @@
 
 DSH 的「工作集」插件：把一次任务要用的插件、实例、环境和决策提示先确认成方案，再让执行记录按方案回看。
 
-由 `dsh-plugin-kit 0.3.1` 的 `full` 预设生成（右侧栏页 + 宿主工具服务双面单包，`pluginKit.kind: custom`，两页：`plan` / `record`）。
+由 `dsh-plugin-kit` 的 `full` 预设生成（右侧栏页 + 宿主工具服务双面单包，`pluginKit.kind: custom`，两页：`plan` / `record`）；当前以 vendored `dsh-plugin-kit 0.4.0` 构建，包清单按 `pluginKit.checks: "baseline"` 校验。
 
 ## 当前进度
 

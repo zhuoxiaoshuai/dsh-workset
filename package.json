@@ -37,7 +37,8 @@
         "entry": true
       }
     ],
-    "kind": "custom"
+    "kind": "custom",
+    "checks": "baseline"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -76,7 +77,7 @@
     "@deepseek-ai/dsh-workspace": "0.2.3-alpha.2",
     "@types/node": "^26.5.1",
     "@types/react": "~18.3.1",
-    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.3.1.tgz",
+    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.4.0.tgz",
     "react": "18.3.1",
     "react-dom": "^18.3.1",
     "tsdown": "^0.22.2",
