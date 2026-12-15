@@ -13,7 +13,7 @@ import type { CatalogEntry } from './ui/plan-canvas.ts'
 import type { WorksetPlanFieldValue } from '../workset/types.ts'
 
 export interface Selection {
-  /** 画布上已选中的方块（可编辑实例 / 权限 / 决策提示） */
+  /** 画布上已选中的方块（可编辑业务参数与决策提示） */
   readonly selected: string | null
   /** 目录上正在只读预览的插件（未加入注入集） */
   readonly preview: string | null
@@ -47,11 +47,9 @@ export function inspectorFrozen(selection: Selection, planFrozen: boolean): bool
   return selection.preview !== null || planFrozen
 }
 
-/** 草稿条目口径（与 plan-page 的 DraftEntry 一致；instanceId 仅为旧测试/旧调用兼容）。 */
+/** 草稿条目口径（与 plan-page 的 DraftEntry 一致）。 */
 export interface DraftLike {
   readonly plugin: string
-  readonly targets?: readonly { readonly id: string; readonly children?: readonly string[] }[]
-  readonly instanceId?: string | null
   readonly hint: string
   readonly fields?: Readonly<Record<string, WorksetPlanFieldValue>>
   readonly recordVisible?: boolean
@@ -64,27 +62,19 @@ function stableFields(fields: Readonly<Record<string, WorksetPlanFieldValue>> | 
   return JSON.stringify(Object.keys(fields).sort().map(key => [key, fields[key]]))
 }
 
-function stableTargets(entry: DraftLike): string {
-  const targets = entry.targets ?? (entry.instanceId === undefined || entry.instanceId === null ? [] : [{ id: entry.instanceId, children: [] }])
-  return JSON.stringify(targets
-    .map(target => [target.id, [...(target.children ?? [])].sort()])
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
-}
-
 function sameDraftEntries(a: readonly DraftLike[], b: readonly DraftLike[]): boolean {
   if (a.length !== b.length) return false
   return a.every((entry, index) => {
     const other = b[index]
     return other !== undefined
       && entry.plugin === other.plugin
-      && stableTargets(entry) === stableTargets(other)
       && entry.hint.trim() === other.hint.trim()
       && stableFields(entry.fields) === stableFields(other.fields)
       && (entry.recordVisible !== false) === (other.recordVisible !== false)
   })
 }
 
-/** 草稿与已提交方案是否有差异：按插件、实例、提示、业务参数、记录开关比对。 */
+/** 草稿与已提交方案是否有差异：按插件、提示、业务参数、记录开关比对。 */
 export function isDirty(draft: readonly DraftLike[], committed: readonly DraftLike[]): boolean {
   return !sameDraftEntries(draft, committed)
 }

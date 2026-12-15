@@ -1,22 +1,24 @@
 /**
  * 一致性核对：在 `pre-execute` 与审批之后、工具体之前单调拒绝（`ctx.tools.guard()`）。
  *
- * 三层按强度递减：环境 → 实例 → 未声明。拒绝必须带 `info.code`，
+ * 两层：环境 → 声明过的参数。工作集不认识「目标/实例」，连接一类的范围由插件自己的字段
+ * 表达，所以这里只核对确实声明了 `arg` 的字段。拒绝必须带 `info.code`，
  * 否则视图无法区分"被拦下"和"工具自己报错"。
  */
 import type { ToolExecution, ToolGuard, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type { WorksetEntries } from './entries.ts'
-import { instancesFor, LOCAL_ENVIRONMENT_ID, type WorksetPlanData } from './types.ts'
+import { LOCAL_ENVIRONMENT_ID, type WorksetPlanData } from './types.ts'
 
 const GUARD_NAME = 'workset'
 
-/** 0.2.3-alpha.2 的 ToolExecution 还没有 `environment`；alpha.4 起才有。按结构读取，旧线上等于"本机"。 */
-interface EnvironmentCarrier {
-  readonly environment?: { readonly id: unknown }
+interface HostCarrier {
+  readonly host?: { readonly id: unknown } | undefined
+  readonly environment?: { readonly id: unknown } | undefined
 }
 
 function environmentOf(execution: Readonly<ToolExecution>): string | undefined {
-  const target = (execution as Readonly<ToolExecution> & EnvironmentCarrier).environment
+  const carrier = execution as Readonly<ToolExecution> & HostCarrier
+  const target = 'host' in carrier ? carrier.host : carrier.environment
   return target === undefined ? undefined : String(target.id)
 }
 
@@ -26,7 +28,7 @@ interface GuardOptions {
   onError?(error: unknown): void
 }
 
-function denial(code: 'ENV_MISMATCH' | 'INSTANCE_MISMATCH' | 'INSTANCE_UNKNOWN' | 'PARAM_MISMATCH', reason: string): ToolGuardDenial {
+function denial(code: 'ENV_MISMATCH' | 'PARAM_MISMATCH', reason: string): ToolGuardDenial {
   return { reason, info: { name: GUARD_NAME, code, reason } }
 }
 
@@ -43,36 +45,6 @@ function environmentDenial(plan: WorksetPlanData, execution: Readonly<ToolExecut
   return denial('ENV_MISMATCH', `工作集方案绑定的是环境「${label}」（${planned}），但这次调用实际落在「${actual ?? '本机'}」。请切到该环境后重新确认，不要在方案外执行。`)
 }
 
-/** 实例层：只对自报了 `instanceArg` 的插件生效；多选目标按集合核对，子库再按 `childArg` 核对。 */
-function instanceDenial(plan: WorksetPlanData, execution: Readonly<ToolExecution>, entries: WorksetEntries): ToolGuardDenial | undefined {
-  const declaration = entries.entryForTool(execution.name)
-  if (declaration === undefined) return undefined
-  const planned = plan.entries.find(item => item.plugin === declaration.plugin)
-  const targets = planned === undefined ? [] : instancesFor(planned)
-  if (targets.length === 0) return undefined
-  const arg = declaration.instanceArg
-  if (arg === undefined) return undefined
-  const args = execution.arguments
-  const record = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : undefined
-  const value = record?.[arg]
-  if (value === undefined) {
-    const names = targets.map(target => target.id).join('、')
-    return denial('INSTANCE_UNKNOWN', `调用「${execution.name}」没有带实例标识「${arg}」；方案允许的目标是「${names}」。请在参数里写明实例，或重新确认方案。`)
-  }
-  const matched = targets.find(target => String(target.id) === String(value))
-  if (matched === undefined) {
-    const names = targets.map(target => target.id).join('、')
-    return denial('INSTANCE_MISMATCH', `调用「${execution.name}」的「${arg}」是「${String(value)}」，不在方案选中的目标「${names}」里。同一插件内不要跨目标执行。`)
-  }
-  const childArg = declaration.childArg
-  if (childArg === undefined || matched.children === undefined || matched.children.length === 0) return undefined
-  const child = record?.[childArg]
-  // 子项不是必填：不传就用该目标的默认库/schema；传了就必须是已选项。
-  if (child === undefined || child === null || String(child) === '') return undefined
-  if (matched.children.includes(String(child))) return undefined
-  return denial('PARAM_MISMATCH', `调用「${execution.name}」的「${childArg}」是「${String(child)}」，方案在目标「${matched.id}」下只选了「${matched.children.join('、')}」。请按方案调用，或回到工作集重新确认。`)
-}
-
 /** 参数层：声明了 `arg` 的业务字段与调用参数不一致时拒绝；调用方没带该参数不拦。 */
 function parameterDenial(plan: WorksetPlanData, execution: Readonly<ToolExecution>, entries: WorksetEntries): ToolGuardDenial | undefined {
   const declaration = entries.entryForTool(execution.name)
@@ -82,12 +54,8 @@ function parameterDenial(plan: WorksetPlanData, execution: Readonly<ToolExecutio
   const args = execution.arguments
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
   const record = args as Record<string, unknown>
-  const childArg = declaration.childArg
-  const hasChildTargets = instancesFor(planned).some(target => (target.children?.length ?? 0) > 0)
   for (const { key, arg, tools } of entries.fieldArgsOf(declaration.plugin)) {
     if (tools !== undefined && !tools.includes(execution.name)) continue
-    // 目标下已选子库时，由目标级核对负责 schema；全局字段只作兜底，避免两个开关互相打架。
-    if (hasChildTargets && childArg !== undefined && arg === childArg) continue
     const expected = planned.fields[key]
     const actual = record[arg]
     if (expected === undefined || actual === undefined) continue
@@ -109,7 +77,6 @@ export function createWorksetGuard(options: GuardOptions): ToolGuard {
       // 只核对确认时注入过的工具；未注入的工具按宿主原有策略处理。
       if (!plan.injectedTools.includes(execution.name)) return undefined
       return environmentDenial(plan, execution)
-        ?? instanceDenial(plan, execution, options.entries)
         ?? parameterDenial(plan, execution, options.entries)
     } catch (error) {
       // guard 抛错会拦下全部工具调用，采集或判断失败一律降级为放行并记日志。

@@ -6,8 +6,7 @@
  * `database_query` → `auto:database`。插件一旦注册，正式声明会替换掉同插件自动项；
  * 未注册的工具始终有地方出现，也不会因为新增插件而改这里。
  */
-import type { WorksetEntryDeclaration, WorksetFieldDeclaration, WorksetInstanceDeclaration } from './entries.ts'
-import { instancesOf } from './entries.ts'
+import type { WorksetEntryDeclaration, WorksetFieldDeclaration, WorksetFieldGroup } from './entries.ts'
 
 /** 自己注册的工具不进目录（工作集本身不是可编排对象）。 */
 const OWN_NAMESPACE = 'workset'
@@ -19,9 +18,10 @@ export interface DeclaredCatalog {
   readonly category?: string
   readonly order?: number
   readonly tools: readonly string[]
+  /** Null means no verifiable session tool catalog. */
+  readonly availableTools?: readonly string[] | null
   readonly fields?: readonly WorksetFieldDeclaration[]
-  readonly instances?: readonly WorksetInstanceDeclaration[]
-  readonly instanceArg?: string
+  readonly groups?: readonly WorksetFieldGroup[]
   /** 正式注册或自动发现。 */
   readonly source: 'registered' | 'auto'
   readonly auto?: boolean
@@ -73,8 +73,7 @@ export function mergeCatalog(
     ...(entry.order === undefined ? {} : { order: entry.order }),
     tools: entry.tools,
     fields: entry.fields ?? [],
-    instances: instancesOf(entry),
-    ...(entry.instanceArg === undefined ? {} : { instanceArg: entry.instanceArg }),
+    ...(entry.groups === undefined ? {} : { groups: entry.groups }),
     source: 'registered'
   }))
   for (const entry of discovered) {
@@ -83,4 +82,29 @@ export function mergeCatalog(
     out.push({ ...entry, tools })
   }
   return out
+}
+
+interface RegistryView {
+  definitions?(scope: unknown): readonly { readonly name: string }[]
+  getAll?(scope: unknown): readonly { readonly name: string }[]
+}
+
+/** Read only the active Agent catalog. A run_code root does not expose its bindings here. */
+export function scopedToolNames(rawRegistry: unknown, scope: unknown): ReadonlySet<string> | undefined {
+  if (scope === undefined || scope === null) return undefined
+  const registry = rawRegistry as RegistryView
+  try {
+    const entries = registry.getAll?.(scope) ?? registry.definitions?.(scope)
+    if (entries === undefined || entries.some(tool => tool.name === 'run_code')) return undefined
+    return new Set(entries.map(tool => tool.name))
+  } catch {
+    return undefined
+  }
+}
+
+export function byScope(entries: readonly DeclaredCatalog[], names: ReadonlySet<string> | undefined): readonly DeclaredCatalog[] {
+  return entries.map(entry => ({
+    ...entry,
+    availableTools: names === undefined ? null : entry.tools.filter(name => names.has(name)),
+  }))
 }

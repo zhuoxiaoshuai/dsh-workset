@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WorksetEntries, validateFieldValues } from '../src/workset/entries.ts'
-import { mergeCatalog } from '../src/workset/discover.ts'
+import { Readable } from 'node:stream'
+import { byScope, scopedToolNames, discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
+import { WorksetEntries, buildFieldArgs, resolveFieldOptions, validateFieldValues } from '../src/workset/entries.ts'
 import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan, planAt } from '../src/workset/plan-store.ts'
+import { createWorksetPlansService } from '../src/workset/plans-service.ts'
 import { renderPlanPrompt } from '../src/workset/prompt.ts'
-import { confirmPlan } from '../src/workset/routes.ts'
+import { confirmPlan, registerWorksetRoutes } from '../src/workset/routes.ts'
 import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
 import { buildCallDetail } from '../src/workset/call-detail.ts'
 import { buildStepDetail } from '../src/workset/step-detail.ts'
@@ -41,15 +43,12 @@ test('plan data is validated on read: unknown or malformed payloads are dropped'
   assert.deepEqual(
     parsePlanData({
       revision: 2, environment: { id: 'local' }, injectedTools: ['a'],
-      entries: [{ plugin: 'p', instances: [{ id: 'c1', children: ['db1', 'db2'] }, { id: 'c2' }] }],
+      entries: [{ plugin: 'p', instances: [{ id: 'c1', children: ['db1'] }], instance: { id: 'c1' } }],
     }),
     {
       revision: 2, environment: { id: 'local' }, injectedTools: ['a'],
-      entries: [{
-        plugin: 'p',
-        instance: { id: 'c1', children: ['db1', 'db2'] },
-        instances: [{ id: 'c1', children: ['db1', 'db2'] }, { id: 'c2' }],
-      }],
+      // 旧记录里的目标字样在读取时直接丢掉：工作集不再有「目标」概念。
+      entries: [{ plugin: 'p' }],
     },
   )
 })
@@ -75,23 +74,19 @@ test('environment guard denies a remote plan executed locally', () => {
   assert.match(denial.reason, /测试环境/)
 })
 
-test('catalog merge keeps declared instances and resolves function sources per request', () => {
+test('catalog merge drops legacy target sources and keeps the rest of the declaration', () => {
   const entries = new WorksetEntries()
-  let live = 2
   entries.register({
-    plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connectionId',
-    instances: () => [
-      { id: 'order-sit', label: '订单库 · SIT', environment: 'sit', children: [{ id: 'orders', label: 'orders' }] },
-      { id: 'order-uat', label: '订单库 · UAT', environment: 'uat' },
-    ].slice(0, live),
+    plugin: 'dsh-database', group: '数据', tools: ['database_query'],
+    fields: [{ key: 'schema', label: '默认 Schema', type: 'text' }],
+    // 旧插件仍可能带这两个字段：注册时直接忽略，不进目录。
+    instances: [{ id: 'order-sit', label: '订单库 · SIT' }],
+    instanceArg: 'connectionId',
   })
   const first = mergeCatalog(entries.list(), [])
-  assert.equal(first[0].instances.length, 2)
-  assert.equal(first[0].instances[0].environment, 'sit')
-  assert.deepEqual(first[0].instances[0].children, [{ id: 'orders', label: 'orders' }])
-  assert.equal(first[0].instanceArg, 'connectionId')
-  live = 0
-  assert.equal(mergeCatalog(entries.list(), [])[0].instances.length, 0)
+  assert.equal('instances' in first[0], false)
+  assert.equal('instanceArg' in first[0], false)
+  assert.deepEqual(first[0].fields?.map(field => field.key), ['schema'])
 })
 
 test('declared business fields survive catalog merge and keep their option values', () => {
@@ -116,6 +111,544 @@ test('declared business fields survive catalog merge and keep their option value
   assert.deepEqual(catalog[0].fields[2].options.map(option => option.value), ['workbench', 'model'])
   assert.equal(catalog[0].fields[2].options[1].label, '仅模型')
   assert.equal(catalog[0].fields[1].default, 200)
+})
+
+test('tree multi-select keeps nested options and validates against the whole tree', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'tables',
+      label: '数据表',
+      type: 'tree-multi-select',
+      options: [
+        {
+          value: 'c1',
+          label: '订单库',
+          children: [
+            { value: 'orders', label: 'orders' },
+            { value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] },
+          ],
+        },
+        { value: 'c2', label: '用户库' },
+      ],
+    }],
+  })
+  const field = mergeCatalog(entries.list(), [])[0].fields[0]
+  assert.equal(field.options[0].children.length, 2)
+  assert.deepEqual(field.options[0].children[1].children.map(item => item.value), ['users'])
+  const ok = validateFieldValues([field], { tables: ['orders', 'users', 'c2'] })
+  assert.deepEqual(ok.values.tables, ['orders', 'users', 'c2'])
+  const bad = validateFieldValues([field], { tables: ['missing'] })
+  assert.equal(bad.issues[0].code, 'FIELD_OPTION_UNKNOWN')
+})
+
+/** 自上而下串成一条选项链，层级与节点数不设业务上限。 */
+function chainOptions(keys) {
+  let current = { value: keys[keys.length - 1], label: keys[keys.length - 1] }
+  for (let index = keys.length - 2; index >= 0; index -= 1) {
+    current = { value: keys[index], label: keys[index], children: [current] }
+  }
+  return [current]
+}
+
+test('tree options keep deep nesting and reject duplicated values in one batch', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'path',
+      label: '层级',
+      type: 'tree-multi-select',
+      options: chainOptions(['a', 'b', 'c', 'd', 'e', 'f', 'g']),
+    }],
+  })
+  const field = mergeCatalog(entries.list(), [])[0].fields[0]
+  // 六层以上嵌套不截断，最深的叶子 g 仍可取到。
+  let cursor = field.options[0]
+  for (let level = 0; level < 6; level += 1) cursor = cursor.children[0]
+  assert.equal(cursor.value, 'g')
+
+  const dup = new WorksetEntries()
+  assert.throws(() => dup.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'path',
+      label: '层级',
+      type: 'tree-multi-select',
+      options: [{ value: 'a', label: 'a' }, { value: 'a', label: '重复 a' }],
+    }],
+  }), /选项 value 重复：a/)
+})
+
+test('dynamic tree options register a loader, serialize a marker and resolve on demand', async () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'tables',
+      label: '数据表',
+      type: 'tree-multi-select',
+      options: async () => [{
+        value: 'db1',
+        label: '库1',
+        children: [
+          { value: 'users', label: 'users' },
+          { value: 'orders', label: 'orders' },
+        ],
+      }],
+    }],
+  })
+  const field = mergeCatalog(entries.list(), [])[0].fields[0]
+  assert.equal(field.dynamicOptions, true)
+  assert.equal(typeof field.options, 'function')
+  const serialized = JSON.parse(JSON.stringify(field))
+  assert.equal(serialized.dynamicOptions, true)
+  assert.equal(serialized.options, undefined)
+  const options = await resolveFieldOptions(field)
+  assert.deepEqual(options[0].children.map(item => item.value), ['users', 'orders'])
+  const checked = validateFieldValues([field], { tables: ['anything'] })
+  assert.deepEqual(checked.issues, [])
+  assert.deepEqual(checked.values.tables, ['anything'])
+  entries.rememberOptions('p', 'tables', options)
+  const live = fieldKey => entries.optionsSnapshot('p', fieldKey.key)
+  const bad = validateFieldValues([field], { tables: ['missing'] }, live)
+  assert.equal(bad.issues[0].code, 'FIELD_OPTION_UNKNOWN')
+  const good = validateFieldValues([field], { tables: ['users'] }, live)
+  assert.equal(good.issues.length, 0)
+  const text = renderPlanPrompt(
+    localPlan({ entries: [{ plugin: 'p', fields: { tables: ['users'] } }] }),
+    () => [field],
+    () => options,
+  )
+  assert.match(text, /数据表=库1\/users/)
+})
+
+test('dynamic provider returning duplicated values rejects the whole batch', async () => {
+  const field = {
+    key: 'tables', label: '数据表', type: 'tree-multi-select',
+    options: async () => [{ value: 'a', label: 'A' }, { value: 'a', label: '重复 a' }],
+  }
+  await assert.rejects(resolveFieldOptions(field), /选项 value 重复：a/)
+})
+
+test('tree-select accepts any selectable node, rejects grouping nodes', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'table',
+      label: '数据表',
+      type: 'tree-select',
+      options: [{
+        value: 'c1', label: '订单库', selectable: false,
+        children: [
+          { value: 'orders', label: 'orders' },
+          { value: 'users', label: 'users' },
+        ],
+      }],
+    }],
+  })
+  const field = entries.fieldsOf('p')[0]
+  const ok = validateFieldValues([field], { table: 'orders' })
+  assert.deepEqual(ok.values.table, 'orders')
+  // 分组节点（selectable:false）不是可取值，哪怕它有子节点。
+  const parent = validateFieldValues([field], { table: 'c1' })
+  assert.equal(parent.issues[0].code, 'FIELD_INVALID')
+  assert.match(parent.issues[0].message, /不可选/)
+  const missing = validateFieldValues([field], { table: 'missing' })
+  assert.equal(missing.issues[0].code, 'FIELD_OPTION_UNKNOWN')
+  assert.match(missing.issues[0].message, /选项无效/)
+
+  // 父节点可选：中间层直接当值合法，default 同样放行。
+  const nested = new WorksetEntries()
+  nested.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'table', label: '数据表', type: 'tree-select', default: 'c1',
+      options: [{ value: 'c1', label: '订单库', children: [{ value: 'orders', label: 'orders' }] }],
+    }],
+  })
+  const nestedField = nested.fieldsOf('p')[0]
+  assert.equal(nestedField.default, 'c1')
+  assert.deepEqual(validateFieldValues([nestedField], { table: 'c1' }).values.table, 'c1')
+
+  // default 指向分组节点：注册直接抛 OptionTreeError。
+  const badDefault = new WorksetEntries()
+  assert.throws(() => badDefault.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'table', label: '数据表', type: 'tree-select', default: 'c1',
+      options: [{ value: 'c1', label: '订单库', selectable: false, children: [{ value: 'orders', label: 'orders' }] }],
+    }],
+  }), /default is not a selectable node/)
+})
+
+test('dynamic tree-select skips validation without a snapshot and validates after rememberOptions', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'table',
+      label: '数据表',
+      type: 'tree-select',
+      options: async () => [{
+        value: 'c1', label: '订单库',
+        children: [{ value: 'orders', label: 'orders' }],
+      }],
+    }],
+  })
+  const field = entries.fieldsOf('p')[0]
+  // 没有快照：校验跳过，未知值也不拦。
+  const fresh = validateFieldValues([field], { table: 'anything' }, () => undefined)
+  assert.deepEqual(fresh.issues, [])
+
+  const options = [{
+    value: 'c1', label: '订单库',
+    children: [{ value: 'orders', label: 'orders' }],
+  }]
+  entries.rememberOptions('p', 'table', options)
+  const live = () => entries.optionsSnapshot('p', 'table')
+  const missing = validateFieldValues([field], { table: 'missing' }, live)
+  assert.equal(missing.issues[0].code, 'FIELD_OPTION_UNKNOWN')
+  // 快照里的父节点同样可选，不再限制叶子。
+  const parent = validateFieldValues([field], { table: 'c1' }, live)
+  assert.deepEqual(parent.values.table, 'c1')
+  assert.deepEqual(parent.issues, [])
+})
+
+test('groups are normalized, sorted, dirty groups skipped, and passed through the catalog', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    groups: [
+      { key: 'z', label: '后置组', order: 20 },
+      { key: 'base', label: '基础', order: 10 },
+      { key: 'base', label: '重复 key', order: 5 },
+      null,
+      { label: '没有 key' },
+      { key: 'describe', label: '说明组', description: '只影响排版', order: 30, columns: 2, collapsible: true },
+    ],
+    fields: [{ key: 'name', label: '名称', type: 'text', group: 'base' }],
+  })
+  const declaration = entries.declarationOf('p')
+  assert.deepEqual(declaration.groups.map(group => group.key), ['base', 'z', 'describe'])
+  assert.equal(declaration.groups[2].description, '只影响排版')
+  assert.equal(declaration.groups[2].columns, 2)
+  assert.equal(declaration.groups[2].collapsible, true)
+
+  const catalog = mergeCatalog(entries.list(), [])
+  assert.deepEqual(catalog[0].groups.map(group => group.key), ['base', 'z', 'describe'])
+
+  // 自动发现条目没有 groups。
+  const withAuto = mergeCatalog(entries.list(), discoverGroups(['demo_run']))
+  const autoEntry = withAuto.find(item => item.plugin === 'auto:demo')
+  assert.equal(autoEntry.groups, undefined)
+})
+
+test('duplicate args are rejected and buildFieldArgs maps values by arg or key', () => {
+  const entries = new WorksetEntries()
+  assert.throws(() => entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [
+      { key: 'schema', label: 'Schema', type: 'text', arg: 'schema' },
+      { key: 'schema2', label: 'Schema2', type: 'text', arg: 'schema' },
+    ],
+  }), /workset field arg duplicated: schema/)
+
+  const fields = [
+    { key: 'schema', label: 'Schema', type: 'text', arg: 'schemaName' },
+    { key: 'limit', label: '上限', type: 'number' },
+    { key: 'brief', label: '摘要', type: 'switch' },
+    { key: 'tables', label: '表', type: 'tree-multi-select' },
+    { key: 'note', label: '备注', type: 'text' },
+  ]
+  const args = buildFieldArgs(fields, {
+    schema: 'public', limit: 200, brief: true, tables: ['orders'], note: '',
+  })
+  assert.deepEqual(args, { schemaName: 'public', limit: 200, brief: true, tables: ['orders'] })
+  // 空串 / 空数组不写；number / boolean / string[] 原样透传。
+  assert.deepEqual(buildFieldArgs(fields, { tables: [] }), {})
+})
+
+/** 批量选项路由的最小 mock：照现有 field-options 用例的 routes.get(path) + 假 req/res 写法。 */
+function batchRouteHarness(entries) {
+  const routes = new Map()
+  registerWorksetRoutes({
+    connection: { admit: () => ({ peer: {} }) },
+    effect: setup => { setup(); return () => {} },
+    webServer: { register: route => { routes.set(route.path, route.handler); return () => {} } },
+  }, {
+    entries,
+    store: {},
+    sessions: {},
+    templates: {},
+    declarationOf: () => undefined,
+    toolOf: () => undefined,
+    toolNames: () => ['p_run'],
+  })
+  const call = async body => {
+    const handler = routes.get('/plugins/workset/field-options/batch')
+    const req = Readable.from([Buffer.from(JSON.stringify(body))])
+    req.method = 'POST'
+    req.url = '/plugins/workset/field-options/batch'
+    const res = {
+      destroyed: false,
+      writableEnded: false,
+      status: 0,
+      body: '',
+      writeHead(status) { this.status = status },
+    }
+    let finish
+    const done = new Promise(resolve => { finish = resolve })
+    res.end = function (payload) { this.body = payload; this.writableEnded = true; finish() }
+    handler(req, res)
+    await done
+    return { status: res.status, body: JSON.parse(res.body) }
+  }
+  return { call }
+}
+
+test('batch route resolves dynamic fields, remembers snapshots and isolates per-field errors', async () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [
+      {
+        key: 'tables', label: '数据表', type: 'tree-multi-select',
+        options: async () => [{ value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] }],
+      },
+      { key: 'mode', label: '模式', type: 'select', options: [{ value: 'a', label: 'A' }] },
+      {
+        key: 'broken', label: '坏掉的字段', type: 'tree-multi-select',
+        options: async () => { throw new Error('连接断了') },
+      },
+    ],
+  })
+  const { call } = batchRouteHarness(entries)
+  const out = await call({ plugin: 'p', fields: ['tables', 'mode', 'missing', 'broken'] })
+  assert.equal(out.status, 200)
+  assert.deepEqual(out.body.options.tables[0].children.map(item => item.value), ['users'])
+  assert.equal(out.body.errors.mode, '该字段的选项是静态声明的。')
+  assert.equal(out.body.errors.missing, '该插件没有这个字段。')
+  assert.match(out.body.errors.broken, /连接断了/)
+  // 成功字段写了快照。
+  assert.deepEqual(
+    entries.optionsSnapshot('p', 'tables').map(item => item.value),
+    ['db1'],
+  )
+})
+
+test('batch route rejects unknown plugin, malformed fields and oversize field list', async () => {
+  const entries = new WorksetEntries()
+  const { call } = batchRouteHarness(entries)
+  const unknown = await call({ plugin: 'missing', fields: ['tables'] })
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.error.code, 'PLUGIN_UNKNOWN')
+  const malformed = await call({ plugin: 'p', fields: ['tables', 1] })
+  assert.equal(malformed.status, 400)
+  assert.equal(malformed.body.error.code, 'invalid-input')
+  const oversize = await call({ plugin: 'p', fields: Array.from({ length: 21 }, (_, index) => `f${index}`) })
+  assert.equal(oversize.status, 400)
+  assert.equal(oversize.body.error.code, 'invalid-input')
+})
+
+test('prompt renders tree-select as a single path and caps tree-multi-select at 20 items', () => {
+  const fields = [{
+    key: 'table', label: '数据表', type: 'tree-select',
+    options: [{ value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] }],
+  }]
+  const text = renderPlanPrompt(localPlan({
+    entries: [{ plugin: 'p', fields: { table: 'users' } }],
+  }), () => fields)
+  assert.match(text, /数据表=库1\/users/)
+
+  const many = Array.from({ length: 25 }, (_, index) => ({ value: `t${index}`, label: `表${index}` }))
+  const multiFields = [{
+    key: 'tables', label: '数据表', type: 'tree-multi-select',
+    options: [{ value: 'db1', label: '库1', children: many }],
+  }]
+  const multiText = renderPlanPrompt(localPlan({
+    entries: [{ plugin: 'p', fields: { tables: many.map(item => item.value) } }],
+  }), () => multiFields)
+  assert.match(multiText, /共 25 项，此处只列前 20 项/)
+})
+
+test('dynamic options fail fast on timeout and provider errors', async () => {
+  const never = { key: 'x', label: 'X', type: 'tree-multi-select', options: () => new Promise(() => {}) }
+  await assert.rejects(resolveFieldOptions(never, { timeoutMs: 20 }), /超时/)
+  const broken = { key: 'x', label: 'X', type: 'tree-multi-select', options: async () => { throw new Error('连接断了') } }
+  await assert.rejects(resolveFieldOptions(broken), /连接断了/)
+})
+
+test('dynamic options receive only the plugin and field as context', async () => {
+  let seen
+  const field = {
+    key: 'tables',
+    label: '数据表',
+    type: 'tree-multi-select',
+    options: async context => {
+      seen = context
+      // 工作集不再下发目标：需要连接范围就由插件从自己的字段值里取。
+      return [{ value: `${context.plugin}:${context.field}`, label: '库1' }]
+    },
+  }
+  const context = { plugin: 'p', field: 'tables' }
+  const options = await resolveFieldOptions(field, { context })
+  assert.deepEqual(seen, { plugin: 'p', field: 'tables' })
+  assert.deepEqual(options.map(item => item.value), ['p:tables'])
+})
+
+test('field-options route queries the provider with plugin and field only and remembers the snapshot', async () => {
+  let seen
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'tables',
+      label: '数据表',
+      type: 'tree-multi-select',
+      options: async context => {
+        seen = context
+        return [{ value: 'db1', label: '库1', children: [{ value: 'users', label: 'users' }] }]
+      },
+    }],
+  })
+  const routes = new Map()
+  registerWorksetRoutes({
+    connection: { admit: () => ({ peer: {} }) },
+    effect: setup => {
+      setup()
+      return () => {}
+    },
+    webServer: { register: route => {
+      routes.set(route.path, route.handler)
+      return () => {}
+    } },
+  }, {
+    entries,
+    store: {},
+    sessions: {},
+    templates: {},
+    declarationOf: () => undefined,
+    toolOf: () => undefined,
+    toolNames: () => ['p_run'],
+  })
+  const handler = routes.get('/plugins/workset/field-options')
+  assert.equal(typeof handler, 'function')
+  // 旧客户端可能还会带上 instances：路由只认 plugin + field，多余键一律忽略。
+  const req = Readable.from([Buffer.from(JSON.stringify({
+    plugin: 'p',
+    field: 'tables',
+    instances: [{ id: 'conn-1', children: ['db1'] }],
+  }))])
+  req.method = 'POST'
+  req.url = '/plugins/workset/field-options'
+  const res = {
+    destroyed: false,
+    writableEnded: false,
+    status: 0,
+    body: '',
+    writeHead(status) { this.status = status },
+  }
+  let finish
+  const done = new Promise(resolve => { finish = resolve })
+  res.end = function (body) { this.body = body; this.writableEnded = true; finish() }
+  handler(req, res)
+  await done
+  assert.equal(res.status, 200)
+  assert.deepEqual(seen, { plugin: 'p', field: 'tables' })
+  assert.deepEqual(JSON.parse(res.body).options[0].children.map(item => item.value), ['users'])
+  assert.deepEqual(entries.optionsSnapshot('p', 'tables').map(item => item.value), ['db1'])
+})
+
+test('field-options route rejects static fields and unknown plugins', async () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{ key: 'mode', label: '模式', type: 'select', options: [{ value: 'a', label: 'A' }] }],
+  })
+  const routes = new Map()
+  registerWorksetRoutes({
+    connection: { admit: () => ({ peer: {} }) },
+    effect: setup => { setup(); return () => {} },
+    webServer: { register: route => { routes.set(route.path, route.handler); return () => {} } },
+  }, {
+    entries,
+    store: {},
+    sessions: {},
+    templates: {},
+    declarationOf: () => undefined,
+    toolOf: () => undefined,
+    toolNames: () => ['p_run'],
+  })
+  const handler = routes.get('/plugins/workset/field-options')
+  const call = async body => {
+    const req = Readable.from([Buffer.from(JSON.stringify(body))])
+    req.method = 'POST'
+    req.url = '/plugins/workset/field-options'
+    const res = {
+      destroyed: false,
+      writableEnded: false,
+      status: 0,
+      body: '',
+      writeHead(status) { this.status = status },
+    }
+    let finish
+    const done = new Promise(resolve => { finish = resolve })
+    res.end = function (payload) { this.body = payload; this.writableEnded = true; finish() }
+    handler(req, res)
+    await done
+    return { status: res.status, body: JSON.parse(res.body) }
+  }
+  const staticField = await call({ plugin: 'p', field: 'mode' })
+  assert.equal(staticField.status, 400)
+  assert.equal(staticField.body.error.code, 'FIELD_STATIC')
+  const unknown = await call({ plugin: 'missing', field: 'tables' })
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.error.code, 'PLUGIN_UNKNOWN')
+})
+
+test('dynamic options are only allowed for tree-multi-select', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'mode',
+      label: '模式',
+      type: 'select',
+      options: async () => [{ value: 'a', label: 'A' }],
+    }],
+  })
+  assert.equal(mergeCatalog(entries.list(), [])[0].fields.length, 0)
 })
 
 test('field validation catches required, type and option errors', () => {
@@ -159,11 +692,31 @@ test('prompt renders business fields and skips expose=none', () => {
   ]
   const text = renderPlanPrompt(localPlan({
     entries: [{ plugin: 'dsh-database', fields: { schema: 'order_sit', limit: 200, secret: 'hidden' } }],
-  }), () => 'connectionId', () => fields)
+  }), () => fields)
   assert.match(text, /业务参数/)
   assert.match(text, /默认 Schema=order_sit/)
   assert.match(text, /行数上限=200/)
   assert.doesNotMatch(text, /内部值=hidden/)
+})
+
+test('prompt renders tree selections as label paths', () => {
+  const fields = [{
+    key: 'tables',
+    label: '数据表',
+    type: 'tree-multi-select',
+    options: [{
+      value: 'db1',
+      label: '库1',
+      children: [
+        { value: 'users', label: 'users' },
+        { value: 'orders', label: 'orders' },
+      ],
+    }],
+  }]
+  const text = renderPlanPrompt(localPlan({
+    entries: [{ plugin: 'dsh-database', fields: { tables: ['users'] } }],
+  }), () => fields)
+  assert.match(text, /数据表=库1\/users/)
 })
 
 test('parameter guard rejects an arg that differs from the confirmed field', () => {
@@ -185,84 +738,10 @@ test('parameter guard rejects an arg that differs from the confirmed field', () 
 })
 
 
-test('instance guard distinguishes mismatch from an undeclared instance argument', () => {
-  const entries = new WorksetEntries()
-  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connection' })
-  const plan = localPlan({ entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' } }] })
-  const guard = createWorksetGuard({ planOf: () => plan, entries })
-  assert.equal(guard(execution('database_query', { connection: 'order-test-mysql' })), undefined)
-  assert.equal(guard(execution('database_query', { connection: 'prod-main' })).info.code, 'INSTANCE_MISMATCH')
-  assert.equal(guard(execution('database_query', {})).info.code, 'INSTANCE_UNKNOWN')
-})
-
-test('instance guard accepts any selected target and enforces child selection', () => {
-  const entries = new WorksetEntries()
-  entries.register({
-    plugin: 'dsh-database', group: '数据', tools: ['database_query'],
-    instanceArg: 'connectionId', childArg: 'schema',
-  })
-  const plan = localPlan({
-    entries: [{
-      plugin: 'dsh-database',
-      instances: [
-        { id: 'orders', children: ['orders', 'orders_archive'] },
-        { id: 'users' },
-      ],
-    }],
-  })
-  const guard = createWorksetGuard({ planOf: () => plan, entries })
-  assert.equal(guard(execution('database_query', { connectionId: 'orders', schema: 'orders' })), undefined)
-  assert.equal(guard(execution('database_query', { connectionId: 'orders' })), undefined)
-  assert.equal(guard(execution('database_query', { connectionId: 'users' })), undefined)
-  assert.equal(guard(execution('database_query', { connectionId: 'orders', schema: 'prod' })).info.code, 'PARAM_MISMATCH')
-  assert.equal(guard(execution('database_query', { connectionId: 'prod' })).info.code, 'INSTANCE_MISMATCH')
-  assert.equal(guard(execution('database_query', {})).info.code, 'INSTANCE_UNKNOWN')
-})
-
-test('prompt renders every selected target and its child databases', () => {
-  const text = renderPlanPrompt(localPlan({
-    entries: [{
-      plugin: 'dsh-database',
-      instances: [
-        { id: 'orders', children: ['orders', 'orders_archive'] },
-        { id: 'users' },
-      ],
-    }],
-  }), plugin => plugin === 'dsh-database' ? 'connectionId' : undefined, () => [], plugin => plugin === 'dsh-database' ? 'schema' : undefined)
-  assert.match(text, /connectionId=orders（schema=orders、orders_archive）/)
-  assert.match(text, /connectionId=users/)
-})
-
-
-test('confirmation rejects a target or child database missing from the registered list', () => {
-  const entries = new WorksetEntries()
-  entries.register({
-    plugin: 'dsh-database', group: '数据', tools: ['database_query'], instanceArg: 'connectionId',
-    instances: [{ id: 'orders', label: '订单库', children: [{ id: 'orders', label: 'orders' }] }],
-  })
-  const store = { read: () => undefined, nextRevision: () => 2, write: () => {} }
-  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
-    environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database', instances: [{ id: 'prod' }] }],
-    injectedTools: [],
-  }), error => error.code === 'INSTANCE_UNKNOWN')
-  assert.throws(() => confirmPlan({ store, entries }, { id: SESSION }, {
-    environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database', instances: [{ id: 'orders', children: ['archive'] }] }],
-    injectedTools: [],
-  }), error => error.code === 'PARAM_MISMATCH')
-  const plan = confirmPlan({ store, entries }, { id: SESSION }, {
-    environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database', instances: [{ id: 'orders', children: ['orders'] }] }],
-    injectedTools: [],
-  })
-  assert.deepEqual(plan.entries[0].instances, [{ id: 'orders', children: ['orders'] }])
-})
-
 test('prompt section renders the confirmed scope and keeps away from empty plans', () => {
   const text = renderPlanPrompt(localPlan({
     revision: 3,
-    entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' }, hint: '只在订单库查询' }],
+    entries: [{ plugin: 'dsh-database', hint: '只在订单库查询' }],
   }))
   assert.match(text, /修订 3/)
   assert.match(text, /本机/)
@@ -270,22 +749,14 @@ test('prompt section renders the confirmed scope and keeps away from empty plans
   assert.doesNotMatch(text, /只读/)
 })
 
-test('prompt binds an instance to its declared argument name', () => {
-  const text = renderPlanPrompt(localPlan({
-    entries: [{ plugin: 'dsh-database', instance: { id: 'order-sit' } }],
-  }), plugin => plugin === 'dsh-database' ? 'connectionId' : undefined)
-  assert.match(text, /目标绑定/)
-  assert.match(text, /dsh-database：connectionId=order-sit/)
-})
-
 test('confirmation derives injected tools from registered entries and takes the next revision', () => {
   const entries = new WorksetEntries()
-  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query', 'database_catalog'], instanceArg: 'connection' })
+  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query', 'database_catalog'] })
   const written = []
   const store = { read: () => undefined, nextRevision: () => 2, write: (_session, plan) => { written.push(plan) } }
   const plan = confirmPlan({ store, entries }, { id: SESSION }, {
     environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database', instance: { id: 'order-test-mysql' } }],
+    entries: [{ plugin: 'dsh-database' }],
     injectedTools: [],
   })
   assert.equal(plan.revision, 2)
@@ -299,10 +770,10 @@ test('plan store reads the newest valid record from the log and caches it', () =
     { seq: 2, type: 'plugin:workset/plan', ignorable: true, data: { broken: true } },
     { seq: 3, type: 'plugin:workset/plan', ignorable: true, data: { revision: 2, environment: { id: 'local' }, injectedTools: ['a'], entries: [] } },
   ]
-  const session = { id: SESSION, snapshotEvents: () => events }
-  assert.equal(latestPlan(session).revision, 2)
   let scans = 0
-  const store = new PlanStore(() => { scans += 1; return session })
+  const session = { id: SESSION, seq: 4, snapshotEvents: () => { scans += 1; return events } }
+  assert.equal(latestPlan(session).revision, 2)
+  const store = new PlanStore(() => session)
   assert.equal(store.read(SESSION).revision, 2)
   assert.equal(store.read(SESSION).revision, 2)
   assert.equal(scans, 1)
@@ -737,58 +1208,39 @@ test('isSamePlan normalizes entries and ignores tool order', () => {
     revision: 1,
     environment: { id: 'local' },
     injectedTools: ['a', 'b'],
-    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '只查询' }]
+    entries: [{ plugin: 'dsh-database', hint: '只查询' }]
   }
   const sameInput = {
     environment: { id: 'local' },
     injectedTools: ['b', 'a'],
-    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '只查询' }]
+    entries: [{ plugin: 'dsh-database', hint: '只查询' }]
   }
   assert.equal(isSamePlan(plan, sameInput), true)
   assert.equal(isSamePlan(undefined, sameInput), false)
 
-  const eA = { plugin: 'dsh-database', instance: { id: 'inst-1' } }
-  const eB = { plugin: 'dsh-remote-exec', instance: { id: 'host-1' } }
+  const eA = { plugin: 'dsh-database' }
+  const eB = { plugin: 'dsh-remote-exec' }
   assert.equal(isSamePlan({ ...plan, entries: [eA, eB] }, { ...sameInput, entries: [eB, eA] }), true)
 
   assert.equal(isSamePlan(plan, { ...sameInput, environment: { id: 'remote' } }), false)
-  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-2' } }] }), false)
-  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-api-workbench', instance: { id: 'inst-1' }, hint: '只查询' }] }), false)
-  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' } }] }), false)
-  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '改提示' }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database' }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-api-workbench', hint: '只查询' }] }), false)
+  assert.equal(isSamePlan(plan, { ...sameInput, entries: [{ plugin: 'dsh-database', hint: '改提示' }] }), false)
   assert.equal(isSamePlan(plan, { ...sameInput, injectedTools: ['a'] }), false)
 
   const withFields = {
     ...plan,
-    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '只查询', fields: { limit: 200, schema: 'order_sit' } }]
+    entries: [{ plugin: 'dsh-database', hint: '只查询', fields: { limit: 200, schema: 'order_sit' } }]
   }
   const sameFieldsOtherOrder = {
     ...sameInput,
-    entries: [{ plugin: 'dsh-database', instance: { id: 'inst-1' }, hint: '只查询', fields: { schema: 'order_sit', limit: 200 } }]
+    entries: [{ plugin: 'dsh-database', hint: '只查询', fields: { schema: 'order_sit', limit: 200 } }]
   }
   assert.equal(isSamePlan(withFields, sameFieldsOtherOrder), true)
   assert.equal(isSamePlan(withFields, { ...sameFieldsOtherOrder, entries: [{ ...sameFieldsOtherOrder.entries[0], fields: { schema: 'order_sit', limit: 100 } }] }), false)
   assert.equal(isSamePlan(withFields, { ...sameFieldsOtherOrder, entries: [{ ...sameFieldsOtherOrder.entries[0], recordVisible: false }] }), false)
-
-  const multi = {
-    ...plan,
-    entries: [{
-      plugin: 'dsh-database',
-      instances: [{ id: 'orders', children: ['orders', 'archive'] }, { id: 'users' }],
-    }],
-  }
-  const multiReordered = {
-    ...sameInput,
-    entries: [{
-      plugin: 'dsh-database',
-      instances: [{ id: 'users' }, { id: 'orders', children: ['archive', 'orders'] }],
-    }],
-  }
-  assert.equal(isSamePlan(multi, multiReordered), true)
-  assert.equal(isSamePlan(multi, {
-    ...multiReordered,
-    entries: [{ plugin: 'dsh-database', instances: [{ id: 'orders', children: ['archive'] }, { id: 'users' }] }],
-  }), false)
+  // 旧记录里的目标字样不参与判等：读到的方案里根本不会有这些键。
+  assert.equal(isSamePlan({ ...withFields, entries: [{ ...withFields.entries[0], instances: [{ id: 'orders', children: ['orders'] }] }] }, sameFieldsOtherOrder), true)
 })
 
 test('confirm with an unchanged plan reuses the existing revision', () => {
@@ -821,4 +1273,144 @@ test('argsRaw stays within 4096 characters', () => {
   assert.equal(out.at(-1), '…')
   assert.equal(truncateArgs('{}', 4096), '{}')
   assert.equal(truncateArgs('x'.repeat(4096), 4096).length, 4096)
+})
+
+test('current host target takes precedence over the legacy execution field', () => {
+  const entries = new WorksetEntries()
+  const local = createWorksetGuard({ planOf: () => localPlan(), entries })
+  const remote = createWorksetGuard({ planOf: () => localPlan({ environment: { id: 'remote-a' } }), entries })
+  const execution = { name: 'db_query', agent: { session: { id: 'session-1' } }, arguments: {} }
+  const withPlan = guard => target => guard({ ...execution, name: localPlan().injectedTools[0], ...target })
+  assert.equal(withPlan(local)({ host: { id: 'remote-a' } })?.info.code, 'ENV_MISMATCH')
+  assert.equal(withPlan(remote)({ host: { id: 'remote-a' } }), undefined)
+  assert.equal(withPlan(remote)({ host: { id: 'remote-b' } })?.info.code, 'ENV_MISMATCH')
+  assert.equal(withPlan(local)({ host: undefined, environment: { id: 'legacy' } }), undefined)
+})
+
+test('historical plan index visits only appended log events and isolates reopened sessions', () => {
+  const event = (seq, revision, tool) => ({
+    seq, type: 'plugin:workset/plan', ignorable: true,
+    data: { revision, environment: { id: 'local' }, injectedTools: [tool], entries: [] },
+  })
+  const events = [event(0, 1, 'a'), event(1, 2, 'b')]
+  const reads = []
+  const session = {
+    id: SESSION,
+    get seq() { return events.length },
+    snapshotEvents(from = 0, until = events.length) {
+      reads.push([from, until])
+      return events.slice(from, until)
+    },
+  }
+  assert.equal(planAt(session, 0).plan.revision, 1)
+  assert.equal(planAt(session, 1).plan.revision, 2)
+  assert.deepEqual(reads, [[0, 2]])
+  events.push(event(2, 1, 'older'), event(3, 2, 'tie'), event(4, 3, 'new'))
+  assert.equal(planAt(session, 2).seq, 1)
+  assert.deepEqual(planAt(session, 3).plan.injectedTools, ['tie'])
+  assert.equal(planAt(session, 4).plan.revision, 3)
+  assert.deepEqual(reads, [[0, 2], [2, 5]])
+  let active = session
+  const store = new PlanStore(() => active)
+  assert.equal(store.read(SESSION).revision, 3)
+  active = { id: SESSION, seq: 1, snapshotEvents: () => [event(0, 1, 'reopened')] }
+  assert.deepEqual(store.read(SESSION).injectedTools, ['reopened'])
+})
+
+test('tool directory keeps declarations independent from session availability', () => {
+  const catalog = [{ plugin: 'provider', group: '工具', source: 'registered', tools: ['ready', 'restricted'] }]
+  const agent = {}
+  const legacy = { definitions(scope) { assert.equal(scope, agent); return [{ name: 'ready' }, { name: 'unrelated' }] } }
+  assert.deepEqual(byScope(catalog, scopedToolNames(legacy, agent))[0].availableTools, ['ready'])
+  const current = { getAll(scope) { assert.equal(scope, agent); return [] } }
+  assert.deepEqual(byScope(catalog, scopedToolNames(current, agent))[0].availableTools, [])
+  const ptc = { getAll: () => [{ name: 'run_code' }] }
+  assert.equal(byScope(catalog, scopedToolNames(ptc, agent))[0].availableTools, null)
+  assert.equal(byScope(catalog, scopedToolNames(current, undefined))[0].availableTools, null)
+  assert.deepEqual(catalog[0].tools, ['ready', 'restricted'])
+})
+
+test('worksetPlans.read returns undefined until a plan is confirmed', () => {
+  const service = createWorksetPlansService({ read: () => undefined })
+
+  assert.equal(service.read(SESSION), undefined)
+})
+
+test('worksetPlans.read projects revision, environment, targets and fields from the session log', () => {
+  // Arrange：真实 PlanStore 读一条确认记录，服务只做投影与副本。
+  const events = [{
+    seq: 0, type: 'plugin:workset/plan', ignorable: true,
+    data: {
+      revision: 3,
+      environment: { id: 'local', displayName: '本机' },
+      injectedTools: ['db_read', 'db_execute'],
+      entries: [{
+        plugin: 'dsh-db-suite',
+        // 旧记录可能还带着目标字样：读出来就丢掉，下游只认字段。
+        instances: [{ id: 'sql-a', children: ['orders', 'payroll'] }],
+        instance: { id: 'sql-a' },
+        fields: { limit: 200, schema: 'shop', publish: 'model' },
+      }],
+    },
+  }]
+  const service = createWorksetPlansService(new PlanStore(id => (id === SESSION ? { id: SESSION, seq: 1, snapshotEvents: () => events } : undefined)))
+
+  // Act
+  const snapshot = service.read(SESSION)
+
+  // Assert：下游插件按 plugin 名取条目，范围只来自插件自己的业务字段。
+  assert.equal(snapshot.revision, 3)
+  assert.equal(snapshot.environment.id, 'local')
+  assert.equal(snapshot.entries.length, 1)
+  assert.equal(snapshot.entries[0].plugin, 'dsh-db-suite')
+  assert.equal('instances' in snapshot.entries[0], false)
+  assert.equal('instance' in snapshot.entries[0], false)
+  assert.deepEqual(snapshot.entries[0].fields, { limit: 200, schema: 'shop', publish: 'model' })
+  assert.equal(service.read('another-session'), undefined)
+})
+
+test('worksetPlans.read hands every caller an isolated copy', () => {
+  // Arrange：同一份已确认方案被两次读取，调用方可能就地改数组。
+  const plan = {
+    revision: 5,
+    environment: { id: 'local' },
+    injectedTools: ['db_read'],
+    entries: [{ plugin: 'dsh-db-suite', instances: [{ id: 'sql-a' }] }],
+  }
+  const service = createWorksetPlansService({ read: id => (id === SESSION ? plan : undefined) })
+
+  // Act
+  const first = service.read(SESSION)
+  first.revision = 99
+  first.entries.push({ plugin: 'other' })
+  const second = service.read(SESSION)
+
+  // Assert：改副本不影响后续读取，也不回写到会话事实来源。
+  assert.notEqual(first, second)
+  assert.equal(second.revision, 5)
+  assert.equal(second.entries.length, 1)
+  assert.equal(plan.revision, 5)
+  assert.equal(plan.entries.length, 1)
+})
+
+test('worksetPlans.read exposes a newer revision once the plan is confirmed again', () => {
+  // Arrange：同一会话先确认，再改目标重新确认。
+  let current = {
+    revision: 1,
+    environment: { id: 'local' },
+    injectedTools: ['db_read'],
+    entries: [{ plugin: 'dsh-db-suite', instances: [{ id: 'sql-a' }] }],
+  }
+  const service = createWorksetPlansService({ read: id => (id === SESSION ? current : undefined) })
+  const before = service.read(SESSION)
+
+  // Act
+  current = { ...current, revision: 2, entries: [{ plugin: 'dsh-db-suite', instances: [{ id: 'sql-b' }] }] }
+  const after = service.read(SESSION)
+
+  // Assert：数据库侧靠 revision 判断等待期间是否换版。
+  assert.equal(before.revision, 1)
+  assert.equal(before.entries[0].instances[0].id, 'sql-a')
+  assert.equal(after.revision, 2)
+  assert.equal(after.entries[0].instances[0].id, 'sql-b')
 })

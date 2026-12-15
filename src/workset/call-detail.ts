@@ -18,7 +18,7 @@ import { scopeHeaderTools, summarizeHeader, type HeaderSummary } from './header.
 import { ABORT_CAUSE_LABELS, APPROVAL_OUTCOME_LABELS, BLOCK_KIND_LABELS, TURN_END_LABELS } from './labels.ts'
 import { planAt } from './plan-store.ts'
 import { deriveRound, type BlockKind, type RoundCallView } from './round.ts'
-import { instancesFor, type WorksetPlanData } from './types.ts'
+import type { WorksetPlanData } from './types.ts'
 
 /** 详情容量上限；所有截断都带字节数和标记，不把截断伪装成原文。 */
 export const CAP_ARGS_BYTES = 24 * 1024
@@ -160,9 +160,6 @@ export interface WorksetCallPlanView {
   readonly environment: { readonly id: string; readonly displayName?: string }
   readonly injected: boolean
   readonly entry?: {
-    /** 单目标兼容字段：等于 instances[0]。 */
-    readonly instance?: { readonly id: string; readonly children?: readonly string[] }
-    readonly instances?: readonly { readonly id: string; readonly children?: readonly string[] }[]
     readonly recordVisible?: boolean
     readonly hint?: string
     readonly fields?: Readonly<Record<string, WorksetFieldValue>>
@@ -775,13 +772,6 @@ function planViewOf(plan: WorksetPlanData | undefined, seq: number, plugin: stri
     injected: plan.injectedTools.includes(tool),
     ...(entry === undefined ? {} : {
       entry: {
-        ...(instancesFor(entry).length === 0 ? {} : {
-          instance: { id: instancesFor(entry)[0]!.id },
-          instances: instancesFor(entry).map(target => ({
-            id: target.id,
-            ...(target.children === undefined ? {} : { children: target.children }),
-          })),
-        }),
         ...(entry.recordVisible === undefined ? {} : { recordVisible: entry.recordVisible }),
         ...(entry.hint === undefined ? {} : { hint: entry.hint }),
         ...(entry.fields === undefined ? {} : { fields: redactValue(entry.fields) as Record<string, WorksetFieldValue> }),

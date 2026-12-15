@@ -4,14 +4,12 @@
  * 服务端只认 sessionId，项目 key 由 session.header.cwd 推导；客户端不传路径。
  */
 import type { CatalogEntry } from './ui/plan-canvas.ts'
-import type { WorksetPlanInstance, WorksetPlanFieldValue } from '../workset/types.ts'
+import type { WorksetPlanFieldValue } from '../workset/types.ts'
 import { validateFieldValues } from '../workset/entries.ts'
-import { targetOptions } from './targets.ts'
 import { getJson, postJson } from './host.ts'
 
 export interface TemplateEntrySnapshot {
   readonly plugin: string
-  readonly instances?: readonly WorksetPlanInstance[]
   readonly hint?: string
   readonly recordVisible?: boolean
   readonly fields?: Readonly<Record<string, WorksetPlanFieldValue>>
@@ -25,6 +23,7 @@ export interface TemplateSnapshot {
 
 export interface WorksetTemplate {
   readonly id: string
+  readonly builtin?: true
   readonly name: string
   readonly note?: string
   readonly createdAt: number
@@ -40,14 +39,13 @@ export interface TemplateList {
 
 export interface TemplateDraftEntry {
   readonly plugin: string
-  readonly targets: readonly WorksetPlanInstance[]
   readonly hint: string
   readonly fields: Readonly<Record<string, WorksetPlanFieldValue>>
   readonly recordVisible: boolean
 }
 
 export interface TemplateIssue {
-  readonly kind: 'plugin-missing' | 'target-invalid' | 'child-invalid' | 'field-invalid' | 'environment-invalid'
+  readonly kind: 'plugin-missing' | 'field-invalid' | 'environment-invalid'
   readonly plugin: string
   readonly message: string
 }
@@ -58,6 +56,27 @@ export interface TemplateApplyResult {
 }
 
 const BASE = '/plugins/workset/templates'
+
+const BUILTIN_SCENARIOS = [
+  { id: 'api-troubleshoot', name: '接口问题排查', plugins: ['dsh-api-workbench', 'dsh-code-search', 'dsh-remote-exec', 'dsh-db-suite'] },
+  { id: 'data-analysis', name: '数据查询与分析', plugins: ['dsh-db-suite', 'dsh-visualization'] },
+  { id: 'code-impact', name: '代码影响分析', plugins: ['dsh-code-search', 'dsh-visualization'] },
+  { id: 'api-regression', name: 'API 回归测试', plugins: ['dsh-api-workbench', 'dsh-db-suite'] },
+  { id: 'log-analysis', name: '应用日志分析', plugins: ['dsh-remote-exec', 'dsh-code-search'] },
+  { id: 'architecture', name: '技术架构梳理', plugins: ['dsh-code-search', 'dsh-visualization'] },
+] as const
+
+/** The built-in choices prepare a draft. Parameters remain unset. */
+export function builtinTemplates(environment: TemplateSnapshot['environment']): readonly WorksetTemplate[] {
+  return BUILTIN_SCENARIOS.map(({ id, name, plugins }) => ({
+    id: 'builtin:' + id,
+    builtin: true,
+    name,
+    createdAt: 0,
+    updatedAt: 0,
+    snapshot: { version: 1, environment, entries: plugins.map(plugin => ({ plugin })) },
+  }))
+}
 
 export async function loadTemplates(sessionId: string, signal?: AbortSignal): Promise<TemplateList> {
   return await getJson<TemplateList>(`${BASE}?sessionId=${encodeURIComponent(sessionId)}`, signal)
@@ -88,8 +107,6 @@ export async function deleteTemplate(sessionId: string, id: string, signal?: Abo
  *
  * 规则：
  * - 插件不在目录：记 issue，不加入；
- * - 目标不在当前目标清单：记 issue，丢掉失效目标，保留仍有效的；
- * - 子库失效：记 issue，丢掉失效子库；
  * - 字段按当前 schema 校验：未知 key 丢弃，必填/选项/类型问题逐条记 issue；
  * - 环境不是本机：记 issue，仍按当前本机环境应用。
  */
@@ -120,35 +137,6 @@ export function buildTemplateDraft(
       continue
     }
 
-    const options = targetOptions(entry)
-    const targets: WorksetPlanInstance[] = []
-    for (const target of snapshotEntry.instances ?? []) {
-      const option = options.find(item => item.value === target.id)
-      if (option === undefined) {
-        issues.push({
-          kind: 'target-invalid',
-          plugin: snapshotEntry.plugin,
-          message: `「${entry.displayName}」的目标「${target.id}」已失效，已清空。`,
-        })
-        continue
-      }
-      const children: string[] = []
-      for (const child of target.children ?? []) {
-        if (option.children?.some(item => item.value === child) === true) children.push(child)
-        else {
-          issues.push({
-            kind: 'child-invalid',
-            plugin: snapshotEntry.plugin,
-            message: `「${entry.displayName}」的目标「${option.label}」下没有「${child}」，已清空。`,
-          })
-        }
-      }
-      targets.push({
-        id: target.id,
-        ...(children.length === 0 ? {} : { children }),
-      })
-    }
-
     const checked = validateFieldValues(entry.fields ?? [], snapshotEntry.fields)
     for (const issue of checked.issues) {
       issues.push({ kind: 'field-invalid', plugin: snapshotEntry.plugin, message: issue.message })
@@ -163,7 +151,6 @@ export function buildTemplateDraft(
 
     entries.push({
       plugin: snapshotEntry.plugin,
-      targets,
       hint: snapshotEntry.hint ?? '',
       fields: checked.values,
       recordVisible: snapshotEntry.recordVisible !== false,
@@ -179,8 +166,6 @@ export function templateSummary(issues: readonly TemplateIssue[]): string {
   for (const issue of issues) counts.set(issue.kind, (counts.get(issue.kind) ?? 0) + 1)
   const labels: Record<TemplateIssue['kind'], string> = {
     'plugin-missing': '插件缺失',
-    'target-invalid': '目标失效',
-    'child-invalid': '子库失效',
     'field-invalid': '字段失效',
     'environment-invalid': '环境变化',
   }

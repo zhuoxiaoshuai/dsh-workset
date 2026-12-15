@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTemplateDraft, templateSummary } from '../src/client/templates.ts'
+import { buildTemplateDraft, builtinTemplates, templateSummary } from '../src/client/templates.ts'
 
 const ENV = { id: 'local', displayName: '本机' }
 
@@ -13,7 +13,6 @@ const CATALOG = [{
   order: 10,
   source: 'registered',
   tools: ['database_query'],
-  instances: [{ id: 'sit', label: 'SIT', children: [{ id: 'orders', label: 'orders' }] }],
   fields: [{ key: 'schema', label: 'Schema', type: 'text', required: true }],
   registered: true,
   available: true,
@@ -29,18 +28,16 @@ function template(entries) {
   }
 }
 
-test('模板应用：目标与字段合法时重建草稿', () => {
+test('模板应用：字段合法时重建草稿', () => {
   const result = buildTemplateDraft(template([{
     plugin: 'dsh-database',
-    instances: [{ id: 'sit', children: ['orders'] }],
     fields: { schema: 'public' },
     hint: '先查订单',
     recordVisible: false,
   }]), CATALOG, ENV)
   assert.deepEqual(result.issues, [])
   assert.equal(result.entries.length, 1)
-  assert.deepEqual(result.entries[0].targets, [{ id: 'sit', children: ['orders'] }])
-  assert.equal(result.entries[0].fields.schema, 'public')
+  assert.deepEqual(result.entries[0].fields, { schema: 'public' })
   assert.equal(result.entries[0].hint, '先查订单')
   assert.equal(result.entries[0].recordVisible, false)
 })
@@ -52,14 +49,16 @@ test('模板应用：插件缺失不加入并给出差异', () => {
   assert.match(result.issues[0].message, /gone/)
 })
 
-test('模板应用：失效目标和失效子库被清空并逐条提示', () => {
+test('模板应用：旧快照里的目标字样被忽略，只按字段重建', () => {
   const result = buildTemplateDraft(template([{
     plugin: 'dsh-database',
-    instances: [{ id: 'uat', children: ['missing'] }, { id: 'sit', children: ['orders', 'missing'] }],
+    instances: [{ id: 'uat', children: ['missing'] }],
+    fields: { schema: 'public' },
   }]), CATALOG, ENV)
-  assert.deepEqual(result.entries[0].targets, [{ id: 'sit', children: ['orders'] }])
-  assert.ok(result.issues.some(issue => issue.kind === 'target-invalid'))
-  assert.ok(result.issues.some(issue => issue.kind === 'child-invalid'))
+  assert.deepEqual(result.issues, [])
+  assert.equal('targets' in result.entries[0], false)
+  assert.equal('instances' in result.entries[0], false)
+  assert.deepEqual(result.entries[0].fields, { schema: 'public' })
 })
 
 test('模板应用：字段缺失、未知字段与环境变化都会被标出', () => {
@@ -71,4 +70,20 @@ test('模板应用：字段缺失、未知字段与环境变化都会被标出',
   assert.ok(result.issues.some(issue => issue.kind === 'field-invalid' && issue.message.includes('Schema')))
   assert.ok(result.issues.some(issue => issue.kind === 'field-invalid' && issue.message.includes('old')))
   assert.equal(templateSummary(result.issues), '字段失效 2 · 环境变化 1')
+})
+
+test('six built-in scenarios start a draft in the current environment without saved parameters', () => {
+  const environment = { id: 'remote-a', displayName: '测试环境' }
+  const suggestions = builtinTemplates(environment)
+  assert.equal(suggestions.length, 6)
+  assert.equal(new Set(suggestions.map(item => item.id)).size, 6)
+  for (const suggestion of suggestions) {
+    assert.equal(suggestion.builtin, true)
+    assert.deepEqual(suggestion.snapshot.environment, environment)
+    assert.ok(suggestion.snapshot.entries.length >= 2)
+    assert.ok(suggestion.snapshot.entries.every(entry => Object.keys(entry).join(',') === 'plugin'))
+  }
+  const draft = buildTemplateDraft(suggestions[0], [], environment)
+  assert.deepEqual(draft.entries, [])
+  assert.ok(draft.issues.every(issue => issue.kind === 'plugin-missing'))
 })

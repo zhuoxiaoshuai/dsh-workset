@@ -27,16 +27,16 @@ import {
 const entries = new Map([
   ['dsh-database', {
     plugin: 'dsh-database', displayName: '数据库', group: 'data', icon: 'plugin-database',
-    tools: ['database_query', 'database_tables'], instances: [], registered: true, available: true
+    tools: ['database_query', 'database_tables'], fields: [], registered: true, available: true
   }],
   ['dsh-api-workbench', {
     plugin: 'dsh-api-workbench', displayName: '接口调试', group: 'api', icon: 'plugin-api',
-    tools: ['api.status'], instances: [], registered: true, available: true
+    tools: ['api.status'], fields: [], registered: true, available: true
   }]
 ])
 
 const draft = [
-  { plugin: 'dsh-database', instanceId: null, hint: '' }
+  { plugin: 'dsh-database', hint: '' }
 ]
 
 test('点未加入行：进入预览只读态，draft 长度不变', () => {
@@ -87,9 +87,9 @@ test('统计只由 draft 推导，预览插件不计入工具数', () => {
   assert.equal(empty, '0 个插件 · 0 个工具')
 })
 
-const draftA = [{ plugin: 'dsh-database', instanceId: null, hint: '' }]
-const draftB = [{ plugin: 'dsh-api-workbench', instanceId: 'inst-1', hint: '只查询' }]
-const committed = [{ plugin: 'dsh-database', instanceId: 'inst-1', hint: '' }]
+const draftA = [{ plugin: 'dsh-database', hint: '' }]
+const draftB = [{ plugin: 'dsh-api-workbench', hint: '只查询' }]
+const committed = [{ plugin: 'dsh-database', hint: '' }]
 
 test('history state derives undo availability', () => {
   assert.equal(nextHistoryOnCommit([], draftA).length, 1)
@@ -110,9 +110,11 @@ test('inspector stays editable in confirmed state', () => {
 
 test('dirty draft derives revising', () => {
   assert.equal(isDirty(committed, committed), false)
-  assert.equal(isDirty([{ plugin: 'x', instanceId: null, hint: '' }], committed), true)
-  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-2', hint: '' }], committed), true)
-  assert.equal(isDirty([{ plugin: 'dsh-database', instanceId: 'inst-1', hint: '改一下' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'x', hint: '' }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', hint: '', fields: { limit: 200 } }], committed), true)
+  assert.equal(isDirty([{ plugin: 'dsh-database', hint: '', fields: { schema: 'shop', limit: 200 } }],
+    [{ plugin: 'dsh-database', hint: '', fields: { limit: 200, schema: 'shop' } }]), false)
+  assert.equal(isDirty([{ plugin: 'dsh-database', hint: '改一下' }], committed), true)
 
   const record = { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] }
   assert.equal(derivePlanState(null, committed, committed), 'draft')

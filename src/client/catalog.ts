@@ -6,7 +6,7 @@
  */
 import type { CatalogEntry, PluginGroup } from './ui/plan-canvas.ts'
 import { GROUP_LABEL } from './ui/plan-canvas.ts'
-import type { WorksetFieldDeclaration } from '../workset/entries.ts'
+import type { WorksetFieldDeclaration, WorksetFieldGroup } from '../workset/entries.ts'
 import type { IconName } from './ui/primitives.ts'
 
 export interface HostEntry {
@@ -16,16 +16,9 @@ export interface HostEntry {
   readonly category?: string
   readonly order?: number
   readonly tools: readonly string[]
+  readonly availableTools?: readonly string[] | null
   readonly fields?: readonly WorksetFieldDeclaration[]
-  readonly instances?: readonly {
-    readonly id: string
-    readonly label: string
-    readonly environment?: string
-    readonly kind?: string
-    readonly sensitive?: boolean
-    readonly children?: readonly { readonly id: string; readonly label: string; readonly kind?: string }[]
-  }[]
-  readonly instanceArg?: string
+  readonly groups?: readonly WorksetFieldGroup[]
   readonly auto?: boolean
 }
 
@@ -85,13 +78,12 @@ export function toCatalogEntry(host: HostEntry): CatalogEntry {
     source: host.auto === true ? 'auto' : 'registered',
     icon: iconOf(host.plugin),
     tools: host.tools,
-    instances: host.instances ?? [],
+    ...(host.availableTools === undefined ? {} : { availableTools: host.availableTools }),
     fields: host.fields ?? [],
-    ...(host.instanceArg === undefined ? {} : { instanceArg: host.instanceArg }),
+    ...(host.groups === undefined ? {} : { groups: host.groups }),
     // 自动发现项没有正式注册（discover.ts 的 `auto:true`），不能当作可拖入的插件；
-    // 否则目录里会出现一圈没目标清单、不可执行的“插件”。
+    // 否则目录里会出现一圈不可执行的“插件”。
     registered: host.auto !== true,
-    targetRegistered: host.auto !== true,
     available: true
   }
 }

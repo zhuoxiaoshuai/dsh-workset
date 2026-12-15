@@ -3,9 +3,11 @@
  *
  * 路由：
  * - GET  /plugins/workset/catalog  已登记的选项提供方
+ * - POST /plugins/workset/field-options  现查一个动态字段的选项树
+ * - POST /plugins/workset/field-options/batch  批量现查多个动态字段的选项树；逐字段隔离失败，单字段错误写进 errors，不影响其它字段
  * - GET  /plugins/workset/state    某会话当前的方案（从日志重建）
  * - GET  /plugins/workset/rounds   轮次索引（记录页下拉）
- * - GET  /plugins/workset/round    某会话某一轮的步骤与调用（轻摘要）
+ * - GET  /plugins/workset/round    某会话某一轮的步骤与调用（轻摘要）；带 since 只回传变化的步骤
  * - GET  /plugins/workset/call     一次调用的详情（按 seq 懒加载）
  * - GET  /plugins/workset/step     一个步骤的详情（按 turn + step 懒加载）
  * - GET  /plugins/workset/header   请求头摘要（只有字段名与字节数）
@@ -15,13 +17,13 @@ import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
 import { buildCallDetail, type PresentationDefinition, type WorksetCallDetail } from './call-detail.ts'
 import { buildStepDetail, type WorksetStepDetail } from './step-detail.ts'
-import { discoverGroups, mergeCatalog, type DeclaredCatalog } from './discover.ts'
+import { byScope, discoverGroups, mergeCatalog, type DeclaredCatalog } from './discover.ts'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
-import { instancesOf, validateFieldValues } from './entries.ts'
+import { resolveFieldOptions, validateFieldValues, type WorksetFieldDeclaration, type WorksetFieldOption } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore } from './plan-store.ts'
 import type { TemplateList, TemplateStore } from './template-store.ts'
-import { attachDeclarations, deriveRound, latestTurn, listRounds, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
+import { attachDeclarations, deriveRound, latestTurn, listRounds, sliceRound, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
 import { isSamePlan, parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
 interface RouteDeps {
@@ -37,6 +39,7 @@ interface RouteDeps {
   readonly toolOf: (toolName: string) => PresentationDefinition | undefined
   /** 已注册的工具名，用于目录自动发现。 */
   readonly toolNames: () => readonly string[]
+  readonly scopedToolNames?: (id: SessionId) => ReadonlySet<string> | undefined
 }
 
 interface Confirmed {
@@ -50,7 +53,11 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /** 确认时按当前注册 schema 校验业务参数；未知键丢弃，校验失败整单不落。 */
 function validatePlanFields(entries: WorksetEntries, input: WorksetConfirmInput): WorksetConfirmInput {
   const normalized = input.entries.map(entry => {
-    const { values, issues } = validateFieldValues(entries.fieldsOf(entry.plugin), entry.fields)
+    const { values, issues } = validateFieldValues(
+      entries.fieldsOf(entry.plugin),
+      entry.fields,
+      field => entries.optionsSnapshot(entry.plugin, field.key),
+    )
     if (issues.length > 0) {
       throw new RouteError(400, issues[0]!.code, issues.map(issue => issue.message).join('；'))
     }
@@ -65,41 +72,13 @@ function validatePlanFields(entries: WorksetEntries, input: WorksetConfirmInput)
   return { ...input, entries: normalized }
 }
 
-/**
- * 确认时按当前注册的实例清单核对目标与子库。
- * 只核对“插件确实声明了 instances”的条目；自动发现项没有目标清单，不在这里拦。
- */
-function validatePlanTargets(entries: WorksetEntries, input: WorksetConfirmInput): WorksetConfirmInput {
-  const normalized = input.entries.map(entry => {
-    const declaration = entries.declarationOf(entry.plugin)
-    if (declaration?.instances === undefined) return entry
-    const targets = entry.instances ?? (entry.instance === undefined ? [] : [entry.instance])
-    if (targets.length === 0) return entry
-    const available = instancesOf(declaration)
-    for (const target of targets) {
-      const match = available.find(item => item.id === target.id)
-      if (match === undefined) {
-        throw new RouteError(400, 'INSTANCE_UNKNOWN', `「${entry.plugin}」的当前目标清单里没有「${target.id}」，请回到预设页重选。`)
-      }
-      if (target.children === undefined || target.children.length === 0) continue
-      const children = match.children ?? []
-      const invalid = target.children.find(child => !children.some(item => item.id === child))
-      if (invalid !== undefined) {
-        throw new RouteError(400, 'PARAM_MISMATCH', `目标「${target.id}」下没有库「${invalid}」，请回到预设页重选数据库。`)
-      }
-    }
-    return entry
-  })
-  return { ...input, entries: normalized }
-}
-
 /** 确认动作本身：修订号来自日志，工具集合缺省时从已登记入口派生；同方案短路，不重复落记录。 */
 export function confirmPlan(
   deps: { readonly store: Pick<PlanStore, 'nextRevision' | 'write' | 'read'>; readonly entries: WorksetEntries },
   session: Session,
   input: WorksetConfirmInput,
 ): WorksetPlanData {
-  const checked = validatePlanTargets(deps.entries, validatePlanFields(deps.entries, input))
+  const checked = validatePlanFields(deps.entries, input)
   const derivedTools = deps.entries.toolsFor(checked.entries.map(entry => entry.plugin))
   const injectedTools = checked.injectedTools.length > 0 ? checked.injectedTools : derivedTools
   const existing = deps.store.read(String(session.id))
@@ -139,6 +118,86 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     handle: ({ authorized }) => ({ entries: authorized.entries }),
   })
 
+  registerAuthorizedJsonRoute<Record<string, unknown>, {
+    plugin: string
+    field: WorksetFieldDeclaration
+    context: { plugin: string; field: string }
+  }>(ctx, {
+    path: '/plugins/workset/field-options',
+    methods: ['POST'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ body }) => {
+      const plugin = typeof body.plugin === 'string' ? body.plugin.trim() : ''
+      const key = typeof body.field === 'string' ? body.field.trim() : ''
+      if (plugin.length === 0 || key.length === 0) throw new RouteError(400, 'invalid-input', '缺少 plugin 或 field。')
+      const declaration = deps.entries.declarationOf(plugin)
+      if (declaration === undefined) throw new RouteError(404, 'PLUGIN_UNKNOWN', '该插件没有注册工作集声明。')
+      const field = declaration.fields?.find(item => item.key === key)
+      if (field === undefined) throw new RouteError(404, 'FIELD_UNKNOWN', '该插件没有这个字段。')
+      if (typeof field.options !== 'function') throw new RouteError(400, 'FIELD_STATIC', '该字段的选项是静态声明的。')
+      return { plugin, field, context: { plugin, field: key } }
+    },
+    handle: async ({ authorized }) => {
+      try {
+        const options = await resolveFieldOptions(authorized.field, { context: authorized.context })
+        deps.entries.rememberOptions(authorized.plugin, authorized.field.key, options)
+        return { options }
+      } catch (error) {
+        throw new RouteError(502, 'OPTIONS_UNAVAILABLE', error instanceof Error ? error.message : '读取选项失败。')
+      }
+    },
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, {
+    plugin: string
+    declaration: WorksetEntryDeclaration
+    fields: readonly string[]
+  }>(ctx, {
+    path: '/plugins/workset/field-options/batch',
+    methods: ['POST'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ body }) => {
+      const plugin = typeof body.plugin === 'string' ? body.plugin.trim() : ''
+      const rawFields = body.fields
+      if (plugin.length === 0 || !Array.isArray(rawFields) || rawFields.length === 0
+        || rawFields.some(item => typeof item !== 'string' || !item.trim())) {
+        throw new RouteError(400, 'invalid-input', '缺少 plugin 或 fields。')
+      }
+      const fields = [...new Set(rawFields.map(item => (item as string).trim()))]
+      if (fields.length > 20) throw new RouteError(400, 'invalid-input', '缺少 plugin 或 fields。')
+      const declaration = deps.entries.declarationOf(plugin)
+      if (declaration === undefined) throw new RouteError(404, 'PLUGIN_UNKNOWN', '该插件没有注册工作集声明。')
+      return { plugin, declaration, fields }
+    },
+    handle: async ({ authorized }) => {
+      type BatchFieldOutcome =
+        | { key: string; options: WorksetFieldOption[] }
+        | { key: string; error: string }
+      const results = await Promise.all(authorized.fields.map(async (key): Promise<BatchFieldOutcome> => {
+        const field = authorized.declaration.fields?.find(item => item.key === key)
+        if (field === undefined) return { key, error: '该插件没有这个字段。' }
+        if (typeof field.options !== 'function') return { key, error: '该字段的选项是静态声明的。' }
+        const context = { plugin: authorized.plugin, field: key }
+        try {
+          const options = await resolveFieldOptions(field, { context })
+          deps.entries.rememberOptions(authorized.plugin, key, options)
+          return { key, options: [...options] }
+        } catch (error) {
+          return { key, error: error instanceof Error ? error.message : '读取选项失败。' }
+        }
+      }))
+      const options: Record<string, WorksetFieldOption[]> = {}
+      const errors: Record<string, string> = {}
+      for (const result of results) {
+        if ('options' in result) options[result.key] = result.options
+        else errors[result.key] = result.error
+      }
+      return { options, errors }
+    },
+  })
+
   registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {
     path: '/plugins/workset/state',
     methods: ['GET'],
@@ -147,11 +206,14 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     authorize: ({ url }) => ({ session: sessionById(deps.sessions, url.searchParams.get('sessionId')) }),
     handle: ({ authorized }) => ({
       plan: deps.store.read(String(authorized.session.id)) ?? null,
-      entries: mergeCatalog(deps.entries.list(), discoverGroups(deps.toolNames())),
+      entries: byScope(
+        mergeCatalog(deps.entries.list(), discoverGroups(deps.toolNames())),
+        deps.scopedToolNames?.(authorized.session.id),
+      ),
     }),
   })
 
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null }>(ctx, {
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null; since: number | null }>(ctx, {
     path: '/plugins/workset/round',
     methods: ['GET'],
     auth: 'required',
@@ -161,16 +223,28 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
       const raw = url.searchParams.get('turn')
       const turn = raw === null || raw.trim() === '' ? null : Number(raw)
       if (turn !== null && !Number.isInteger(turn)) throw new RouteError(400, 'invalid-turn', 'turn 必须是整数轮次号。')
-      return { session, turn }
+      const rawSince = url.searchParams.get('since')
+      const since = rawSince === null || rawSince.trim() === '' ? null : Number(rawSince)
+      if (since !== null && (!Number.isInteger(since) || since < 0)) {
+        throw new RouteError(400, 'invalid-since', 'since 必须是非负整数事件序号。')
+      }
+      return { session, turn, since }
     },
-    handle: ({ authorized }): { round: RoundView; latestTurn: number | null; plan: WorksetPlanData | null } => {
+    handle: ({ authorized }): {
+      round: RoundView
+      latestTurn: number | null
+      plan: WorksetPlanData | null
+      delta?: { readonly since: number; readonly replaced: readonly number[] }
+    } => {
       const events = authorized.session.snapshotEvents()
       const derived = deriveRound(events, authorized.turn)
-      return {
-        round: attachDeclarations(derived, deps.declarationOf, events),
-        latestTurn: latestTurn(events),
-        plan: deps.store.read(String(authorized.session.id)) ?? null,
-      }
+      const round = attachDeclarations(derived, deps.declarationOf, events)
+      const plan = deps.store.read(String(authorized.session.id)) ?? null
+      const latest = latestTurn(events)
+      if (authorized.since === null) return { round, latestTurn: latest, plan }
+      // 增量：只回传 since 之后有变化的步骤；页面按 replaced 原地替换，其余步骤保持不动。
+      const sliced = sliceRound(round, authorized.since)
+      return { round: sliced.round, latestTurn: latest, plan, delta: { since: authorized.since, replaced: sliced.replaced } }
     },
   })
 

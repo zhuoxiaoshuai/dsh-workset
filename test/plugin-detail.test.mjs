@@ -9,8 +9,6 @@ const entry = {
   group: 'data',
   icon: 'plugin-database',
   tools: ['db_query', 'db_schema'],
-  instances: [{ id: 'conn-1', label: '主库' }],
-  instanceArg: 'connection',
   fields: [{ key: 'table', label: '数据表', type: 'text', required: true }],
   registered: true,
   available: true
@@ -19,7 +17,7 @@ const plan = {
   revision: 3,
   environment: { id: 'local', displayName: '本机' },
   injectedTools: ['db_query', 'db_schema'],
-  entries: [{ plugin: 'dsh-database', instance: { id: 'conn-1' }, fields: { table: 'users' }, recordVisible: false, hint: '只查不写' }]
+  entries: [{ plugin: 'dsh-database', fields: { table: 'users' }, recordVisible: false, hint: '只查不写' }]
 }
 const resolve = tool => tool.startsWith('db_')
   ? ref
@@ -36,7 +34,7 @@ const steps = [
   { index: 2, status: 'has-blocked', calls: [{ seq: 12, tool: 'db_schema', status: 'blocked', durationMs: 20, argsRaw: JSON.stringify({ connection: 'conn-1' }), blockCode: 'PARAM_MISMATCH' }] }
 ]
 
-test('plugin detail aggregates calls by tool and reads instances from args', () => {
+test('plugin detail aggregates calls by tool and highlights the longest one', () => {
   const detail = buildPluginDetail({ ref, entry, plan, turn: 2, steps, resolve })
   assert.equal(detail.totals.calls, 3)
   assert.equal(detail.totals.failed, 1)
@@ -45,11 +43,10 @@ test('plugin detail aggregates calls by tool and reads instances from args', () 
   assert.equal(detail.tools.length, 2)
   assert.equal(detail.tools.find(tool => tool.name === 'db_query').calls, 2)
   assert.equal(detail.longest.seq, 10)
-  assert.equal(detail.planEntry.instance.id, 'conn-1')
-  assert.deepEqual(detail.instances, [
-    { value: 'conn-1', inPlan: true },
-    { value: 'conn-2', inPlan: false }
-  ])
+  assert.deepEqual(detail.planEntry.fields, { table: 'users' })
+  // 目标/实例不再是工作集维度：插件详情不再展开任何按目标分组的统计。
+  assert.equal('instances' in detail, false)
+  assert.equal('instanceArg' in detail, false)
 })
 
 test('plugin detail keeps an unknown plugin bucket without inventing a plan entry', () => {

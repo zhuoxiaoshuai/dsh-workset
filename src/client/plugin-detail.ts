@@ -1,7 +1,7 @@
 /**
  * 插件记录详情（P1）：只从已加载的 `/round`、`/catalog`、`/state` 聚合，不新增宿主路由。
  *
- * 这里的“实例”只从调用参数里读，读不到就标“未读取”；不猜、不根据插件名写死。
+ * 这里不推断连接一类的维度：工作集只认插件声明的业务字段，参数里的实际值请走调用详情。
  */
 import type { CatalogEntry, PluginGroup } from './ui/plan-canvas.ts'
 import type { RoundCallView, RoundStepView } from '../workset/round.ts'
@@ -32,11 +32,6 @@ export interface PluginToolView {
   readonly hidden: number
 }
 
-export interface PluginInstanceUse {
-  readonly value: string
-  readonly inPlan: boolean
-}
-
 export interface PluginDetailView {
   readonly ref: PluginRef
   readonly turn: number | null
@@ -56,9 +51,6 @@ export interface PluginDetailView {
   readonly calls: readonly PluginCallView[]
   readonly longest: PluginCallView | null
   readonly actualTools: readonly string[]
-  /** 从调用参数读取的实例；未声明 instanceArg 时为空。 */
-  readonly instances: readonly PluginInstanceUse[]
-  readonly instanceArg: string | undefined
 }
 
 export const CAP_PLUGIN_CALLS = 50
@@ -69,27 +61,6 @@ function countStatus(calls: readonly PluginCallView[], status: RoundCallView['st
 
 function sumDuration(calls: readonly PluginCallView[]): number {
   return calls.reduce((sum, call) => sum + (call.durationMs ?? 0), 0)
-}
-
-function parseArgs(raw: string | undefined): Record<string, unknown> | undefined {
-  if (raw === undefined || raw.trim() === '') return undefined
-  try {
-    const value: unknown = JSON.parse(raw)
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? value as Record<string, unknown>
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** 读调用参数里的实例值；只认标量字符串/数字，不展开嵌套对象。 */
-function instanceOf(raw: string | undefined, arg: string): string | undefined {
-  const parsed = parseArgs(raw)
-  const value = parsed?.[arg]
-  if (typeof value === 'string' && value.trim() !== '') return value.trim()
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  return undefined
 }
 
 export function buildPluginDetail(input: {
@@ -139,25 +110,11 @@ export function buildPluginDetail(input: {
     }))
     .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name))
 
-  const planEntry = input.plan?.entries.find(entry => entry.plugin === plugin)
-  const instanceArg = input.entry?.instanceArg
-  const instances: PluginInstanceUse[] = []
-  if (instanceArg !== undefined) {
-    for (const step of input.steps) {
-      for (const call of step.calls) {
-        if (input.resolve(call.tool).plugin !== plugin) continue
-        const value = instanceOf(call.argsRaw, instanceArg)
-        if (value === undefined || instances.some(item => item.value === value)) continue
-        const plannedIds = planEntry?.instances ?? (planEntry?.instance === undefined ? [] : [planEntry.instance])
-        instances.push({ value, inPlan: plannedIds.some(target => target.id === value) })
-      }
-    }
-  }
-
   const longest = calls.reduce<PluginCallView | null>(
     (best, call) => (best === null || (call.durationMs ?? -1) > (best.durationMs ?? -1) ? call : best),
     null
   )
+  const planEntry = input.plan?.entries.find(entry => entry.plugin === plugin)
 
   return {
     ref: input.ref,
@@ -178,7 +135,5 @@ export function buildPluginDetail(input: {
     calls,
     longest,
     actualTools: [...new Set(calls.map(call => call.tool))],
-    instances,
-    instanceArg,
   }
 }

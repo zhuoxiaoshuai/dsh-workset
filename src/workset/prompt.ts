@@ -7,8 +7,8 @@
  * - order 靠后，避免压过部署 persona 与工具说明。
  */
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
-import type { WorksetFieldDeclaration } from './entries.ts'
-import { instancesFor, LOCAL_ENVIRONMENT_ID, type WorksetPlanData, type WorksetPlanFieldValue } from './types.ts'
+import { flattenFieldOptions, staticFieldOptions, type WorksetFieldDeclaration, type WorksetFieldOption } from './entries.ts'
+import { LOCAL_ENVIRONMENT_ID, type WorksetPlanData, type WorksetPlanFieldValue } from './types.ts'
 
 export const PROMPT_SECTION_NAME = 'plugin:workset'
 export const PROMPT_SECTION_ORDER = 190
@@ -18,38 +18,41 @@ function environmentLabel(plan: WorksetPlanData): string {
   return name === undefined ? plan.environment.id : `${name}（${plan.environment.id}）`
 }
 
-function fieldText(value: WorksetPlanFieldValue): string {
-  if (Array.isArray(value)) return value.join('、')
+/** 提示词里树形字段最多列几项。注意：这只影响展示，工具参数里的数组始终完整。 */
+const TREE_PROMPT_LIMIT = 20
+
+function fieldText(value: WorksetPlanFieldValue, field?: WorksetFieldDeclaration, options?: readonly WorksetFieldOption[]): string {
+  if (Array.isArray(value)) {
+    // 树形多选按「库/表」路径输出，模型才能把叶子挂回所属分支。
+    // 动态字段用最近一次查询快照；没有快照时退回原始 value。
+    if (field?.type === 'tree-multi-select') {
+      const paths = new Map(flattenFieldOptions(options ?? staticFieldOptions(field)).map(option => [option.value, option.path.join('/')]))
+      const shown = value.slice(0, TREE_PROMPT_LIMIT).map(item => paths.get(item) ?? item).join('、')
+      return value.length > TREE_PROMPT_LIMIT
+        ? `${shown}…（共 ${value.length} 项，此处只列前 ${TREE_PROMPT_LIMIT} 项）`
+        : shown
+    }
+    return value.join('、')
+  }
   if (typeof value === 'boolean') return value ? '是' : '否'
+  if (field?.type === 'tree-select' && typeof value === 'string') {
+    // 单选树按「库/表」路径输出；动态字段用最近一次查询快照，查不到就退回原始 value。
+    const paths = new Map(flattenFieldOptions(options ?? staticFieldOptions(field)).map(option => [option.value, option.path.join('/')]))
+    return paths.get(value) ?? value
+  }
   return String(value)
 }
 
 /** Deterministic text: same plan value renders the same string. */
 export function renderPlanPrompt(
   plan: WorksetPlanData,
-  argOf: (plugin: string) => string | undefined = () => undefined,
   fieldsOf: (plugin: string) => readonly WorksetFieldDeclaration[] = () => [],
-  childArgOf: (plugin: string) => string | undefined = () => undefined,
+  optionsOf: (plugin: string, key: string) => readonly WorksetFieldOption[] | undefined = () => undefined,
 ): string {
   const lines = [
     `本会话已确认「工作集」方案（修订 ${plan.revision}）。下列范围由用户确认，执行时不要越过：`,
     `- 环境：${environmentLabel(plan)}${plan.environment.id === LOCAL_ENVIRONMENT_ID ? '（本机）' : ''}`,
   ]
-  const targetEntries = plan.entries.filter(entry => instancesFor(entry).length > 0)
-  if (targetEntries.length > 0) {
-    lines.push('目标绑定（调用时必须显式传入，省略会按 INSTANCE_UNKNOWN 拦下）：')
-    for (const entry of targetEntries) {
-      const arg = argOf(entry.plugin)
-      const childArg = childArgOf(entry.plugin)
-      const parts = instancesFor(entry).map(target => {
-        const base = arg === undefined ? `实例=${target.id}` : `${arg}=${target.id}`
-        return target.children === undefined || target.children.length === 0
-          ? base
-          : `${base}（${childArg ?? '子项'}=${target.children.join('、')}）`
-      })
-      lines.push(`- ${entry.plugin}：${parts.join('；')}`)
-    }
-  }
   const parameterLines: string[] = []
   for (const entry of plan.entries) {
     if (entry.fields === undefined) continue
@@ -63,7 +66,7 @@ export function renderPlanPrompt(
       if (value === undefined) continue
       const field = declared.find(item => item.key === key)
       const toolHint = field?.tools === undefined || field.tools.length === 0 ? '' : `（仅 ${field.tools.join('/')}）`
-      parts.push(`${field?.label ?? key}=${fieldText(value)}${toolHint}`)
+      parts.push(`${field?.label ?? key}=${fieldText(value, field, optionsOf(entry.plugin, key))}${toolHint}`)
     }
     if (parts.length > 0) parameterLines.push(`- ${entry.plugin}：${parts.join('；')}`)
   }
@@ -82,9 +85,8 @@ export function renderPlanPrompt(
 
 export function createPromptSection(
   planOf: (sessionId: string) => WorksetPlanData | undefined,
-  argOf: (plugin: string) => string | undefined = () => undefined,
   fieldsOf: (plugin: string) => readonly WorksetFieldDeclaration[] = () => [],
-  childArgOf: (plugin: string) => string | undefined = () => undefined,
+  optionsOf: (plugin: string, key: string) => readonly WorksetFieldOption[] | undefined = () => undefined,
 ): PromptSection {
   return {
     name: PROMPT_SECTION_NAME,
@@ -93,8 +95,8 @@ export function createPromptSection(
       const session = context.session
       if (session === undefined) return ''
       const plan = planOf(String(session.id))
-      return plan === undefined ? '' : renderPlanPrompt(plan, argOf, fieldsOf, childArgOf)
+      return plan === undefined ? '' : renderPlanPrompt(plan, fieldsOf, optionsOf)
     },
-    retirement: '工作集方案已取消，此前的环境与实例约束不再生效。',
+    retirement: '工作集方案已取消，此前的环境与业务参数约束不再生效。',
   }
 }

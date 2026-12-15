@@ -21,12 +21,10 @@ import {
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { WorksetPlanInstance } from './types.ts'
 import type { WorksetFieldValue } from './entries.ts'
 
 export interface WorksetTemplateEntry {
   readonly plugin: string
-  readonly instances?: readonly WorksetPlanInstance[]
   readonly hint?: string
   readonly recordVisible?: boolean
   readonly fields?: Readonly<Record<string, WorksetFieldValue>>
@@ -120,25 +118,6 @@ function normalizeSnapshot(raw: unknown): WorksetTemplateSnapshot {
     if (!isObject(item)) throw new TypeError('模板条目必须是对象。')
     const plugin = text(item.plugin)
     if (plugin === '') throw new TypeError('模板条目缺少 plugin。')
-    const instances = Array.isArray(item.instances)
-      ? item.instances.map(rawInstance => {
-          if (!isObject(rawInstance)) throw new TypeError(`模板条目 ${plugin} 的目标格式不正确。`)
-          const instanceId = text(rawInstance.id)
-          if (instanceId === '') throw new TypeError(`模板条目 ${plugin} 的目标缺少 id。`)
-          const children = Array.isArray(rawInstance.children)
-            ? rawInstance.children.map(child => {
-                const childId = text(child)
-                if (childId === '') throw new TypeError(`模板条目 ${plugin} 的子目标格式不正确。`)
-                return childId
-              })
-            : undefined
-          return {
-            id: instanceId,
-            ...(children === undefined || children.length === 0 ? {} : { children })
-          } satisfies WorksetPlanInstance
-        })
-      : undefined
-    if (instances !== undefined && instances.length > 100) throw new TypeError(`模板条目 ${plugin} 目标过多。`)
     const fields = isObject(item.fields)
       ? Object.fromEntries(Object.entries(item.fields).map(([key, value]) => {
           if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return [key, value]
@@ -148,7 +127,6 @@ function normalizeSnapshot(raw: unknown): WorksetTemplateSnapshot {
       : undefined
     entries.push({
       plugin,
-      ...(instances === undefined ? {} : { instances }),
       ...(optionalText(item.hint, 500) === undefined ? {} : { hint: optionalText(item.hint, 500) }),
       ...(typeof item.recordVisible === 'boolean' ? { recordVisible: item.recordVisible } : {}),
       ...(fields === undefined ? {} : { fields }),
