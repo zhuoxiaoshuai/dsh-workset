@@ -48,7 +48,7 @@
 
 ### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>]`
 
-记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null }`。
+记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null, "plan": WorksetPlanData | null }`。
 
 `RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
 每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、第二起的 `edgeLabel`。
@@ -68,11 +68,48 @@
 
 ### `GET /plugins/workset/step?sessionId=<id>&turn=<n>&step=<n>`
 
-一个步骤的详情：`{ "detail": WorksetStepDetail }`。`turn` / `step` 必须是整数，否则 400 `invalid-turn` / `invalid-step`；该轮次没有这个步骤时 404 `step-not-found`。详情包含步骤状态、耗时、用量、用户消息、前一步结果摘要、工具增删和每次调用的结果预览。
+一个步骤的详情：`{ "detail": WorksetStepDetail }`。`turn` / `step` 必须是非负整数，否则 400 `invalid-turn` / `invalid-step`；该轮次没有这个步骤时 404 `step-not-found`。详情包含步骤状态、耗时、用量、用户消息、前一步结果摘要、工具增删和每次调用的结果预览。
 
 ### `GET /plugins/workset/header?sessionId=<id>[&seq=<n>]`
 
 请求头摘要，**只有字段名与字节数**，不含任何字段值：`{ "header": { "at": { "seq", "time" } | null, "fields": [{ "path", "bytes" }], "toolCount", "tools": [{ "name", "bytes" }], "totalBytes" } }`。取 `seq` 之前（含）最近一条 `request/header`；缺省取最后一条。`seq` 非整数 → 400 `invalid-seq`。
+
+### `GET /plugins/workset/templates?sessionId=<id>`
+
+模板列表，直接返回 `TemplateList`（不再套壳）：`{ "projectKey": string, "storage": "project" | "user", "templates": WorksetTemplate[], "invalid": [{ "index": number, "reason": string }] }`。
+
+模板不属于会话：以 `session.header.cwd` 归一化后作为项目 key（无 cwd 用保留值 `global`），同目录会话共享一份文件。`storage` 说明本次读写落在项目根 `.dsh/workset/templates.json`（`project`）还是 `~/.dsh/workset/templates/<sha256(projectKey)>.json`（`user`，不随项目迁移）。`invalid` 是文件里认得但结构不合法的条目：**写回时原样保留**，`index` 是它在文件里的原始位置。
+
+`WorksetTemplate`：`id`（`tpl_<uuid>`）、`name`（≤60 字）、`note?`（≤200 字）、`createdAt` / `updatedAt`（epoch ms）、`snapshot`。
+
+`snapshot`：`{ "version": 1, "environment": { "id", "displayName"? }, "entries": [{ "plugin", "instances"?: [{ "id", "children"?: string[] }], "hint"?, "recordVisible"?, "fields"? }] }`。上限：模板 ≤100 条、每模板 ≤50 个插件、每条目 ≤100 个目标、`hint` ≤500 字、`displayName` ≤80 字；`fields` 的值只接受字符串 / 数字 / 布尔 / 字符串数组。
+
+会话不在本进程 → 404 `session-not-found`。
+
+### `POST /plugins/workset/templates/create`
+
+请求体 `{ "sessionId": "…", "name": "…", "note": "…", "snapshot": { … } }`。`name` 必填（trim 后为空即 400），`note` 可选，`snapshot` 必填并按上节校验。新模板插在列表头部，超出 100 条从尾部截断。返回写入后的 `TemplateList`（与 `GET /templates` 同形状）。
+
+业务错误码：`session-id-required`(400)、`session-not-found`(404)、`template-invalid`(400，名称为空、快照结构或取值非法、写盘失败)。
+
+### `POST /plugins/workset/templates/update`
+
+请求体 `{ "sessionId": "…", "id": "…", "name"?, "note"?, "snapshot"? }`。只改传了的字段，`updatedAt` 刷新。`id` 必填（trim 后为空 → 400 `template-invalid`）；显式传了 `name` 但归一化为空同样是 400，不当作"不改名"。返回写入后的 `TemplateList`。
+
+业务错误码：`session-id-required`(400)、`session-not-found`(404)、`template-invalid`(400)、`template-not-found`(404，`id` 不在当前文件里)。
+
+### `POST /plugins/workset/templates/delete`
+
+请求体二选一：
+
+- 删可用模板：`{ "sessionId": "…", "id": "…" }`。
+- 删不可用条目：`{ "sessionId": "…", "invalidIndex": <n>, "invalidCount": <n>, "invalidFileIndex"?: <n>, "invalidReason"?: "…" }`。
+
+`invalidIndex` 缺省时走 id 分支；一旦给了 `invalidIndex`，**必须**同时给 `invalidCount`（读取时 `invalid[]` 的总条数），否则 400 `template-invalid` 且不写盘——删掉一条后剩下的会顶到同一位置、坏条目的 `reason` 也可能一模一样，只有总数能区分"同一条"和"换了一条"。
+
+`invalidIndex` 是坏条目在 `invalid[]` 里的位置（非负整数，否则 400 `template-invalid`）；`invalidFileIndex`（非负整数）与 `invalidReason`（字符串）是可选的一致性比对线索，`invalidCount` 也参与比对。位置不存在、或总数 / `index` / `reason` 与当前文件对不上 → 404 `template-not-found`（同信封），让调用方重新读取列表，绝不删到另一条。返回写入后的 `TemplateList`。
+
+业务错误码：`session-id-required`(400)、`session-not-found`(404)、`template-invalid`(400)、`template-not-found`(404)。
 
 ## 3. 系统提示词段
 

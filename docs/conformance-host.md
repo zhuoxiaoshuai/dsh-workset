@@ -10,7 +10,7 @@
 
 ### 0.1 总体结论
 
-宿主侧六条 JSON 路由、`plugin:workset/plan` 记录形状与读回校验、guard 三层骨架、提示词段（name/order/retirement）、round/rounds/header 派生口径，与 `docs/host-contract.md` 及功能设计 §6/§7 的主体口径一致；`test/host.test.mjs` 18 条断言（改造前快照；R-05/R-07/R-08 新增后当前为 22 条）覆盖记录校验、hint 裁剪、环境/实例 guard、提示段渲染、revision 派生、round 配对与状态优先级、轮次索引、请求头摘要脱敏。
+宿主侧十二条 JSON 路由（2026-12-16 核对：`src/workset/routes.ts` 现注册 12 条，当年审计时点只有六条，模板四路由为后加）、`plugin:workset/plan` 记录形状与读回校验、guard 三层骨架、提示词段（name/order/retirement）、round/rounds/header 派生口径，与 `docs/host-contract.md` 及功能设计 §6/§7 的主体口径一致；`test/host.test.mjs` 18 条断言（改造前快照；R-05/R-07/R-08 新增后当前为 22 条）覆盖记录校验、hint 裁剪、环境/实例 guard、提示段渲染、revision 派生、round 配对与状态优先级、轮次索引、请求头摘要脱敏。
 
 静态比对发现的主要缺口集中在四处（其中第 1 条已于 2026-12-09 随条目级只读删除而消解）：
 
@@ -32,12 +32,16 @@
 | deferred | 0（主表单列）；延期项见 §9 B3/B7 | 分期内有意后置 |
 
 > 计数口径：§1–§6 主表逐条计数（符合 65 / 偏差 8 / 缺失 4 / blocked 1）；§7 错误码汇总表不重复计入；§8 超出设计项不计入五种状态。
+>
+> 2026-12-16 补记：§1 追加模板四路由行（均标「符合」），符合项实为 69；上表 65 为当年审计时点计数，其余各项不变。
 
 ---
 
 ## 1. 路由契约逐条表
 
-> 统一前提：六条路由均经 `registerAuthorizedJsonRoute` 注册，`auth: 'required'`；错误信封由 `dsh-plugin-kit/host.js:92` 统一产出为 `{ error: { code, message, requestId } }`，非 `RouteError` 异常落 500 `internal`。
+> 统一前提：十二条路由均经 `registerAuthorizedJsonRoute` 注册，`auth: 'required'`；错误信封由 `dsh-plugin-kit/host.js:92` 统一产出为 `{ error: { code, message, requestId } }`，非 `RouteError` 异常落 500 `internal`。
+>
+> 2026-12-16 核对：本节表内除末四条模板路由外，其余行的 `routes.ts` 行号为当年审计时点编号，文件后续增长已整体后移；路由总数与清单以 `routes.ts` 现注册为准（12 条）。
 
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
@@ -66,6 +70,10 @@
 | host-contract.md §2：返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1 | `src/workset/routes.ts:148-150`；`src/workset/plan-store.ts:80-82` | 测试同上：返回 `plan.revision === 2`；`nextRevision = (read?.revision ?? 0) + 1` | 符合 | 无 |
 | host-contract.md §2 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404) | `src/workset/routes.ts:57,59,144,146` | 静态断言：`parseConfirmInput` 返回 `undefined` → 400 `invalid-plan`（:144）；`sessionById` 缺参 400、缺失 404 | 符合（静态映射）；线上状态码 blocked，见 §9 B1 | 校验顺序：先 `invalid-plan` 后 `session-id-required`（body 结构非法时不回读 sessionId） |
 | 功能设计 §4.7 行 154：记录写入失败 → 回滚到未确认态并提示，不进入执行 | `src/workset/plan-store.ts:67-72`；`src/workset/plugin-record.ts:39-41`；`src/workset/routes.ts:148-150` | 静态断言：`appendPluginRecord`（`dsh-session-store`）失败不改日志（该包注释"a rejected record does not change the log"）；host 路由未捕获写异常，异常上浮到 kit 落 500；页面态回滚在客户端 | 偏差 | 服务端无半成品记录；但"回滚未确认态"属客户端页面态职责，host 侧不提供回滚接口 |
+| host-contract.md §2 `GET /plugins/workset/templates?sessionId=<id>`，返回 `{ projectKey, storage, templates, invalid }` | `src/workset/routes.ts:239-246`；`src/workset/template-store.ts:342-350` | 静态断言（2026-12-16 核对）：`methods: ['GET']`、`auth: 'required'`；`handle` 直出 `deps.templates.list(session)`，不再套壳；`list` 回四字段，`invalid[]` 元素为 `{ index, reason }` | 符合（2026-12-16 补记） | 无 |
+| host-contract.md §2 `POST /plugins/workset/templates/create`，体 `{ sessionId, name, note?, snapshot }`，返回写入后 `TemplateList` | `src/workset/routes.ts:248-268`；`src/workset/template-store.ts:352-370` | 静态断言（2026-12-16 核对）：`save` 名称 trim 后为空抛 TypeError → 400 `template-invalid`；快照经 `normalizeSnapshot` 校验；新模板 id `tpl_<uuid>` 插列表头部，超出 `MAX_TEMPLATES=100` 从尾部截断 | 符合（2026-12-16 补记） | 无 |
+| host-contract.md §2 `POST /plugins/workset/templates/update`，体 `{ sessionId, id, name?, note?, snapshot? }`；`id` 不存在 → 404 `template-not-found` | `src/workset/routes.ts:270-291`；`src/workset/template-store.ts:372-400` | 静态断言（2026-12-16 核对）：`id` trim 后为空 → 400 `template-invalid`；显式传 `name` 而归一化为空同样 400（不当作"不改名"）；`book.items` 无该 id 时抛 `templateNotFound`（`error.code === 'template-not-found'`），由 `templateRouteError` 映射 404 | 符合（2026-12-16 补记） | 无 |
+| host-contract.md §2 `POST /plugins/workset/templates/delete`；`invalidIndex` 必带 `invalidCount`，位置过期 → 404 `template-not-found`，其余非法体 → 400 `template-invalid` | `src/workset/routes.ts:293-321`；`src/workset/template-store.ts:402-447` | 静态断言（2026-12-16 核对）：`invalidIndex === undefined` 走 `remove(id)`；已给 `invalidIndex` 而缺 `invalidCount` → 400 `template-invalid` 且不写盘（`routes.ts:309-311`）；`broken.length !== count`、`current.broken.index` / `reason` 不符 → 404（`template-store.ts:440-443`）；位置越界 → `invalidNotFound` 404（`:436`） | 符合（2026-12-16 补记） | 不可用条目无 id，只能按位置删，故需 `invalidCount` 伴生比对防删错 |
 
 ---
 
@@ -157,7 +165,7 @@
 | host-contract.md §2 行 45：修订号为上一条 +1；首次确认是 1 | `src/workset/plan-store.ts:66-68` | 测试 `host.test.mjs`「confirmation derives injected tools…」：`nextRevision() => 2`；`read()?.revision ?? 0` 兜底首条为 1 | 符合 | 无旧记录时基线 0 |
 | 功能设计 §4.6 行 144：中途修订每次重写三样并递增 `revision`；重复提交幂等（同方案不应产生重复生效记录） | `src/workset/routes.ts:40-53`；`src/workset/plan-store.ts:67-72` | 静态断言：confirm 不做请求体哈希/幂等键比对；每次确认都 `appendPluginRecord` 新记录并 revision +1 | 偏差 | 双击/网络重试重复提交会落多条方案记录，末条生效；旧记录仍留在日志里 |
 | 并发/重入是否可能丢更新：写路径无锁、无条件写（CAS） | `src/workset/plan-store.ts:38-40,52-72,80-82` | 静态断言：`#plans` Map + `#empty` Set 为进程内内存态；`nextRevision` 先读缓存/扫日志再 +1，`write` 直接追加；无互斥、无 revision 期望值校验 | 偏差（低风险） | Node 单线程内 authorize/handle 同步执行，串行下 revision 单调；两个并发确认若在 `read` 与 `write` 之间交错，可能读到同一旧修订号并写出重复 revision；跨进程/崩溃重放无防护 |
-| 读缓存失效接口（供会话销毁/重载后清缓存） | `src/workset/plan-store.ts:74-77` | 静态断言：`forget(sessionId)` 同时清 `#plans` 与 `#empty` | 符合（内部维护接口）；未在六条路由中暴露 | 属实现加速机制，设计未要求 HTTP 出口 |
+| 读缓存失效接口（供会话销毁/重载后清缓存） | `src/workset/plan-store.ts:74-77` | 静态断言：`forget(sessionId)` 同时清 `#plans` 与 `#empty` | 符合（内部维护接口）；未在十二条路由中暴露 | 属实现加速机制，设计未要求 HTTP 出口 |
 
 ---
 
@@ -171,14 +179,16 @@
 | `invalid-plan` | 400 | `src/workset/routes.ts:144`；`src/workset/types.ts:246-264` | confirm 体缺 `environment`/`entries`，或条目结构非法、`injectedTools` 含非法元素 | 静态断言：`parseConfirmInput === undefined` 抛出 | 符合（静态） |
 | `session-not-found` | 404 | `src/workset/routes.ts:59` | `sessions.get(id)` 在本进程找不到会话 | 静态断言 | 符合（静态） |
 | `invalid-turn` | 400 | `src/workset/routes.ts:96` | `turn` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
-| `invalid-seq` | 400 | `src/workset/routes.ts:129` | `seq` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
+| `invalid-seq` | 400 | `src/workset/routes.ts:198`（call）、`:332`（header） | `seq` 参数存在但非整数 | 静态断言 `Number.isInteger`；行号为 2026-12-16 核对值 | 符合（静态） |
+| `template-invalid` | 400 | `src/workset/routes.ts:53`；`:310` | 模板写操作（create/update/delete）的格式或取值问题：名称为空、`snapshot` 结构/取值非法、`invalidIndex` / `invalidFileIndex` / `invalidCount` 非非负整数、`invalidIndex` 缺 `invalidCount`、写盘失败 | 静态断言（2026-12-16 核对）：`templateRouteError` 把非 `template-not-found` 异常一律映射 400；`invalidCount` 缺失在路由层直接抛 | 符合（静态） |
+| `template-not-found` | 404 | `src/workset/routes.ts:53`；`src/workset/template-store.ts:285,292,299` | 模板 id 不在当前文件；不可用条目的位置不存在、或 `invalidCount` / `invalidFileIndex` / `invalidReason` 与当前文件对不上 | 静态断言（2026-12-16 核对）：`isTemplateNotFound` 判 `error.code === 'template-not-found'`，映射 404 | 符合（静态） |
 | `ENV_MISMATCH` | 拒绝结果（guard denial，非 HTTP 状态） | `src/workset/guard.ts:39,43`；`denial()` :29-31 | 方案环境与实际 `execution.environment` 不一致 | 测试两条环境 guard 用例 | 符合 |
 | `INSTANCE_MISMATCH` | 拒绝结果（guard denial） | `src/workset/guard.ts:60` | 参数实例标识与方案实例不同 | 测试「instance guard distinguishes…」 | 符合 |
 | `INSTANCE_UNKNOWN` | 拒绝结果（guard denial） | `src/workset/guard.ts:57` | 方案要求实例，参数里缺该 `instanceArg` 字段 | 测试同上；与功能设计第 3 层"提示而非拒绝"的冲突见 3.5 | 偏差（语义口径，见 3.5） |
 | `APPROVAL_DENIED` | （仅识别，不产生） | `src/workset/round.ts:11` | 调用结果 `error.code` 属审批拒绝时派生为 `blocked` | 静态断言：BLOCK_CODES 含该码；本插件 guard 不产出 | 符合（识别侧） |
 | `authentication` | 403 | `node_modules/dsh-plugin-kit/lib/host.js:57` | `connection.admit` 拒绝接入 | 框架级；路由 `auth: 'required'` | 符合（框架行为） |
 | `authorization` | 403 | `node_modules/dsh-plugin-kit/lib/host.js:64,77` | 授权回调返回空/假 | 框架级 | 符合（框架行为） |
-| `method` | 405 | `node_modules/dsh-plugin-kit/lib/host.js:60` | 请求方法不在路由声明列表 | 框架级：五条 GET、一条 POST | 符合（框架行为） |
+| `method` | 405 | `node_modules/dsh-plugin-kit/lib/host.js:60` | 请求方法不在路由声明列表 | 框架级：八条 GET、四条 POST | 符合（框架行为） |
 | `invalid-json` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:71` | 请求体非合法 JSON | 框架级 | 符合（框架行为） |
 | `invalid-input` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:74` | 未过路由 `validate` 谓词（插件侧谓词为 `isObject`） | 框架级；`src/workset/routes.ts:37,68` | 符合（框架行为） |
 | `incomplete-body` | 400 | `node_modules/dsh-plugin-kit/lib/host.js:23` | 请求未完整接收即中断 | 框架级 | 符合（框架行为） |
@@ -193,7 +203,7 @@
 
 | 项 | 代码位置 | 说明 |
 | --- | --- | --- |
-| 只读状态工具 `workset_status` | `src/index.ts:44-48` | 注册一条无参只读工具，返回 `{ status: 'ready', pluginVersion }`；六条路由与设计记录形状均未要求该工具 |
+| 只读状态工具 `workset_status` | `src/index.ts:44-48` | 注册一条无参只读工具，返回 `{ status: 'ready', pluginVersion }`；十二条路由与设计记录形状均未要求该工具 |
 | `RoundView.startedAt` 字段 | `src/workset/round.ts:56,242` | round 级额外带本轮 `startedAt`（相对毫秒或 null）；host-contract 的 `RoundView` 未列该字段 |
 | call 视图 `callId` 字段 | `src/workset/round.ts:16,202` | 每条调用回带 `callId` 供回查日志；host-contract call 字段清单未列（设计 §5.6 允许复制事件编号） |
 | PlanStore 进程内缓存 | `src/workset/plan-store.ts:42-83` | `#plans` Map + `#empty` Set 避免每次工具调用重扫日志；事实来源仍是日志，重启后可重建 |
@@ -209,7 +219,7 @@
 
 | 编号 | 条目 | 状态 | 原因 / 前置条件 | 关联基线 |
 | --- | --- | --- | --- | --- |
-| B1 | 六条路由的真实 HTTP 状态码、认证拦截、错误信封 `requestId` 线上表现；guard 在真实 pipeline 中真的拦截；提示段真的进入 `request/header` | blocked | 本任务明确不装包进 profile、不启动/关闭 DeepSeek Harness、不跑端到端；当前证据仅来自静态代码阅读与 `host.test.mjs` 中构造的假 `execution` 对象（`test/host.test.mjs:15-20`） | — |
+| B1 | 十二条路由的真实 HTTP 状态码、认证拦截、错误信封 `requestId` 线上表现；guard 在真实 pipeline 中真的拦截；提示段真的进入 `request/header` | blocked | 本任务明确不装包进 profile、不启动/关闭 DeepSeek Harness、不跑端到端；当前证据仅来自静态代码阅读与 `host.test.mjs` 中构造的假 `execution` 对象（`test/host.test.mjs:15-20`） | — |
 | B2 | 环境枚举下拉：`ctx.environments.list()` 的 `displayName` 取值与环境可达性置灰 | blocked | alpha.2/alpha.4 宿主无 environments 服务包，也无实例注册表 HTTP 出口；代码固定 `local`（`src/client/plan-page.ts:48`、`src/workset/types.ts:9`）。判受宿主限制，不记插件缺失 | D5 |
 | B3 | 目录/记录页事件订阅：`tools/result` 触发刷新、`tools/change` / `environments/change` 重读目录 | blocked/deferred | 客户端拿不到事件订阅口，宿主侧也未挂事件监听；当前记录页 500ms 轮询仅在本轮未收口且页面可见时跑。待宿主给出客户端/宿主事件通道后再换 | D2 |
 | B4 | 六件平行插件（dsh-database / dsh-remote-exec / dsh-code-search / dsh-tool-search / dsh-api-workbench / dsh-visualization）经 `ctx.worksetEntries.register` 正式注册 | blocked（待对方接入） | 本任务不改六个平行插件的包；未注册前目录靠前缀自动发现，guard 注入集派生为空、实例级核对不生效。建议各插件按 `host-contract.md §5` 声明 `plugin/group/tools/instances/instanceArg/validate` | D4 |
