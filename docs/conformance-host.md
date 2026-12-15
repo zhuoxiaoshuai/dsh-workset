@@ -1,5 +1,7 @@
 # 工作集 · Host（后端）静态符合性对照
 
+> 2026-12-14 起工作集已移除目标/实例概念，本文为当时记录；文中 guard 实例层、INSTANCE_MISMATCH / INSTANCE_UNKNOWN、实例注册表等条目均不代表现行契约。现行契约以 `docs/host-contract.md` 为准。
+
 > 比对对象：仓库 `G:\ai\DSH\dsh-workset` 的宿主侧实现，对照设计口径目录 `G:\ai\DSH\dsh-workset\design-verify`。
 > 最高效力依据：`插件工作集-功能设计-2026-12-06.md` §6、§7；辅以 `插件工作集-前端落地方案-2026-12-06.md` 中与 host 协议/接口相关的条款。`编排插件方案-2026-12-06.md` 已被取代，未引用。
 > 代码侧依据：`docs/host-contract.md`、`src/index.ts`、`src/workset/{routes,guard,header,prompt,round,plan-store,entries,discover,types}.ts`、`test/host.test.mjs`（另引用 `test/plan-page.test.mjs` 中目录合并两条断言）。

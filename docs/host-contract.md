@@ -13,11 +13,13 @@
   "environment": { "id": "local", "displayName": "本机" },
   "injectedTools": ["database_query", "database_catalog"],
   "entries": [
-    { "plugin": "dsh-database", "instance": { "id": "order-test-mysql" }, "hint": "只在订单库查询" }
+    { "plugin": "dsh-database", "hint": "只在订单库查询", "fields": { "tables": ["orders"] }, "recordVisible": true }
   ]
 }
 ```
 
+- 条目（`WorksetPlanEntry`）只认 `plugin` / `hint` / `fields` / `recordVisible`；读取旧记录时其它键（含历史上的 `instance` / `instances`）直接丢弃。
+- `fields` 是插件自定义的业务参数；确认时按当前注册 schema 校验，未知键丢弃。连接、库等范围选择一律由插件用业务字段表达，工作集不设「目标 / 实例」维度。
 - `environment.id` 用保留值 `local` 表示本机；宿主侧对应 `execution.environment === undefined`。
 - `hint` 上限 200 字，超长截断（不是拒绝）。
 - `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只核对这批工具。
@@ -34,6 +36,42 @@
 
 `{ "plan": WorksetPlanData | null, "entries": WorksetEntryDeclaration[] }`。会话不在本进程 → 404 `session-not-found`。
 
+### `POST /plugins/workset/field-options`
+
+现查一个动态字段的选项树。请求体：
+
+```json
+{ "plugin": "dsh-database", "field": "tables" }
+```
+
+成功响应：`{ "options": WorksetFieldOption[] }`；结果写入最近一次快照，供确认校验与提示词路径使用。
+
+| 场景 | 状态码 | 错误码 |
+| --- | --- | --- |
+| 缺 `plugin` / `field` | 400 | `invalid-input` |
+| 插件未注册 | 404 | `PLUGIN_UNKNOWN` |
+| 字段不存在 | 404 | `FIELD_UNKNOWN` |
+| 字段是静态声明 | 400 | `FIELD_STATIC` |
+| provider 抛错 / 超时 / 返回非数组 | 502 | `OPTIONS_UNAVAILABLE` |
+
+### `POST /plugins/workset/field-options/batch`
+
+批量现查多个动态字段的选项树。请求体：
+
+```json
+{ "plugin": "dsh-database", "fields": ["tables", "schemas"] }
+```
+
+成功响应：`{ "options": Record<string, WorksetFieldOption[]>, "errors": Record<string, string> }`。一个字段失败不影响其它字段；失败原因写进 `errors`，成功字段照常写快照。
+
+| 场景 | 状态码 | 错误码 / 文案 |
+| --- | --- | --- |
+| `plugin` 空、`fields` 非法、去重后 > 20 | 400 | `invalid-input` |
+| 插件未注册 | 404 | `PLUGIN_UNKNOWN` |
+| 字段不存在 | 200（进 `errors`） | `该插件没有这个字段。` |
+| 字段是静态声明 | 200（进 `errors`） | `该字段的选项是静态声明的。` |
+| provider 失败 | 200（进 `errors`） | 该字段的错误文案 |
+
 ### `POST /plugins/workset/confirm`
 
 请求体：
@@ -46,15 +84,17 @@
 
 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
 
-### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>]`
+### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>][&since=<seq>]`
 
-记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null }`。
+记录页的数据源，只读派生：`{ "round": RoundView, "latestTurn": number | null, "plan": WorksetPlanData | null }`。
 
-`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
-每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、第二起的 `edgeLabel`。
+`RoundView`：`turn`、`open`、`originEpoch`（本轮起点的 epoch ms，相对时间加上它才是绝对时间）、`durationMs`、`steps[]`、`totals`、`lastSeq`（本轮最后一条事件的 seq，页面拿它当轮询游标）、`changes?`（`{ "seq": number }`，本轮最后一条 `workspace/changes` 事件的序号；文件清单不塞进轮次列表，由页面再取宿主汇总）。
+每个 step 有 `index`、`status`（`done | running | has-failed | has-blocked | interrupted`）、`startedAt`、`durationMs`、`calls[]`、`lastSeq`（本步最后一条事件的 seq）、第二起的 `edgeLabel`。
 每个 call 有 `seq`、`tool`、`status`（`success | failed | blocked | running | interrupted`）、`startedAt`、`durationMs`、`blockCode?`、`argsRaw?`（≤4096 字符）、`failure?`（错误名与 reason）。
 
-派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`；`blockCode` 只认 `ENV_MISMATCH | INSTANCE_MISMATCH | INSTANCE_UNKNOWN | APPROVAL_DENIED`。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
+增量拉取：带 `since` 时只回传 `lastSeq > since` 的步骤，外加紧随其后的那一步（箭头上的「N 条结果」由前一步派生），并附 `"delta": { "since": number, "replaced": number[] }`。`round` 的轮次级字段（`totals` / `open` / `durationMs` / `changes` / `endReason`）始终是整轮的当前值，页面按 `replaced` 原地替换步骤，其余步骤保持原对象引用。`since` 必须是非负整数，否则 400 `invalid-since`。换轮次或收口状态翻转时页面会退回整轮重取，不做增量合并。
+
+派生规则：`tool/call` 与 `tool/result` 按 `callId` 配对；没结果时只有该步已收口才判 `interrupted`，否则 `running`；`blockCode` 命中 `src/workset/round.ts` `BLOCK_CODES` 内的码（环境/参数核对拒绝码与审批拒绝码；历史日志里的 `INSTANCE_MISMATCH` / `INSTANCE_UNKNOWN` 仅作旧码识别，当前 guard 不再产生）。缺 `turn` 取日志里最大轮次。`turn` 非整数 → 400 `invalid-turn`。
 
 步骤状态按 `running > has-failed > has-blocked > interrupted > done` 取最高优先。
 
@@ -87,10 +127,9 @@
 | 层 | 条件 | `info.code` |
 | --- | --- | --- |
 | 环境 | 方案 env 与实际执行环境不一致 | `ENV_MISMATCH` |
-| 实例 | 参数里的实例标识与方案不同 | `INSTANCE_MISMATCH` |
-| 未声明 | 方案要求实例，但参数里根本没有该字段 | `INSTANCE_UNKNOWN` |
+| 业务参数 | 声明了 `arg` 的业务字段，方案确认值与调用参数不一致 | `PARAM_MISMATCH` |
 
-拒绝理由同时写进 `reason` 与 `info.reason`，视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
+guard 不再设实例 / 目标核对层；调用方没带该参数时不拦。拒绝理由同时写进 `reason` 与 `info.reason`，视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
 
 ## 5. 选项提供方接缝
 
@@ -101,9 +140,17 @@ const dispose = ctx.worksetEntries.register({
   plugin: 'dsh-database',
   group: '数据',
   tools: ['database_query', 'database_catalog'],
-  instances: [{ id: 'order-test-mysql', label: '订单库' }],
-  instanceArg: 'connection',
+  fields: [
+    {
+      key: 'tables',
+      label: '数据表',
+      type: 'tree-multi-select',
+      options: async context => [...],
+    },
+  ],
 })
 ```
 
-`plugin` 重复注册会抛错；返回的 disposer 注销该条。未注册的插件不出现，功能照常。
+注册声明字段为 `plugin` / `group` / `label?` / `category?` / `order?` / `tools` / `groups?` / `fields?` / `validate?`。工作集不预设「目标 / 实例」维度：需要选连接、选库，插件就用业务字段（如树选择字段）表达，动态选项的范围由插件自己的字段值决定。
+
+同一 `plugin` 重复注册视为刷新声明（字段变化随之替换）；返回的 disposer 注销该条。未注册的插件不出现，功能照常。

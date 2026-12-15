@@ -1,5 +1,7 @@
 # 工作集插件改造方案（Option 2：可落地 + 低回归优先）
 
+> 2026-12-14 起工作集已移除目标/实例概念，本文为当时记录；文中实例核对、实例选项等表述不代表现行契约。
+
 - 基线：commit `fedf866`，33 个测试全绿；`npm run check` = `typecheck` + `node --test` + `build`（末尾 `DSH spec conformance OK`）。
 - 输入：`docs/conformance-frontend.md`（176 条）、`docs/conformance-host.md`（225 行）、`design-verify/` 五份设计文档、`src/`。
 - 取舍标准：只做"改完能静态验证、且不推翻现有 33 个测试与两页主要行为"的项；小步、单点、可独立提交与独立回退；设计写了但宿主能力不支持的项，只在文档与提示文案层做最小降级，不伪造能力。

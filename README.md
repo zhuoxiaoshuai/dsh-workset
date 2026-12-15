@@ -1,6 +1,6 @@
 # 工作集（dsh-workset）
 
-DSH 的「工作集」插件：把一次任务要用的插件、实例、环境和决策提示先确认成方案，再让执行记录按方案回看。
+DSH 的「工作集」插件：把一次任务要用的插件、环境、业务参数和决策提示先确认成方案，再让执行记录按方案回看。
 
 由 `dsh-plugin-kit 0.3.1` 的 `full` 预设生成（右侧栏页 + 宿主工具服务双面单包，`pluginKit.kind: custom`，两页：`plan` / `record`）。
 
@@ -10,7 +10,7 @@ DSH 的「工作集」插件：把一次任务要用的插件、实例、环境�
 
 - **方案记录**：`plugin:workset/plan` 写入会话日志，读取从日志重建（`src/workset/plan-store.ts`）
 - **系统提示词段**：`plugin:workset`，order 190，只在确认后出现（`src/workset/prompt.ts`）
-- **一致性 guard**：环境 / 实例 / 未声明三层，拒绝带 `ENV_MISMATCH`、`INSTANCE_MISMATCH`、`INSTANCE_UNKNOWN`（`src/workset/guard.ts`）
+- **一致性 guard**：环境 / 业务参数两层核对，拒绝带 `ENV_MISMATCH`、`PARAM_MISMATCH`（`src/workset/guard.ts`）
 - **页面读写路由**：`/plugins/workset/catalog|state|confirm|rounds|round|header`（`src/workset/routes.ts`）
 - **记录页数据派生**：一轮的步骤与调用从日志重算（`src/workset/round.ts`）；请求头只给字段名与字节数（`src/workset/header.ts`）
 - **选项提供方接缝**：`ctx.worksetEntries.register(...)`

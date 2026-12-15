@@ -1,5 +1,7 @@
 # 工作集插件符合性改造 · 合稿（R-01 … R-10）
 
+> 2026-12-14 起工作集已移除目标/实例概念，本文为当时记录；文中 INSTANCE_UNKNOWN、实例参数、实例失效等表述不代表现行契约。
+
 > 基线：HEAD 含 commit `fedf866`，33 个既有测试全绿（host 18、plan-selection 5、plan-page 3、ui-render 6、client 1）。
 > `npm run check` = `typecheck` + `node --test test/*.test.mjs` + `build`，末尾打印 `DSH spec conformance OK`。
 > 本文件由 `plan-option-1.md`（方案一，P0 6 / P1 18 / P2 23）与 `plan-option-2.md`（方案二，P1 12 / P2 17）合并裁决而成；裁决口径以协调方 C1–C10 为准，本文不重新裁决。
