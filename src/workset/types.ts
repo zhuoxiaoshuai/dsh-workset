@@ -5,7 +5,7 @@
  * 或者是 V3→V4 迁移改名进来的未知事件。这里只保留认识的字段，遇到不认识的就丢弃。
  */
 
-/** 本地环境在方案里用这个保留 id 表示；宿主侧对应 `execution.environment === undefined`。 */
+/** 本地环境在方案里用这个保留 id 表示；宿主侧对应 `execution.host === undefined`。 */
 export const LOCAL_ENVIRONMENT_ID = 'local'
 
 /** 决策提示的上限，超出截断而不是拒绝。 */

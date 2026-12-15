@@ -309,14 +309,13 @@ export class TemplateStore {
 
   #mutate(session: Session, projectKey: string, change: (book: TemplateBook) => TemplateBook): TemplateList {
     const paths = templatePathFor(projectKey, this.#home)
+    // 选路只由 `canWriteProject` 决定，与 `list` 同一判据：项目目录判定可写就只写项目目录，
+    // 写失败直接抛出（route 回 400），不再静默落到用户目录——否则下一次 `list` 仍读项目文件，
+    // 表现为「保存成功但刷新后模板消失」。
     if (paths.project !== null && canWriteProject(paths.project)) {
-      try {
-        const book = change(this.#read(paths.project, projectKey))
-        writeAtomic(paths.project, book)
-        return { projectKey, storage: 'project', templates: book.templates }
-      } catch {
-        // 项目根写入失败（只读盘、权限变化）时落到用户目录。
-      }
+      const book = change(this.#read(paths.project, projectKey))
+      writeAtomic(paths.project, book)
+      return { projectKey, storage: 'project', templates: book.templates }
     }
     const userPath = paths.user
     const book = change(this.#read(userPath, projectKey))

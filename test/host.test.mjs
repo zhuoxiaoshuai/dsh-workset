@@ -14,12 +14,12 @@ import { isSamePlan, normalizeHint, parsePlanData } from '../src/workset/types.t
 
 const SESSION = 'session-1'
 
-/** 只实现 guard 读到的字段；宿主真实执行对象由 pipeline 构造。 */
-const execution = (name, args, environment) => ({
+/** 只实现 guard 读到的字段；宿主真实执行对象由 pipeline 构造（`host` 缺省即本机）。 */
+const execution = (name, args, host) => ({
   name,
   arguments: args,
   agent: { session: { id: SESSION } },
-  ...(environment === undefined ? {} : { environment: { id: environment } }),
+  ...(host === undefined ? {} : { host: { id: host } }),
 })
 
 const localPlan = (over = {}) => ({

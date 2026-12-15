@@ -10,14 +10,13 @@ import { instancesFor, LOCAL_ENVIRONMENT_ID, type WorksetPlanData } from './type
 
 const GUARD_NAME = 'workset'
 
-/** 0.2.3-alpha.2 的 ToolExecution 还没有 `environment`；alpha.4 起才有。按结构读取，旧线上等于"本机"。 */
-interface EnvironmentCarrier {
-  readonly environment?: { readonly id: unknown }
-}
-
+/**
+ * 宿主的 `ToolExecution` 只有 `host?: ToolHostTarget`（`{ id, cwd? }`），没有 `environment`；
+ * 没有 `host` 就等于本机。这里把 `host.id` 当作实际环境 id，与方案里的 `environment.id` 对齐。
+ */
 function environmentOf(execution: Readonly<ToolExecution>): string | undefined {
-  const target = (execution as Readonly<ToolExecution> & EnvironmentCarrier).environment
-  return target === undefined ? undefined : String(target.id)
+  const host = execution.host
+  return host === undefined ? undefined : String(host.id)
 }
 
 interface GuardOptions {
@@ -36,7 +35,7 @@ function environmentDenial(plan: WorksetPlanData, execution: Readonly<ToolExecut
   const actual = environmentOf(execution)
   if (planned === LOCAL_ENVIRONMENT_ID) {
     if (actual === undefined) return undefined
-    return denial('ENV_MISMATCH', `工作集方案要求在本机执行，但这次调用被绑定到环境「${actual}」。请切回本机，或重新确认方案。`)
+    return denial('ENV_MISMATCH', `工作集方案要求在本机执行，但这次调用落在主机「${actual}」。请切回本机，或重新确认方案。`)
   }
   if (actual === planned) return undefined
   const label = plan.environment.displayName ?? planned
