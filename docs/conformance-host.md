@@ -65,7 +65,7 @@
 | host-contract.md §2：`injectedTools` 省略或空数组时，从已登记入口的工具集合派生 | `src/workset/routes.ts:45,49`；`src/workset/entries.ts:83-91` | 测试 `host.test.mjs`「confirmation derives injected tools from registered entries and takes the next revision」：空 `injectedTools` 派生出 `['database_query','database_catalog']` | 符合（静态） | 派生只查 `WorksetEntries` 注册表；自动发现（D4）插件不在注册表内，其工具不会进派生集，见 §3 与 §9 B4 |
 | host-contract.md §2：返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1 | `src/workset/routes.ts:148-150`；`src/workset/plan-store.ts:66-68` | 测试同上：返回 `plan.revision === 2`；`nextRevision = (read?.revision ?? 0) + 1` | 符合 | 无 |
 | host-contract.md §2 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404) | `src/workset/routes.ts:57,59,144,146` | 静态断言：`parseConfirmInput` 返回 `undefined` → 400 `invalid-plan`（:144）；`sessionById` 缺参 400、缺失 404 | 符合（静态映射）；线上状态码 blocked，见 §9 B1 | 校验顺序：先 `invalid-plan` 后 `session-id-required`（body 结构非法时不回读 sessionId） |
-| 功能设计 §4.7 行 154：记录写入失败 → 回滚到未确认态并提示，不进入执行 | `src/workset/plan-store.ts:53-58`；`src/workset/routes.ts:148-150` | 静态断言：`appendPluginRecord` 失败不改日志（dsh-session 注释"a rejected record does not change the log"）；host 路由未捕获写异常，异常上浮到 kit 落 500；页面态回滚在客户端 | 偏差 | 服务端无半成品记录；但"回滚未确认态"属客户端页面态职责，host 侧不提供回滚接口 |
+| 功能设计 §4.7 行 154：记录写入失败 → 回滚到未确认态并提示，不进入执行 | `src/workset/plan-store.ts:67-72`；`src/workset/plugin-record.ts:40-42`；`src/workset/routes.ts:148-150` | 静态断言：`appendPluginRecord` 失败不改日志（`dsh-session-store` 注释"a rejected record does not change the log"）；host 路由未捕获写异常，异常上浮到 kit 落 500；页面态回滚在客户端 | 偏差 | 服务端无半成品记录；但"回滚未确认态"属客户端页面态职责，host 侧不提供回滚接口 |
 
 ---
 
@@ -73,7 +73,7 @@
 
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
-| 功能设计 §6.2 行 279-280：`type: "plugin:workset/plan"`、`ignorable: true` | `src/workset/types.ts:15`；`src/workset/plan-store.ts:54`；`node_modules/@deepseek-ai/dsh-session/src/index.ts:640` | 静态断言：`PLAN_RECORD_TYPE = 'plugin:workset/plan'`；`appendPluginRecord` 提交信封固定 `ignorable: true`（session 包内部），插件代码无需也无法改写该标志 | 符合 | 记录随日志持久化，未知事件可被旧读取方忽略 |
+| 功能设计 §6.2 行 279-280：`type: "plugin:workset/plan"`、`ignorable: true` | `src/workset/types.ts:15`；`src/workset/plugin-record.ts:19-23,35-36,40-42`；`node_modules/@deepseek-ai/dsh-session-store/src/index.ts:438-451` | 静态断言：`PLAN_RECORD_TYPE = 'plugin:workset/plan'`；0.3 起写入走 `dsh-session-store` 的 `appendPluginRecord`，提交信封固定 `ignorable: true`（store 内部），插件代码无需也无法改写；读取按 `ignorable === true` + `plugin:` 语法判定，老日志同规则 | 符合 | 记录随日志持久化，未知事件可被旧读取方忽略 |
 | 功能设计 §6.2 行 282：`data.revision` 为整数修订号 | `src/workset/types.ts:35,83-84` | 测试 `host.test.mjs`「plan data is validated on read」：`revision: 0` 被丢弃；校验 `Number.isSafeInteger(revision) && revision >= 1` | 符合 | 非整数、0、负数、不安全整数的旧记录按非法丢弃 |
 | 功能设计 §6.2 行 283：`environment: { id, displayName }` | `src/workset/types.ts:17-20,59-64` | 静态断言：`id` 非空字符串必填；`displayName` 可空，存在则 trim；未知字段丢弃 | 符合 | `displayName` 在记录形状里是可选字段，设计示例为必填展示值 |
 | 功能设计 §6.2 行 285：`entries[]` 含 `plugin / instance{id} / readOnly / hint` | `src/workset/types.ts:22-32,67-78` | 测试同上：未知字段 `unknown: true` 被丢弃，归一化后仅剩 `plugin`；`instance`、`readOnly`、`hint` 均可选 | 符合 | 条目缺 `plugin` 整条不可用（:68） |

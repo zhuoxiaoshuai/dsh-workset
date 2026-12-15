@@ -4,14 +4,9 @@
  * 进程内的 Map 只是读取加速：首次读某会话时全量扫描日志，按 `revision` 最大取值，
  * 并列取日志靠后者；之后由本进程的确认写入维护。记录本身随日志持久化，重启后依然能重建。
  */
-import { appendPluginRecord, pluginRecordOf, type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { readPlanRecord, writePlanRecord } from './plugin-record.ts'
 import { PLAN_RECORD_TYPE, parsePlanData, type WorksetPlanData } from './types.ts'
-
-declare module '@deepseek-ai/dsh-session/types' {
-  interface PluginRecordMap {
-    'plugin:workset/plan': WorksetPlanData
-  }
-}
 
 /**
  * 取 `seq` 时点生效的方案：只读该事件之前（含）的方案记录，按 revision 最大者生效；
@@ -23,7 +18,7 @@ export function planAt(session: Session, seq: number): { readonly plan: WorksetP
   let bestSeq = -1
   for (const event of session.snapshotEvents()) {
     if (event.seq > seq) continue
-    const record = pluginRecordOf(event)
+    const record = readPlanRecord(event)
     if (record === undefined || record.type !== PLAN_RECORD_TYPE) continue
     const plan = parsePlanData(record.data)
     if (plan === undefined) continue
@@ -70,7 +65,7 @@ export class PlanStore {
   }
 
   write(session: Session, plan: WorksetPlanData): number {
-    const seq = appendPluginRecord(session, PLAN_RECORD_TYPE, plan)
+    const seq = writePlanRecord(session, plan)
     this.#plans.set(String(session.id), plan)
     this.#empty.delete(String(session.id))
     return seq
