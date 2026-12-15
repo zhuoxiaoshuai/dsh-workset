@@ -4,6 +4,8 @@ DSH 的「工作集」插件：把一次任务要用的插件、实例、环境�
 
 由 `dsh-plugin-kit` 的 `full` 预设生成（右侧栏页 + 宿主工具服务双面单包，`pluginKit.kind: custom`，两页：`plan` / `record`）；当前以 vendored `dsh-plugin-kit 0.4.0` 构建，包清单按 `pluginKit.checks: "baseline"` 校验。
 
+运行要求：DSH 宿主 `>=0.2.3-alpha.1 <0.3.0`，Node `^24.22.3 || >=26.13.1`（与 kit 0.4.0 一致）。下限来自实测：0.2.2-rc.x 的 `AssembleContext` 没有 `session`、`PromptSection` 没有 `retirement`，类型检查直接失败，运行期方案提示词段会静默失效；0.2.3-alpha.1 起两处都在。
+
 ## 当前进度
 
 宿主侧（后台）已完成：
