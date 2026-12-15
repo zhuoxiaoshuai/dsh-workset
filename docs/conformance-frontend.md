@@ -1,5 +1,8 @@
 # 插件工作集 · 前端（Client）维度静态符合性比对
 
+> 2026-12-16 口径更新：「确认失败回滚草稿、失败清空 undo」已不适用——确认失败现为保留 `draft` 与 `history`、不回滚 `committed`；以此为准的是当前代码与 `docs/ui-conformance.md`，本报告 §0.1、§4、§8 等处的回滚表述均为 2026-12-06 审计快照原文，保留不改。
+> 当时引用的旧测试名 `confirmOutcome maps success and error states` 现名 `confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入`。
+
 - 比对基准：设计唯一口径目录 `G:\ai\DSH\workset-design-verify`（视觉规范 / 体验规范 / 前端落地方案 / 功能设计，均为 2026-12-06 版）。`编排插件方案-2026-12-06.md` 已被取代，本报告未引用。
 - 代码范围：`src/client/` 全目录；测试 `test/ui-render.test.mjs`、`test/plan-page.test.mjs`、`test/plan-selection.test.mjs`、`test/client.test.mjs`。
 - 比对方式：静态读码 + 静态断言（`renderToStaticMarkup` 测试）。未装机、未跑端到端、未压测；实机视觉、拖放手感、帧时间一律标 `blocked`；`<720px` 移动端条目一律 `deferred`，不判偏差。

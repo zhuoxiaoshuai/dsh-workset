@@ -148,7 +148,7 @@
   - `预览前后提交带统计字符串不变`；
   - `统计只由 draft 推导，预览插件不计入工具数`。
 
-**关联本轮修复**：R-03（`c3be0ac`）预览态恒只读、confirmed 可编辑进 revising；R-04（`5043447`）确认失败回滚草稿；R-06（`466f7bc`）占位块恒留一个。
+**关联本轮修复**：R-03（`c3be0ac`）预览态恒只读、confirmed 可编辑进 revising；R-04（`5043447`）确认失败保留草稿（2026-12-16 起不再回滚 committed，`undo` 历史一并保留）；R-06（`466f7bc`）占位块恒留一个。
 
 **已知风险**：拖拽无键盘等价物（D-KEYBOARD-DND；FE §10.6）。Enter/Space 仅预览 / 选中，纯键盘用户不能加入插件；是否补键盘加入路径（如回车拖起 / 放置模式）待主理人裁决。
 
@@ -163,7 +163,7 @@
 | R-01 | `605d144` | `fix(theme): 补齐 radius-sm 圆角 token 并移除四处状态色文字用法`：`HOST_TOKEN` 补 `radiusSm`；rev chip 圆角切 token；失效目录行 / Select 错误文案 / ParamBlock 解析失败文案 / 超限计数四处去掉 `stateError` 文字色 | `themeVars exposes radiusSm mapped to host token`；`error copy does not use state-error as text color` | FE §1 L48、L50、L56；旧表 §1 行 1 / 行 3 |
 | R-02 | `c943a86` | `style(plan): 预设页三栏补 20px 间距与 24px 主体内边距`：grid `gap = colGap(20)`，主体 `padding = gutter(24)`；列宽固定像素不变 | `plan page grid declares 20px column gap and 24px body padding` | FE §2 L69、L70；记录页栅格同批项留 backlog（FE §2 L76） |
 | R-03 | `c3be0ac` | `fix(plan): 解除 confirmed 写冻结并将撤销历史改为 state 派生`：移除五处 `frozen` 早退；历史栈 `useRef` → `useState`；抽 `isDirty` / `derivePlanState` / `canUndo` / `nextHistoryOnCommit` / `nextHistoryOnUndo` | `history state derives undo availability`；`inspector stays editable in confirmed state`；`dirty draft derives revising` | FE §4 L119、L120 |
-| R-04 | `5043447` | `fix(plan): 确认失败回滚草稿并补 alert 播报与修订号成功文案`：submit 包 `try/catch`；失败回滚 committed、清历史、`role="alert"`；成功文案「已确认，修订号 N」；抽 `confirmOutcome` 纯函数 | `confirmOutcome maps success and error states` | FE §4 L130、§8 L242 |
+| R-04 | `5043447` | `fix(plan): 确认失败回滚草稿并补 alert 播报与修订号成功文案`：submit 包 `try/catch`；**2026-12-16 起失败分支改为保留 draft 与 `undo` 历史、不回滚 committed**（Host 400 `target-invalid` 早拒后需原地补选目标），`role="alert"`；成功文案「已确认，修订号 N」；抽 `confirmOutcome` 纯函数 | `confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入` | FE §4 L130、§8 L242 |
 | R-05 | `a69c8a3` | `feat(workset): 确认同方案短路返回，不重复落记录、不递增修订号`：`isSamePlan` 纯函数；`confirmPlan` 先 `read` 再比对，相同方案直接返回既有 plan | `isSamePlan normalizes entries and ignores tool order`；`confirm with an unchanged plan reuses the existing revision` | HOST §6 L156 |
 | R-06 | `466f7bc` | `fix(plan): 画布占位块恒留一个，草稿非空时不消失`：移除空草稿条件；占位块位置为第 n+1 格 | `placeholder block renders even when draft is non-empty` | FE §3 L103 |
 | R-07 | `4032924` | `fix(workset): 生效方案按修订号最大取值，并列取日志靠后者`：`latestPlan` 全量扫描按 `revision` 取最大，并列取后出现者；坏记录丢弃不参与比较 | `latest plan wins by revision, not by log tail` | HOST §2 L82 |

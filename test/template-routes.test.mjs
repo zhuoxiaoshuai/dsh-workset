@@ -254,6 +254,36 @@ test('删除不可用模板：缺省 invalidIndex 仍按 id 删（退路未变�
   } finally { cleanup() }
 })
 
+test('删除不可用模板：带 invalidIndex 却缺 invalidCount 回 400 template-invalid，不写盘', async () => {
+  const { root, session, templates, call, cleanup } = fixture()
+  try {
+    const path = join(root, '.dsh', 'workset', 'templates.json')
+    mkdirSync(join(root, '.dsh', 'workset'), { recursive: true })
+    writeFileSync(path, `${JSON.stringify({
+      version: 1,
+      projectKey: templates.projectKey(session),
+      templates: [
+        { id: 'tpl_ok', name: '好模板', createdAt: 1, updatedAt: 1, snapshot: SNAPSHOT },
+        { id: 'tpl_broken', name: null, createdAt: 1, updatedAt: 1, snapshot: SNAPSHOT },
+      ],
+    }, null, 2)}\n`, 'utf8')
+    const before = readFileSync(path, 'utf8')
+
+    // 老 bundle 只传 invalidIndex（也许还带了辅助比对的 index/reason），缺总数就不能按位置删。
+    const response = await call('/plugins/workset/templates/delete', {
+      sessionId: SESSION,
+      invalidIndex: 0,
+      invalidFileIndex: 1,
+      invalidReason: '模板条目缺少 id 或名称。',
+    })
+    assert.equal(response.status, 400)
+    assert.equal(response.body.error.code, 'template-invalid')
+    assert.match(response.body.error.message, /invalidCount/)
+    assert.equal(readFileSync(path, 'utf8'), before, '缺伴生字段时不得写盘')
+    assert.equal(templates.list(session).invalid.length, 1)
+  } finally { cleanup() }
+})
+
 test('删除不可用模板：比对位置类型不合法回 400 template-invalid，不写盘', async () => {
   const { session, templates, call, cleanup } = fixture()
   try {
@@ -262,6 +292,7 @@ test('删除不可用模板：比对位置类型不合法回 400 template-invali
       sessionId: SESSION,
       invalidIndex: 0,
       invalidFileIndex: '1',
+      invalidCount: 1,
     })
     assert.equal(response.status, 400)
     assert.equal(response.body.error.code, 'template-invalid')
@@ -284,12 +315,12 @@ test('删除不可用模板：按 invalid 位置删，回包与磁盘同步；�
       ],
     }, null, 2)}\n`, 'utf8')
 
-    const removed = await call('/plugins/workset/templates/delete', { sessionId: SESSION, invalidIndex: 0 })
+    const removed = await call('/plugins/workset/templates/delete', { sessionId: SESSION, invalidIndex: 0, invalidCount: 1 })
     assert.equal(removed.status, 200)
     assert.deepEqual(removed.body.templates.map(template => template.id), ['tpl_ok'])
     assert.deepEqual(removed.body.invalid, [])
 
-    const missing = await call('/plugins/workset/templates/delete', { sessionId: SESSION, invalidIndex: 0 })
+    const missing = await call('/plugins/workset/templates/delete', { sessionId: SESSION, invalidIndex: 0, invalidCount: 0 })
     assert.equal(missing.status, 404)
     assert.equal(missing.body.error.code, 'template-not-found')
     assert.deepEqual(templates.list(session).templates.map(template => template.id), ['tpl_ok'])

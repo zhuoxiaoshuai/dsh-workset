@@ -302,15 +302,18 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
     handle: ({ authorized }): TemplateList => {
       try {
         // 坏条目没有 id，页面按它在 `invalid[]` 里的位置删；两者互斥，同时给了 `invalidIndex` 就按位置删。
-        // `invalidFileIndex` / `invalidReason` / `invalidCount` 是请求方读到的那个坏条目，只用于一致性比对：
-        // 位置过期时 Host 回 404，不会删到另一条坏条目。
-        return authorized.body.invalidIndex === undefined
-          ? deps.templates.remove(authorized.session, authorized.body.id)
-          : deps.templates.removeInvalid(authorized.session, authorized.body.invalidIndex, {
-              index: authorized.body.invalidFileIndex,
-              reason: authorized.body.invalidReason,
-              count: authorized.body.invalidCount,
-            })
+        // `invalidCount` 是 `invalidIndex` 的**伴生必填**：只有总数能区分「同一条」和「删掉一条后顶格上来的另一条」，
+        // 缺了它按位置删就等于纯位置删（删错坏条目的老口子），所以一律 400 且不写盘。
+        // `invalidFileIndex` / `invalidReason` 仍是可选的辅助比对，位置过期时同样回 404。
+        if (authorized.body.invalidIndex === undefined) return deps.templates.remove(authorized.session, authorized.body.id)
+        if (authorized.body.invalidCount === undefined) {
+          throw new RouteError(400, 'template-invalid', '按位置删除不可用模板时必须同时传 invalidCount（读取到的不可用条目总数）。')
+        }
+        return deps.templates.removeInvalid(authorized.session, authorized.body.invalidIndex, {
+          index: authorized.body.invalidFileIndex,
+          reason: authorized.body.invalidReason,
+          count: authorized.body.invalidCount,
+        })
       } catch (error) {
         throw templateRouteError(error)
       }

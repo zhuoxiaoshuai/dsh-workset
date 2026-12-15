@@ -78,19 +78,19 @@
   - 静态渲染：SSR 首帧 history 空，撤销按钮 `disabled=true`；preview 下控件 `disabled` 保留。
 - **回退**：revert 本 commit；frozen 早退与 ref 历史还原。
 
-### R-04（C4）确认失败处理：catch 回滚草稿 + alert 播报 + 成功文案带修订号
+### R-04（C4）确认失败处理：catch 保留草稿 + alert 播报 + 成功文案带修订号
 
 - **合并来源**：方案一 P0-4（F-21 / M-23）；方案二 J-05。
-- **设计依据**：功能 §4.7 L154（记录写入失败：回滚到未确认态并提示，不进入执行）；体验 §7.1 成功提示「已确认，修订号 N」+ `role=status` 即时播报；FE §4 L130、§8 L242。
-- **问题一句话**：`submit()` 仅 `try/finally` 无 `catch`；失败时草稿不回滚、无 `role=alert` 播报；成功文案现为「已确认，可从右上角…」，与设计不符。
+- **设计依据**：功能 §4.7 L154（记录写入失败：回滚到未确认态并提示，不进入执行）；体验 §7.1 成功提示「已确认，修订号 N」+ `role=status` 即时播报；FE §4 L130、§8 L242。**2026-12-16 口径更新**：失败分支不回滚，改为保留草稿与撤销历史，理由见改法 1。
+- **问题一句话**：`submit()` 仅 `try/finally` 无 `catch`；失败时无 `role=alert` 播报、草稿与撤销历史状态不可预期；成功文案现为「已确认，可从右上角…」，与设计不符。
 - **改法（文件 + 函数粒度）**：
-  1. `src/client/plan-page.ts` `submit` 包 `try/catch`：`catch` 内 `setSaving(false)`、draft 回滚到 `committed`、历史栈清空、`setNotice` 失败文案（`role="alert"`，可读屏）；不改变已确认记录，不进入执行态。
+  1. `src/client/plan-page.ts` `submit` 包 `try/catch`：`catch` 内 `setSaving(false)`、保留 `draft` 与撤销历史（**不回滚到 `committed`、不清空 history**）、`setNotice` 失败文案（`role="alert"`，可读屏）；不改变已确认记录，不进入执行态。失败保留草稿是 2026-12-16 的取舍：Host 早拒（400 `target-invalid` / `PARAM_MISMATCH`）要求用户「回到预设页为该插件选目标」，回滚会把刚应用出来的内容连同 undo 一起丢弃，而提示语描述的补救动作在原地已经做不到。
   2. 成功后文案改为 `已确认，修订号 ${plan.revision}`（取返回 `plan.revision`），写入底栏 `role=status` 播报区；失败走 `role=alert`。
   3. 抽纯函数 `confirmOutcome(state, result | error): { draft, history, notice, noticeRole }` 到 `plan-selection.ts`（或同文件纯函数模块），页面只做接线。
 - **改动面**：`plan-page.ts` 提交路径 + 一个纯函数；不改 host 路由。
-- **回归风险**：中。`plan-page.test.mjs` 骨架断言「确认并开始」首帧存在；成功路径跳转 record 的行为不变，只改文案与修订号拼接；回滚后 UI 须与后端一致（host `append` 失败不产生半成品日志记录，见 HOST §1 L68）。
+- **回归风险**：中。`plan-page.test.mjs` 骨架断言「确认并开始」首帧存在；成功路径跳转 record 的行为不变，只改文案与修订号拼接；失败后草稿留在原地、后端不产生半成品记录（host `append` 失败不写日志，见 HOST §1 L68），二者的一致性只取决于「是否写入」，不再有「UI 被打回」这一层。
 - **可验证断言**：
-  - 新测试 `confirmOutcome maps success and error states`：成功 `plan.revision === 2` → 文案含「修订 2」、role `status`、草稿保持；失败 `error.message === '网络错误'` → 草稿 = committed、历史清空、notice 含「网络错误」、role `alert`。
+  - 新测试 `confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入`：成功 `plan.revision === 2` → 文案含「修订 2」、role `status`、草稿保持；失败 `error.message === '网络错误'` → 草稿仍等于传参 `draft`（不等于 `committed`）、历史仍等于传参 `history`、notice 含「网络错误」、role `alert`。
   - 静态渲染：成功文案含「已确认，修订号」；失败节点 `role="alert"`。
 - **回退**：revert 本 commit；提交路径还原 `try/finally`。
 
@@ -340,7 +340,7 @@
 | C1 | R-01 | `fix(theme): 补齐 radius-sm 圆角 token 并移除四处状态色文字用法` | theme.ts 补 radiusSm；plan-page chip 圆角切 token；四处文字色收敛 | 2（theme token、文字色 markup） | 35 |
 | C2 | R-02 | `style(plan): 预设页三栏补 20px 间距与 24px 主体内边距` | 预设页 grid gap + 主体 padding；列宽固定像素不变 | 1（栅格 markup） | 36 |
 | C3 | R-03 | `fix(plan): 解除 confirmed 写冻结并将撤销历史改为 state 派生` | 解冻五处早退；历史栈 ref → state；plan-selection 抽 5 个纯函数 | 3（历史栈、inspectorFrozen、dirty/state 推导） | 39 |
-| C4 | R-04 | `fix(plan): 确认失败回滚草稿并补 alert 播报与修订号成功文案` | submit catch / 回滚 / alert；成功文案带修订号；`confirmOutcome` 纯函数 | 1（outcome 分支） | 40 |
+| C4 | R-04 | `fix(plan): 确认失败回滚草稿并补 alert 播报与修订号成功文案` | submit catch / 保留草稿与撤销历史（2026-12-16 起不回滚）/ alert；成功文案带修订号；`confirmOutcome` 纯函数 | 1（outcome 分支） | 40 |
 | C5 | R-05 | `feat(workset): 确认同方案短路返回，不重复落记录、不递增修订号` | `isSamePlan` 纯函数；confirmPlan 幂等比对 + `read` 依赖 | 2（判等纯函数、二次提交不追加） | 42 |
 | C6 | R-06 | `fix(plan): 画布占位块恒留一个，草稿非空时不消失` | 移除空草稿条件；占位块坐标为第 n+1 格 | 1（非空草稿仍含占位块） | 43 |
 | C7 | R-07 | `fix(workset): 生效方案按修订号最大取值，并列取日志靠后者` | `latestPlan` 改全量扫描取 revision 最大 | 1（最大口径 / 并列 / 坏记录） | 44 |
@@ -350,7 +350,7 @@
 
 **顺序约束**：
 - C5（幂等）依赖 C7（最大口径）先落地：读回既有方案的口径必须是「revision 最大者」，否则短路比对可能拿到老方案。
-- C3 在 C4 之前：解冻后撤销历史才会被走到；失败回滚路径不影响前面已落地的成功路径。
+- C3 在 C4 之前：解冻后撤销历史才会被走到；失败分支保留草稿与撤销历史的路径不影响前面已落地的成功路径。
 - C9 的方向键只移动焦点不切激活，避免误触发请求头懒加载；C10 链接为静态 `<a>`，不挂事件。
 - 每步只动本 commit 声明的文件，避免跨模块混杂导致回退粒度过大。
 
@@ -365,7 +365,7 @@
 | R-01 | `themeVars exposes radiusSm mapped to host token` 通过；`error copy does not use state-error as text color` 通过；源码四处无 `color: token.stateError` 文字赋值。 |
 | R-02 | `plan page grid declares 20px column gap and 24px body padding` 通过：gap 20、列宽 `215px minmax(0, 1fr) 357px`、主体 padding 24px 在位。 |
 | R-03 | `history state derives undo availability`、`inspector stays editable in confirmed state`、`dirty draft derives revising` 三条通过；预览态 `disabled` 保留；既有 `plan-selection.test.mjs` 5 条不改语义。 |
-| R-04 | `confirmOutcome maps success and error states` 通过：成功文案含修订号、role `status`；失败草稿回滚 committed、历史清空、role `alert`。 |
+| R-04 | `confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入` 通过：成功文案含修订号、role `status`；失败草稿与撤销历史均保持（不回滚 committed、不清历史）、role `alert`。 |
 | R-05 | `isSamePlan normalizes entries and ignores tool order` 与 `confirm with an unchanged plan reuses the existing revision` 通过：二次提交 revision 不变、记录不追加；首次确认（plan 为 null）不短路。 |
 | R-06 | `placeholder block renders even when draft is non-empty` 通过：1 条 draft 下占位块仍在且仅 1 个。 |
 | R-07 | `latest plan wins by revision, not by log tail` 通过：rev2 在 seq1、rev1 在 seq3 时返回 rev2；并列取靠后；既有 `plan store reads the newest valid record from the log and caches it` 仍通过。 |

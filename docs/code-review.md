@@ -1,5 +1,8 @@
 # 代码评审报告 · `fedf866..HEAD`（R-01 … R-10）
 
+> 2026-12-16 口径更新：「确认失败回滚草稿、失败清空 undo」已不适用——`confirmOutcome` 失败分支现为保留 `draft` 与 `history`，不回滚 `committed`；以此为准的是当前代码与 `docs/ui-conformance.md`，下文 §0 / §1 / §3 / §7 / §8 涉及回滚的表述均保留为当年评审记录。
+> 旧测试名 `confirmOutcome maps success and error states` 已更名为 `confirmOutcome 成功保留草稿；失败也保留草稿与撤销历史，不回滚用户输入`（`test/plan-selection.test.mjs:123`）。
+
 > 2026-12-09 变更提示：条目级「权限 / 只读」段与 `readOnly` 字段已整体删除。下文凡引用"只读开关 / readOnly 判等"的条目均为历史评审记录，当前代码已无该控件与字段。
 
 - 评审范围：`git diff fedf866..HEAD`，10 个提交，对照 `docs/design-gap-plan.md` R-01…R-10。

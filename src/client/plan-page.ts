@@ -657,8 +657,12 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   }
 
   // 坏条目没有 id：按它在 invalid[] 里的位置删，删完用回包刷新列表。
-  // 回传读到的那个条目做比对：位置在此期间换人时 Host 回 404，不会删到另一条。
+  // 位置必须带上读到的 invalid 总数（Host 缺它就回 400），所以列表还没读到时不发请求。
   const removeInvalidTemplate = async (position: number): Promise<void> => {
+    if (templateList === null) {
+      setTemplateError('模板列表尚未读取，请刷新后重试')
+      return
+    }
     if (!window.confirm('删除这条不可用模板？删除后无法恢复。')) return
     setTemplateLoading(true)
     setTemplateError(null)

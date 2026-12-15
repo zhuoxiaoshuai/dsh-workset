@@ -95,21 +95,22 @@ export async function deleteTemplate(sessionId: string, id: string, signal?: Abo
 /**
  * 删除坏条目：按它在 `invalid[]` 里的位置寻址（坏条目没有 id）。
  *
- * 位置会过期，所以把读到的那个条目连同 `invalid[]` 总数一并回传当比对线索：
- * 位置已经换人时 Host 回 404，页面重读列表即可，不会删到另一条坏条目。
+ * `invalidCount`（读到的 `invalid[]` 总数）是伴生必填：Host 缺它就回 400，不退化按位置删。
+ * `invalidFileIndex` / `invalidReason` 只是辅助比对，位置已经换人时 Host 回 404，
+ * 页面重读列表即可，不会删到另一条坏条目。
  */
 export async function deleteInvalidTemplate(
   sessionId: string,
   invalidIndex: number,
-  list?: Pick<TemplateList, 'invalid'> | null,
+  list: Pick<TemplateList, 'invalid'>,
   signal?: AbortSignal
 ): Promise<TemplateList> {
-  const entry = list?.invalid?.[invalidIndex]
+  const entry = list.invalid?.[invalidIndex]
   return await postJson<TemplateList>(`${BASE}/delete`, {
     sessionId,
     invalidIndex,
+    invalidCount: list.invalid?.length ?? 0,
     ...(entry === undefined ? {} : { invalidFileIndex: entry.index, invalidReason: entry.reason }),
-    ...(list?.invalid === undefined ? {} : { invalidCount: list.invalid.length }),
   }, signal)
 }
 

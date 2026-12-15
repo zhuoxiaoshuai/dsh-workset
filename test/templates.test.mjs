@@ -111,7 +111,7 @@ test('模板应用：只要还留着一个有效目标，就不报「需要重�
   assert.equal(result.issues.some(issue => issue.kind === 'target-required'), false)
 })
 
-test('删除不可用模板按 invalid 位置提交，不再要求 id', async () => {
+test('删除不可用模板按 invalid 位置提交，不再要求 id；即使列表里没有这条也要带 invalidCount', async () => {
   const original = globalThis.fetch
   const seen = []
   try {
@@ -122,8 +122,10 @@ test('删除不可用模板按 invalid 位置提交，不再要求 id', async ()
         headers: { 'content-type': 'application/json' },
       })
     }
-    const next = await deleteInvalidTemplate('session-1', 1)
-    assert.deepEqual(seen, [['/plugins/workset/templates/delete', { sessionId: 'session-1', invalidIndex: 1 }]])
+    // 连 `invalid` 字段都没有（= 读到的坏条目为空）也必须带上总数，Host 不接受缺伴生字段的按位置删。
+    const next = await deleteInvalidTemplate('session-1', 1, {})
+    // 位置删除的伴生必填：Host 缺 invalidCount 直接 400，所以请求体里永远有它。
+    assert.deepEqual(seen, [['/plugins/workset/templates/delete', { sessionId: 'session-1', invalidIndex: 1, invalidCount: 0 }]])
     assert.deepEqual(next.invalid, [])
   } finally {
     globalThis.fetch = original
