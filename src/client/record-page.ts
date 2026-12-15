@@ -11,6 +11,7 @@
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
 import type { WorksetView } from './view-tabs.ts'
+import { viewPanelProps } from './view-tabs.ts'
 import { WorksetTopbar } from './ui/workset-header.ts'
 import type { RoundStepView, RoundView as HostRound, RoundCallView as HostCall } from '../workset/round.ts'
 import type { WorksetCallDetail } from '../workset/call-detail.ts'
@@ -27,6 +28,8 @@ import { LiveBar, type LiveBarMode } from './ui/live-bar.ts'
 import { LaneView, type LaneRow } from './ui/record-timeline.ts'
 import { RecordInspector, type InspectorDetail } from './record-inspector.ts'
 import { VirtualList } from './ui/virtual-list.ts'
+import { useContainerWidth } from './ui/container-width.ts'
+import { readViewMemory, rememberActiveSession, writeViewMemory } from './ui/view-memory.ts'
 import { Notice } from './ui/detail-section.ts'
 import { Icon, ellipsisStyle, formatDuration, skipLinkProps, skipLinks } from './ui/primitives.ts'
 import { token } from './ui/theme.ts'
@@ -247,14 +250,14 @@ export function ChangesBar(props: {
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)',
+                    fontFamily: 'var(--ds-font-family-code, ui-monospace, monospace)',
                     fontSize: 11,
                     color: token.textPrimary
                   }
                 }, file.display),
                 h(Text, { size: 11, mono: true, tone: 'secondary' }, `+${file.added} −${file.deleted}`),
-                file.binary === true ? h(Text, { size: 11, tone: 'secondary' }, '二进制') : null,
-                file.oversized === true ? h(Text, { size: 11, tone: 'secondary' }, '过大') : null,
+                file.binary === true ? h(Text, { size: 12, tone: 'secondary' }, '二进制') : null,
+                file.oversized === true ? h(Text, { size: 12, tone: 'secondary' }, '过大') : null,
                 h(Button, {
                   variant: 'text',
                   label: `打开 ${file.display}`,
@@ -285,11 +288,13 @@ function Lanes(props: {
   readonly open: boolean
   readonly originEpoch: number | null
   readonly mobile: boolean
-  readonly tier: Tier
   readonly width: number
   readonly selectedSeq: number | null
   readonly resolve: (tool: string) => PluginRef
   readonly onSelect: (seq: number) => void
+  /** 横向滚动位置（W-27）：由页面持有，缩放后按时间位置恢复。 */
+  readonly scrollLeft: number
+  readonly onScrollLeftChange: (next: number) => void
   readonly onPluginDetail?: (plugin: string) => void
 }): ReturnType<typeof h> {
   const rows: LaneRow[] = props.calls.map(call => {
@@ -303,7 +308,6 @@ function Lanes(props: {
       calls: [toCallRecord(call, ref)],
     }
   })
-  const panelWidth = props.tier === 'wide' ? 360 : props.tier === 'mid' ? 300 : 0
   return h(LaneView, {
     rows,
     totalMs: props.totalMs,
@@ -313,9 +317,10 @@ function Lanes(props: {
     approvals: [],
     selectedSeq: props.selectedSeq,
     mobile: props.mobile,
-    scrollLeft: 0,
-    viewportWidth: Math.max(320, props.width - panelWidth - 96),
-    onScrollLeftChange: () => {},
+    scrollLeft: props.scrollLeft,
+    // 视口宽由页面量容器后给（W-27），这里不再二次扣减
+    viewportWidth: Math.max(320, props.width),
+    onScrollLeftChange: props.onScrollLeftChange,
     onSelect: props.onSelect,
     ...(props.onPluginDetail === undefined ? {} : { onPluginDetail: props.onPluginDetail })
   })
@@ -431,9 +436,9 @@ function PluginFilterBar(props: {
       },
       h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, width: '100%' } },
         plugin === null
-          ? h(Text, { size: 12, weight: 500 }, label)
+          ? h(Text, { size: 13, weight: 500 }, label)
           : h(Icon, { name: icon, size: 14, style: { color: groupColor[group], flex: 'none' } }),
-        plugin === null ? null : h('span', { style: { ...ellipsisStyle, flex: 1 } }, h(Text, { size: 12, weight: 500 }, label)),
+        plugin === null ? null : h('span', { style: { ...ellipsisStyle, flex: 1 } }, h(Text, { size: 13, weight: 500 }, label)),
         h('span', { style: { flex: 'none' } },
           h(Text, { size: 11, mono: true, tabular: true, tone: 'secondary' }, `${calls} 次`))
       ),
@@ -441,7 +446,7 @@ function PluginFilterBar(props: {
         h('span', { style: { ...ellipsisStyle, flex: 1 } },
           h(Text, { size: 11, mono: plugin !== null && plugin !== 'other', tone: 'secondary' }, toolText)),
         failed > 0
-          ? h(Text, { size: 11, weight: 500, style: { color: token.stateError } }, `${failed} 失败`)
+          ? h(Text, { size: 12, weight: 500, style: { color: token.stateError } }, `${failed} 失败`)
           : null
       )
     )
@@ -466,13 +471,19 @@ function PluginFilterBar(props: {
   )
 }
 
-function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewChange?: (next: WorksetView) => void }): ReturnType<typeof h> {
+function RecordBody(props: {
+  readonly ctx: PluginPageContext
+  readonly worksetView?: WorksetView
+  readonly onViewChange?: (next: WorksetView) => void
+}): ReturnType<typeof h> {
   const sessionId = props.ctx.conversationId
   const [turn, setTurn] = useState<number | null>(null)
   const [state, setState] = useState<ViewState>({ kind: 'loading' })
   const [turns, setTurns] = useState<RoundsPayload['turns']>([])
   const [view, setView] = useState<View>('flow')
-  const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
+  // 窄宽档量的是视图根容器（W-05），不是 window：侧栏折叠/分栏都不触发 window resize
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const width = useContainerWidth(rootRef)
   const [selectedStep, setSelectedStep] = useState<number | null>(null)
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set<number>())
@@ -480,6 +491,9 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const [follow, setFollow] = useState(true)
   const [tick, setTick] = useState(0)
   const [zoom, setZoom] = useState(1)
+  // 时序横向滚动（W-27）：位置以「时间」为准，缩放后按 anchorMs 复原（VX-02 第 3 点）
+  const [laneScroll, setLaneScroll] = useState(0)
+  const laneAnchorMs = useRef(0)
   const [announcement, setAnnouncement] = useState('')
   const [callDetail, setCallDetail] = useState<InspectorDetail>({ kind: 'loading' })
   const [stepDetail, setStepDetail] = useState<InspectorDetail>({ kind: 'loading' })
@@ -499,17 +513,22 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const tier = tierOf(width)
   const mobile = tier === 'narrow'
 
+  // 视图保活（W-04）：待恢复的视图态。挂载时读一次，首次数据落地后才消费。
+  const [pendingRestore, setPendingRestore] = useState(() => readViewMemory(sessionId, 'record'))
+  /** 恢复后要抑制一次自动跟随，否则本轮未收口时会被跟随逻辑拉回底部。 */
+  const suppressFollow = useRef(false)
+  /** 当前 `state` 里的数据属于哪个会话：切会话后到新数据落地前，别拿旧数据写记忆或恢复位置。 */
+  const loadedSession = useRef<string | null>(null)
+  const landedTurn = state.kind === 'ready' ? state.ready.round.turn : null
+
   // 换会话时 seq 可能重复；缓存必须清掉，否则会拿上一个会话的同号调用冒充。
+  // 同一次切换里也把上一个会话的视图记忆清掉，并重新读一次本会话的记忆。
   useEffect(() => {
     callDetailCache.current.clear()
     stepDetailCache.current.clear()
+    rememberActiveSession(sessionId)
+    setPendingRestore(readViewMemory(sessionId, 'record'))
   }, [sessionId])
-
-  useEffect(() => {
-    const onResize = (): void => { setWidth(window.innerWidth) }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   // 取数：一轮 + 目录；目录同时用于把工具名映射到插件
   useEffect(() => {
@@ -528,6 +547,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         ])
         if (!alive) return
         const entries = catalog.entries.map(toCatalogEntry)
+        loadedSession.current = sessionId
         setTurns(index.turns)
         setState({
           kind: 'ready',
@@ -654,6 +674,25 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     source: step
   })), [viewSteps, resolve])
 
+  // 视图保活恢复（W-04）：等首次数据落地再还原选中与流程纵向滚动。
+  // 轮次对不上就不恢复——数据已变，位置没有意义（跨轮次不恢复）。
+  useEffect(() => {
+    const pending = pendingRestore
+    if (pending === null || landedTurn === null || loadedSession.current !== sessionId) return
+    setPendingRestore(null)
+    if (pending.turn !== null && pending.turn !== landedTurn) return
+    if (pending.selectedStep !== null) setSelectedStep(pending.selectedStep)
+    const el = flowRef.current
+    if (el === null || pending.scrollTop <= 0) return
+    // 恢复写入不是用户滚动：先记成程序滚动，别让 onScroll 把 follow 关掉
+    programmaticScroll.current = true
+    el.scrollTop = pending.scrollTop
+    suppressFollow.current = true
+    // 不挂 cleanup：这个 effect 的依赖在下一帧就会变（pendingRestore 置空），
+    // 一旦 cleanup 里 clearTimeout，标志位就永远回不到 false，用户滚动再也关不掉跟随。
+    window.setTimeout(() => { programmaticScroll.current = false }, 120)
+  }, [pendingRestore, landedTurn])
+
   // 「回到当前」：本轮未收口时，新调用出现后滚到最后一个进行中的步骤
   const currentStepIndex = ((): number | null => {
     if (round === null || !round.open) return null
@@ -662,6 +701,11 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   })()
   useEffect(() => {
     if (!follow || currentStepIndex === null) return
+    // 刚恢复过来的那一帧让位给记忆位置，只抑制一次；后续新调用照常跟随
+    if (suppressFollow.current) {
+      suppressFollow.current = false
+      return
+    }
     const el = stepRefs.current.get(currentStepIndex)
     if (el === null || el === undefined) return
     programmaticScroll.current = true
@@ -669,6 +713,17 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     const id = window.setTimeout(() => { programmaticScroll.current = false }, 120)
     return () => window.clearTimeout(id)
   }, [follow, currentStepIndex, steps.length])
+
+  // 写入视图记忆：选中变化时落一份，滚动位置由 onFlowScroll 顺带更新。
+  // 还在等恢复时不写，免得把记忆覆盖成初始值。
+  useEffect(() => {
+    if (landedTurn === null || pendingRestore !== null || loadedSession.current !== sessionId) return
+    writeViewMemory(sessionId, 'record', {
+      selectedStep,
+      turn: landedTurn,
+      scrollTop: flowRef.current?.scrollTop ?? 0
+    })
+  }, [sessionId, selectedStep, landedTurn, pendingRestore])
 
   // 播报：轮次切换（普通）、失败出现（立即）、折叠切换（普通）
   const failures = round?.totals.failed ?? 0
@@ -888,6 +943,8 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const onFlowScroll = (): void => {
     if (programmaticScroll.current) return
     setFollow(false)
+    // 视图保活：纵向滚动位置随滚动落内存，切走再切回时还原
+    writeViewMemory(sessionId, 'record', { scrollTop: flowRef.current?.scrollTop ?? 0 })
   }
 
   const onFlowKeyDown = (event: KeyboardEvent): void => {
@@ -918,6 +975,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     if (state.kind === 'error') {
       return h('div', { style: { padding: 24 } },
         h(EmptyState, {
+          tone: 'error',
           icon: 'warning',
           text: '取不到这一轮',
           sub: state.message,
@@ -1011,8 +1069,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
           padding: 24,
           display: 'flex',
           flexDirection: horizontalFlow ? 'row' : 'column',
-          alignItems: horizontalFlow ? 'center' : (mobile ? 'stretch' : 'center'),
-          outline: 'none'
+          alignItems: horizontalFlow ? 'center' : (mobile ? 'stretch' : 'center')
         }
       },
       ...viewSteps.flatMap((step, index) => {
@@ -1033,16 +1090,18 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         ? h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 8, marginLeft: 16, flex: 'none' } },
-            h(Text, { size: 12, tone: 'secondary' }, `已超过 ${STEP_SEED} 步，切时序更合适`),
+            h(Text, { size: 13, tone: 'secondary' }, `已超过 ${STEP_SEED} 步，切时序更合适`),
             h(Button, { variant: 'text', onClick: () => setView('timeline'), children: '切到时序' })
           )
         : null
     )
 
     const panelWidth = tier === 'wide' ? 360 : tier === 'mid' ? 300 : 0
-    const laneViewport = Math.max(320, width - panelWidth - 96)
+    // 视口宽用 `useContainerWidth` 量出来的根宽减掉齐平的检查器列（W-27），不再猜 96
+    const laneViewport = Math.max(320, width - panelWidth)
 
     // 「展开甘特」就地铺开（不换视图），与顶栏的整轮视图切换是两件事
+    const stepPxPerMs = expandedCalls === null ? 0 : fitPxPerMs(expandedCalls.totalMs, laneViewport, 0.08) * zoom
     const stepGantt = expandedCalls === null || round === null
       ? null
       : h(
@@ -1069,14 +1128,18 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             h(Lanes, {
               calls: expandedCalls.calls,
               totalMs: expandedCalls.totalMs,
-              pxPerMs: fitPxPerMs(expandedCalls.totalMs, laneViewport, 0.08) * zoom,
+              pxPerMs: stepPxPerMs,
               open: round.open,
               originEpoch: round.originEpoch,
               mobile,
-              tier,
-              width,
+              width: laneViewport,
               selectedSeq,
               resolve,
+              scrollLeft: laneScroll,
+              onScrollLeftChange: next => {
+                laneAnchorMs.current = stepPxPerMs > 0 ? next / stepPxPerMs : 0
+                setLaneScroll(next)
+              },
               onSelect: seq => { setSelectedSeq(seq); setSelectedPlugin(null) }
             })
           )
@@ -1131,7 +1194,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
                     cursor: 'pointer',
                     textAlign: 'left',
                     fontFamily: 'inherit',
-                    fontSize: 12,
+                    fontSize: 13,
                     color: token.textPrimary
                   }
                 },
@@ -1148,15 +1211,21 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
       const totalMs = Math.max(1000, round.durationMs ?? 0, ...callRows.map(row => (row.call.startedAt ?? 0) + (row.call.durationMs ?? 0)))
       const pxPerMs = fitPxPerMs(totalMs, laneViewport, 0.04) * zoom
       const pluginCount = new Set(callRows.map(row => resolve(row.call.tool).plugin)).size
+      // 同一 scrollLeft 在不同 zoom 下对应不同时间：换档时按 anchorMs 复原，滚动位置与缩放一起恢复
+      const zoomTo = (next: number): void => {
+        const nextPxPerMs = fitPxPerMs(totalMs, laneViewport, 0.04) * next
+        setZoom(next)
+        setLaneScroll(Math.max(0, laneAnchorMs.current * nextPxPerMs))
+      }
       return h(
         'div',
         { style: { flex: 1, minHeight: 0, padding: 24, display: 'flex', flexDirection: 'column', gap: 8 } },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
           h(Text, { size: 12, tone: 'secondary' }, `整轮时序 · ${pluginCount} 个来源`),
           h('span', { style: { flex: 1 } }),
-          mobile ? null : h(Button, { variant: 'text', onClick: () => setZoom(1), children: '适配' }),
-          mobile ? null : h(Button, { variant: 'text', onClick: () => setZoom(value => Math.max(0.5, value / 1.5)), children: '缩小' }),
-          mobile ? null : h(Button, { variant: 'text', onClick: () => setZoom(value => Math.min(4, value * 1.5)), children: '放大' })
+          mobile ? null : h(Button, { variant: 'text', onClick: () => zoomTo(1), children: '适配' }),
+          mobile ? null : h(Button, { variant: 'text', onClick: () => zoomTo(Math.max(0.5, zoom / 1.5)), children: '缩小' }),
+          mobile ? null : h(Button, { variant: 'text', onClick: () => zoomTo(Math.min(4, zoom * 1.5)), children: '放大' })
         ),
         h('div', { style: { overflow: 'hidden', flex: 1, minHeight: 0 } },
           h(Lanes, {
@@ -1166,10 +1235,14 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             open: round.open,
             originEpoch: round.originEpoch,
             mobile,
-            tier,
-            width,
+            width: laneViewport,
             selectedSeq,
             resolve,
+            scrollLeft: laneScroll,
+            onScrollLeftChange: next => {
+              laneAnchorMs.current = pxPerMs > 0 ? next / pxPerMs : 0
+              setLaneScroll(next)
+            },
             onSelect: seq => { setSelectedSeq(seq); setSelectedPlugin(null) },
             onPluginDetail: openPlugin
           })
@@ -1207,7 +1280,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             h('span', { 'aria-hidden': 'true', style: { width: 36, height: 4, borderRadius: 2, background: token.border } }))
         : null,
       inspectorLevel === null
-        ? h('div', { style: { padding: 16 } }, h(Text, { size: 12, tone: 'secondary' }, '选中一个插件、步骤或调用查看细节。'))
+        ? h('div', { style: { padding: 16 } }, h(Text, { size: 13, tone: 'secondary' }, '选中一个插件、步骤或调用查看细节。'))
         : h(RecordInspector, {
             level: inspectorLevel,
             call: selectedCall,
@@ -1250,7 +1323,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     { href: `#${RECORD_INSPECTOR_ID}`, label: '跳到检查器' }
   ])
 
-  return h(WorksetRoot, {},
+  return h(WorksetRoot, { rootRef, panel: viewPanelProps(props.worksetView ?? 'record') },
     ...recordSkipLinks.map(link => h('a', skipLinkProps(link.href, link.label))),
     topbar,
     changes === null || round?.changes === undefined
@@ -1300,7 +1373,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
             background: token.surfaceInset
           }
         },
-        h(Text, { size: 12, tone: 'secondary' },
+        h(Text, { size: 13, tone: 'secondary' },
           showHidden
             ? `已显示全部：预设隐藏了 ${hiddenPlugins.length} 个插件`
             : `已按预设隐藏 ${hiddenPlugins.length} 个插件：${hiddenPlugins.join('、')}`),
@@ -1329,6 +1402,7 @@ export type WorksetRecordPageProps = PluginPageContext & {
 export function Page(props: WorksetRecordPageProps): ReturnType<typeof h> {
   return h(RecordBody, {
     ctx: props,
+    worksetView: props.worksetView ?? 'record',
     ...(props.onViewChange === undefined ? {} : { onViewChange: props.onViewChange })
   })
 }

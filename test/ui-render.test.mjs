@@ -9,14 +9,16 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CollapsedRow, StepNode, canCollapse, Edge, selectCallFromPill } from '../src/client/ui/record-flow.ts'
-import { LaneView, LaneRowHeader } from '../src/client/ui/record-timeline.ts'
+import { LaneView, LaneRowHeader, TimeAxis, rowTargetSeq, tickLabel, tickStepSeconds } from '../src/client/ui/record-timeline.ts'
+import { LANE_MAX_ROWS, METRICS, ROW_HEIGHT, TICK_NODE_MAX, TICK_STEPS_SECONDS } from '../src/client/ui/metrics.ts'
+import { Badge } from '../src/client/ui/detail-section.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, HeaderPanel, navigateTab, CallResult } from '../src/client/record-inspector.ts'
 import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice } from '../src/client/record-page.ts'
 import { HostRequestError, postNoContent } from '../src/client/host.ts'
-import { skipLinks } from '../src/client/ui/primitives.ts'
+import { skipLinks, transitionStyle, transitionSurfaceStyle, transitionTextStyle } from '../src/client/ui/primitives.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
-import { Select } from '../src/client/ui/controls.ts'
+import { Select, Text } from '../src/client/ui/controls.ts'
 import { ParamBlock } from '../src/client/ui/param-block.ts'
 import { ResultView } from '../src/client/ui/result-view.ts'
 import { ResultBlockList, resultCopyText } from '../src/client/ui/result-block.ts'
@@ -572,4 +574,133 @@ test('postNoContent maps non-2xx statuses to host error codes', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+/* ---------- P8 / B3 第三步：执行记录页时序可读性（W-26 / W-27 / W-28 / W-29 / W-33） ---------- */
+
+const laneCall = (over = {}) => ({
+  seq: 1, callId: 'call-1', plugin: 'dsh-database', pluginDisplayName: '数据库',
+  pluginGroup: 'data', pluginIcon: 'plugin-database', tool: 'database_query',
+  status: 'success', startedAt: 0, durationMs: 400, ...over
+})
+
+const laneRow = (over = {}) => ({
+  id: 'dsh-database:1', plugin: 'dsh-database', displayName: '数据库',
+  group: 'data', icon: 'plugin-database', calls: [laneCall()], ...over
+})
+
+const laneProps = (over = {}) => ({
+  rows: [laneRow()], totalMs: 1000, pxPerMs: 1, nowMs: 1000, mode: 'ended',
+  approvals: [], selectedSeq: null, mobile: false, scrollLeft: 0,
+  viewportWidth: 400, onScrollLeftChange: () => {}, onSelect: () => {}, ...over
+})
+
+test('泳道是真正的纵向滚动容器：sticky 顶轴 + sticky 行首列，可见行数取 LANE_MAX_ROWS', () => {
+  const rows = Array.from({ length: 9 }, (_, index) => laneRow({
+    id: `dsh-database:${index + 1}`,
+    calls: [laneCall({ seq: index + 1, callId: `call-${index + 1}`, startedAt: index * 100 })]
+  }))
+  const html = render(h(LaneView, laneProps({ rows })))
+  assert.match(html, /data-lane-scroller="true"/, '纵横两轴必须落在同一个滚动容器里')
+  assert.match(html, /overflow:auto/, '容器要真的可滚，不能再是 overflow-y:hidden')
+  assert.equal(html.includes('overflow-y:hidden'), false)
+  // 至少可见 LANE_MAX_ROWS 行：28（轴）+ 6 × 40
+  assert.match(html, new RegExp(`min-height:min\\(100%, ${METRICS.timeAxisHeight + LANE_MAX_ROWS * ROW_HEIGHT.lane.desktop}px\\)`))
+  assert.match(html, /position:sticky/, '顶轴与行首列都要 sticky')
+  assert.equal(LANE_MAX_ROWS, 6)
+  // 行高保持 40：块 24 + 上下各 8（G8 / VX-01）
+  assert.equal(ROW_HEIGHT.lane.desktop, METRICS.laneBlockHeight + 16)
+})
+
+test('刻度步长随可视时长升档，长轮次不再逐秒画', () => {
+  assert.deepEqual([...TICK_STEPS_SECONDS], [1, 5, 15, 60])
+  // 同一视口（约 380px）下：30s / 2min / 5min / 60min 轮次挑到的步长单调变粗
+  const shortStep = tickStepSeconds(380 / 30_000)
+  const twoMinStep = tickStepSeconds(380 / 120_000)
+  const fiveMinStep = tickStepSeconds(380 / 300_000)
+  const hourStep = tickStepSeconds(380 / 3_600_000)
+  assert.equal(shortStep, 5, '30s 轮次仍是 5s 主刻度（回归口径）')
+  assert.equal(twoMinStep, 15)
+  assert.equal(fiveMinStep, 60)
+  assert.ok(hourStep > 60, `一小时轮次仍过密：${hourStep}`)
+  assert.ok(shortStep < twoMinStep && twoMinStep < fiveMinStep && fiveMinStep < hourStep)
+  // 标签格式随轮次时长换
+  assert.equal(tickLabel(5_000, 30_000), '5s')
+  assert.equal(tickLabel(300_000, 600_000), '5:00')
+  assert.equal(tickLabel(3_600_000, 7_200_000), '1:00')
+})
+
+test('时间轴只画窗口内的刻度，节点数受 TICK_NODE_MAX 约束', () => {
+  const hour = render(h(TimeAxis, { totalMs: 3_600_000, pxPerMs: 380 / 3_600_000, scrollLeft: 0, viewportWidth: 380 }))
+  const nodes = (hour.match(/<div /g) ?? []).length
+  assert.ok(nodes <= TICK_NODE_MAX, `刻度节点 ${nodes} 超过上限 ${TICK_NODE_MAX}`)
+  assert.equal(hour.includes('3600s'), false, '一小时轮次不得再输出 3600s')
+  // 一小时轮次改用 h:mm，最后一个主刻度落在 56 分而不是 3600 秒
+  assert.match(hour, />0:56</)
+  assert.equal(/>(?:3360|2880)s</.test(hour), false)
+
+  // 横向滚到 400px 后，窗口左界不得早于 scrollLeft-100，且刻度按内容坐标定位
+  const scrolled = render(h(TimeAxis, { totalMs: 30_000, pxPerMs: 0.02, scrollLeft: 400, viewportWidth: 380 }))
+  const lefts = [...scrolled.matchAll(/left:(-?\d+(?:\.\d+)?)px/g)].map(match => Number(match[1]))
+  assert.ok(lefts.length > 0, '滚动后刻度不能是空的')
+  assert.ok(Math.min(...lefts) >= 400 - 100, `首刻度 ${Math.min(...lefts)} 早于窗口左界`)
+  assert.ok(Math.min(...lefts) <= 400, '首刻度必须落在视口内')
+})
+
+test('整行是命中区兜底：点行选中该行已有的块，块仍是唯一键盘通道', () => {
+  assert.equal(rowTargetSeq(laneRow(), null), 1)
+  assert.equal(rowTargetSeq(laneRow({ calls: [laneCall({ seq: 7 })] }), 7), 7)
+  assert.equal(rowTargetSeq(laneRow(), 99), 1, '行内没选中时回落到第一块')
+  assert.equal(rowTargetSeq(laneRow({ calls: [] }), null), null)
+  const html = render(h(LaneView, laneProps({ rows: Array.from({ length: 3 }, (_, index) => laneRow({
+    id: `p:${index + 1}`,
+    calls: [laneCall({ seq: index + 1, callId: `call-${index + 1}`, startedAt: index * 200 })]
+  })) })))
+  assert.match(html, /role="row"/)
+  assert.equal(html.includes('tabindex'), false, '行不得进入 Tab 序')
+})
+
+test('块内中文按 G1 取 12，拉丁等宽仍是 11；Badge 中文同样 12', () => {
+  const chinese = render(h(LaneView, laneProps({ rows: [laneRow({ calls: [laneCall({ status: 'interrupted', durationMs: 400 })] })] })))
+  assert.match(chinese, /font-size:12px[^>]*>中断/)
+  const unlogged = render(h(LaneView, laneProps({ rows: [laneRow({ calls: [laneCall({ status: 'unlogged', durationMs: 400 })] })] })))
+  assert.match(unlogged, /font-size:12px[^>]*>未落盘/)
+  const latin = render(h(LaneView, laneProps({ rows: [laneRow({ calls: [laneCall({ durationMs: 400 })] })] })))
+  assert.match(latin, /font-size:11px[^>]*>database/)
+  assert.equal(METRICS.fontMin, 11)
+  const badge = render(h(Badge, { text: '已截断' }))
+  assert.match(badge, /font-size:12px/)
+  assert.match(badge, /已截断/)
+})
+
+test('字阶：Text 放开 16（只给标题），正文默认仍是 13，元信息 12', () => {
+  const heading = render(h(Text, { size: 16 }, '工作集'))
+  assert.match(heading, /font-size:16px/)
+  const body = render(h(Text, null, '正文'))
+  assert.match(body, /font-size:13px/)
+  const meta = render(h(Text, { size: 12, tone: 'secondary' }, '元信息'))
+  assert.match(meta, /font-size:12px/)
+})
+
+test('减少动效：reduce 下内联过渡归零，否则内联 120ms 兜底仍在', () => {
+  const previous = globalThis.matchMedia
+  try {
+    globalThis.matchMedia = () => ({ matches: true })
+    assert.equal(transitionStyle().transitionDuration, '0s')
+    assert.equal(transitionTextStyle().transitionDuration, '0s')
+    assert.equal(transitionSurfaceStyle().transitionDuration, '0s')
+
+    // matchMedia 抛错不许把渲染打断，按「不 reduce」处理
+    globalThis.matchMedia = () => { throw new Error('matchMedia exploded') }
+    assert.match(transitionStyle().transition, /background-color 120ms ease-out/)
+  } finally {
+    if (previous === undefined) delete globalThis.matchMedia
+    else globalThis.matchMedia = previous
+  }
+
+  const normal = transitionStyle()
+  assert.match(normal.transition, /background-color 120ms ease-out/)
+  assert.match(normal.transition, /border-color 120ms ease-out/)
+  assert.match(normal.transition, /color 120ms ease-out/)
+  assert.equal(normal.transitionDuration, undefined, '非 reduce 下不写 transitionDuration')
 })

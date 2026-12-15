@@ -1,6 +1,6 @@
 import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
-import { Icon, monoFont, tabularStyle, transitionStyle, type IconName } from './primitives.ts'
+import { monoFont, tabularStyle } from './primitives.ts'
 import { METRICS } from './metrics.ts'
 import { token } from './theme.ts'
 import { Text } from './controls.ts'
@@ -126,10 +126,11 @@ export function VirtualList<T>(props: VirtualListProps<T>): ReactElement {
     'div',
     {
       ref: containerRef,
-      // 容器可聚焦：焦点行被卸载时焦点落在这里，不会丢
+      // 容器可聚焦：焦点行被卸载时焦点落在这里，不会丢。
+      // 不抹焦点环：宿主 `:focus-visible` 的环由宿主给（W-07）。
       tabIndex: -1,
       onKeyDown,
-      style: { outline: 'none', ...props.style }
+      style: { ...props.style }
     },
     h(
       'div',

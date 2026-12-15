@@ -148,7 +148,7 @@ function MultiSelect(props: { id: string; field: WorksetFieldDeclaration; value:
   },
     ...(props.field.options ?? []).map(option => h('label', {
       key: option.value,
-      style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: token.textPrimary }
+      style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: token.textPrimary }
     },
     h('input', {
       type: 'checkbox',
@@ -170,7 +170,7 @@ function RadioGroup(props: { id: string; field: WorksetFieldDeclaration; value: 
   return h('div', { role: 'radiogroup', id: props.id, 'aria-label': props.field.label, 'aria-describedby': props.describedBy, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
     ...(props.field.options ?? []).map(option => h('label', {
       key: option.value,
-      style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: token.textPrimary }
+      style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: token.textPrimary }
     },
     h('input', {
       type: 'radio',

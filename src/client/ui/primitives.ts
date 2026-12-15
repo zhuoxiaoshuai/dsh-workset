@@ -171,8 +171,8 @@ export const ellipsisStyle: CSSProperties = {
 /** 数字一律 tabular-nums：常驻条耗时每 100ms 刷新，不加会横向抖动。 */
 export const tabularStyle: CSSProperties = { fontVariantNumeric: 'tabular-nums' }
 
-export const monoFont = "var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace)"
-export const sansFont = "var(--dsw-font-sans, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif)"
+export const monoFont = "var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace)"
+export const sansFont = "var(--dsw-font-family, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif)"
 
 /** 中间省略：等宽标识符用。首 8 + 末 6，上限 20 字符。 */
 export function middleEllipsis(text: string, head = 8, tail = 6): string {
@@ -193,9 +193,54 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
-/** 动效：仅 120ms 透明度与描边。位移与缩放一律禁止。 */
-export const transitionStyle: CSSProperties = {
-  transition: `opacity ${METRICS.transitionMs}ms ease-out, border-color ${METRICS.transitionMs}ms ease-out, outline-color ${METRICS.transitionMs}ms ease-out`
+type MediaQueryFn = (query: string) => { readonly matches: boolean }
+
+/**
+ * `prefers-reduced-motion: reduce` 判定（W-31）。
+ * 只在内核支持时用，取不到或抛错一律按「不 reduce」处理，绝不因为动效偏好把渲染打断。
+ */
+function prefersReducedMotion(): boolean {
+  try {
+    const host = globalThis as {
+      matchMedia?: MediaQueryFn
+      window?: { matchMedia?: MediaQueryFn }
+    }
+    const query = host.window?.matchMedia ?? host.matchMedia
+    if (typeof query !== 'function') return false
+    return query.call(host.window ?? host, '(prefers-reduced-motion: reduce)').matches === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 动效：只挂「状态切换时真正会变的属性」——底、描边、文字色，三档里取 120ms `ease-out`。
+ * 不写 opacity（禁用态不用透明度表达）、不写位移与缩放；数值刷新一律无过渡。
+ *
+ * 载体仍是内联：宿主丢掉插件 `<style>` 时过渡照样在（兜底优先于「运行中切系统设置立刻生效」）。
+ * 因此 reduce 的归零也只能在渲染期求值——返回 `transitionDuration: '0s'`，不依赖样式表。
+ * 代价与 R2 的裁定一致：切系统设置要等下一次重渲染才更新（本仓 100ms/500ms 轮询已抹平）。
+ */
+export function transitionStyle(): CSSProperties {
+  if (prefersReducedMotion()) return { transitionDuration: '0s' }
+  return {
+    transition:
+      `background-color ${METRICS.transitionMs}ms ease-out, ` +
+      `border-color ${METRICS.transitionMs}ms ease-out, ` +
+      `color ${METRICS.transitionMs}ms ease-out`
+  }
+}
+
+/** 只变文字色的载体（文字页签）：过渡属性不许比真实变化宽。 */
+export function transitionTextStyle(): CSSProperties {
+  if (prefersReducedMotion()) return { transitionDuration: '0s' }
+  return { transition: `color ${METRICS.transitionMs}ms ease-out` }
+}
+
+/** 只变底色的载体（常驻条按模式换底）：同上。 */
+export function transitionSurfaceStyle(): CSSProperties {
+  if (prefersReducedMotion()) return { transitionDuration: '0s' }
+  return { transition: `background-color ${METRICS.transitionMs}ms ease-out` }
 }
 
 /** 视觉隐藏但读屏可读。 */

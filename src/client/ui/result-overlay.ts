@@ -86,7 +86,7 @@ export function ResultOverlay(props: {
           }
         },
         h(Text, { size: 13, weight: 500 }, props.title),
-        copyNote === undefined ? null : h(Text, { size: 11, tone: 'secondary' }, copyNote),
+        copyNote === undefined ? null : h(Text, { size: 12, tone: 'secondary' }, copyNote),
         h('span', { style: { flex: 1 } }),
         props.copyText === undefined ? null : h(Button, { variant: 'text', onClick: copy, children: '复制原文' }),
         h(Button, { variant: 'text', onClick: props.onClose, children: '关闭（Esc）' })

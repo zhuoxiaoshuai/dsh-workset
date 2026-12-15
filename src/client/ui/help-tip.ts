@@ -45,12 +45,12 @@ export function HelpTipButton(props: {
         background: props.open ? token.surfaceInset : 'transparent',
         color: props.open ? token.textPrimary : token.textSecondary,
         fontFamily: sansFont,
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: METRICS.weightMedium,
         lineHeight: '14px',
         cursor: 'pointer',
         flex: 'none',
-        ...transitionStyle
+        ...transitionStyle()
       }
     },
     '?'

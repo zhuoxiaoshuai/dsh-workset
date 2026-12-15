@@ -1,6 +1,6 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
-import { Icon, tabularStyle, transitionStyle, type IconName } from './primitives.ts'
+import { Icon, tabularStyle, transitionSurfaceStyle, type IconName } from './primitives.ts'
 import { METRICS } from './metrics.ts'
 import { token } from './theme.ts'
 import { Text } from './controls.ts'
@@ -71,7 +71,7 @@ export function LiveBar(props: LiveBarProps): ReactElement {
 
   if (props.mode === 'running' && props.current) {
     background = token.surfaceBusiness
-    dot = h('span', { 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness, flex: 'none' } })
+    dot = h('span', { className: 'ws-dot', 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness, flex: 'none' } })
     liveText = `正在执行 #${props.current.seq} ${props.current.pluginDisplayName} ${props.current.tool}`
     content = h(
       'span',
@@ -80,7 +80,7 @@ export function LiveBar(props: LiveBarProps): ReactElement {
       h(Text, { size: 12, mono: true }, `#${props.current.seq}`),
       h(Text, { size: 13 }, props.current.pluginDisplayName),
       h(Text, { size: 12, mono: true }, props.current.tool),
-      h('span', { style: { ...tabularStyle, fontSize: 12, color: token.textSecondary, fontFamily: 'var(--dsw-font-mono, ui-monospace, Consolas, monospace)' } },
+      h('span', { style: { ...tabularStyle, fontSize: 12, color: token.textSecondary, fontFamily: 'var(--ds-font-family-code, ui-monospace, Consolas, monospace)' } },
         `${(elapsed / 1000).toFixed(1)}s`)
     )
   } else if (props.mode === 'awaiting-approval' && props.current) {
@@ -118,7 +118,7 @@ export function LiveBar(props: LiveBarProps): ReactElement {
             height: 24,
             padding: '0 6px',
             border: 'none',
-            borderRadius: 'var(--dsw-radius-md, 8px)',
+            borderRadius: 'var(--ws-radius-sm)',
             background: 'transparent',
             color: token.textPrimary,
             fontSize: 13,
@@ -151,7 +151,8 @@ export function LiveBar(props: LiveBarProps): ReactElement {
         padding: mobile ? '0 16px' : '0 24px',
         background,
         borderBottom: `${METRICS.stroke}px solid ${token.border}`,
-        ...transitionStyle
+        // 这条只随模式换底，过渡属性也只挂 background-color
+        ...transitionSurfaceStyle()
       }
     },
     // 读屏文本与可见文本分离：耗时数字不进 live region
@@ -168,7 +169,7 @@ export function LiveBar(props: LiveBarProps): ReactElement {
               height: 24,
               padding: mobile ? '0 6px' : '0 6px',
               border: 'none',
-              borderRadius: 'var(--dsw-radius-md, 8px)',
+              borderRadius: 'var(--ws-radius-sm)',
               background: 'transparent',
               color: token.stateBusiness,
               fontSize: 13,

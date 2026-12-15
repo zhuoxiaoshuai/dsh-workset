@@ -14,7 +14,7 @@ import { token } from './theme.ts'
 const cardStyle = {
   padding: 10,
   border: '1px solid ' + token.border,
-  borderRadius: 'var(--dsw-radius-md, 8px)',
+  borderRadius: 'var(--ws-radius-sm)',
   background: token.surfaceInset,
   display: 'flex',
   flexDirection: 'column' as const,
@@ -23,7 +23,7 @@ const cardStyle = {
 
 function header(title: string, badge?: ReactNode): ReturnType<typeof h> {
   return h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-    h(Text, { size: 12, weight: 500 }, title),
+    h(Text, { size: 13, weight: 500 }, title),
     h('span', { style: { flex: 1 } }),
     badge ?? null)
 }
@@ -52,7 +52,7 @@ function terminalView(view: Extract<WorksetResultView, { card: 'terminal' }>): R
       tone: view.exitCode === undefined ? 'error' : view.exitCode === 0 ? 'success' : 'error'
     })),
     view.output === undefined ? null : pre(view.output),
-    view.outputTruncated === true ? h(Text, { size: 11, tone: 'secondary' }, '输出已截断') : null
+    view.outputTruncated === true ? h(Text, { size: 12, tone: 'secondary' }, '输出已截断') : null
   )
 }
 
@@ -62,7 +62,7 @@ function searchView(view: Extract<WorksetResultView, { card: 'search' }>): Retur
     return h('div', { style: cardStyle },
       header(view.title ?? '搜索路径', badge),
       view.paths.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '没有命中路径。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '没有命中路径。')
         : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
           ...view.paths.map((path, index) => h('div', {
             key: index,
@@ -73,7 +73,7 @@ function searchView(view: Extract<WorksetResultView, { card: 'search' }>): Retur
   return h('div', { style: cardStyle },
     header(view.title ?? '搜索命中', badge),
     view.files.length === 0
-      ? h(Text, { size: 12, tone: 'secondary' }, '没有命中内容。')
+      ? h(Text, { size: 13, tone: 'secondary' }, '没有命中内容。')
       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
         ...view.files.map(file => h('div', { key: file.path, style: { display: 'flex', flexDirection: 'column', gap: 3 } },
           h(Text, { size: 11, mono: true, tone: 'secondary' }, file.path),
@@ -94,7 +94,7 @@ function readView(view: Extract<WorksetResultView, { card: 'read' }>): ReturnTyp
     header(view.title ?? view.path, h(Badge, { text: `${view.lines.length} / ${view.totalLines} 行${truncated ? ' · 截断' : ''}`, tone: truncated ? 'error' : 'neutral' })),
     h(Text, { size: 11, mono: true, tone: 'secondary' }, `${view.path} · 从第 ${view.offset} 行${view.lang === undefined ? '' : ` · ${view.lang}`}`),
     view.lines.length === 0
-      ? h(Text, { size: 12, tone: 'secondary' }, '读取窗口为空。')
+      ? h(Text, { size: 13, tone: 'secondary' }, '读取窗口为空。')
       : h('div', { style: { display: 'flex', flexDirection: 'column' } },
         ...view.lines.map(line => h('div', { key: line.number, style: { display: 'flex', gap: 8, fontFamily: monoFont, fontSize: 11, lineHeight: 1.55 } },
           h('span', { style: { width: 40, flex: 'none', color: token.textSecondary, textAlign: 'right' } }, String(line.number)),
@@ -109,12 +109,12 @@ function diffView(view: Extract<WorksetResultView, { card: 'diff' }>): ReturnTyp
     ...view.diffs.map(diff => h('div', { key: diff.path, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
       h(Text, { size: 11, mono: true, tone: 'secondary' }, diff.path),
       diff.oldText === null
-        ? h(Text, { size: 11, tone: 'secondary' }, '新文件')
+        ? h(Text, { size: 12, tone: 'secondary' }, '新文件')
         : h('details', {},
-            h('summary', { style: { cursor: 'pointer', fontSize: 11, color: token.textSecondary } }, '旧文本'),
+            h('summary', { style: { cursor: 'pointer', fontSize: 12, color: token.textSecondary } }, '旧文本'),
             pre(diff.oldText)),
       pre(diff.newText),
-      diff.truncated === true ? h(Text, { size: 11, tone: 'secondary' }, '改动内容已截断') : null)
+      diff.truncated === true ? h(Text, { size: 12, tone: 'secondary' }, '改动内容已截断') : null)
     )
   )
 }
@@ -124,7 +124,7 @@ function webView(view: Extract<WorksetResultView, { card: 'web' }>): ReturnType<
     return h('div', { style: cardStyle },
       header(view.title ?? '网页抓取', h(Badge, { text: String(view.statusCode), tone: view.statusCode < 400 ? 'success' : 'error' })),
       h(Text, { size: 11, mono: true, tone: 'secondary' }, view.url),
-      view.truncated ? h(Text, { size: 11, tone: 'secondary' }, '正文已截断') : null
+      view.truncated ? h(Text, { size: 12, tone: 'secondary' }, '正文已截断') : null
     )
   }
   return h('div', { style: cardStyle },
@@ -135,10 +135,10 @@ function webView(view: Extract<WorksetResultView, { card: 'web' }>): ReturnType<
         href: source.url,
         target: '_blank',
         rel: 'noreferrer',
-        style: { fontSize: 12, color: token.textPrimary, overflowWrap: 'anywhere' }
+        style: { fontSize: 13, color: token.textPrimary, overflowWrap: 'anywhere' }
       }, source.title ?? source.url),
       h(Text, { size: 11, mono: true, tone: 'secondary' }, source.url),
-      source.snippet === undefined ? null : h(Text, { size: 11, tone: 'secondary' }, source.snippet))
+      source.snippet === undefined ? null : h(Text, { size: 12, tone: 'secondary' }, source.snippet))
     )
   )
 }

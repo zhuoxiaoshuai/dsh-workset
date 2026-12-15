@@ -279,7 +279,7 @@ export function Inspector(props: InspectorProps): ReactElement {
       h(
         'div',
         { style: { display: 'flex', alignItems: 'center', minHeight: METRICS.controlHeight } },
-        h('span', { id: recordLabelId, style: { flex: 1 } }, h(Text, { size: 12 }, '在记录页显示')),
+        h('span', { id: recordLabelId, style: { flex: 1 } }, h(Text, { size: 13 }, '在记录页显示')),
         h(ReadOnlySwitch, {
           checked: recordVisible,
           onChange: props.onRecordVisibleChange ?? (() => {}),
@@ -323,13 +323,13 @@ export function Inspector(props: InspectorProps): ReactElement {
           border: props.frozen
             ? 'none'
             : `${overLimit ? METRICS.strokeStrong : METRICS.stroke}px solid ${overLimit ? token.stateError : token.border}`,
-          fontFamily: 'var(--dsw-font-sans, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif)',
+          fontFamily: 'var(--dsw-font-family, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif)',
           fontSize: 13,
           lineHeight: 1.6,
           // 冻结态文字保持 label-primary（只读但可复制，见视觉规范 §5.6）
           color: token.textPrimary,
           resize: 'none',
-          ...transitionStyle
+          ...transitionStyle()
         }
       }),
       // 可见提示收进标题的「?」；这里只留计数

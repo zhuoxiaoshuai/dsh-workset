@@ -60,7 +60,7 @@ export function ResultBlock(props: { readonly block: WorksetResultBlockView }): 
         ? null
         : h('pre', { style: preStyle }, text),
       block.truncated === true
-        ? h('div', { style: { marginTop: 6 } }, h(Text, { size: 11, tone: 'secondary' }, '后续内容已截断；详情接口上限 32KB。'))
+        ? h('div', { style: { marginTop: 6 } }, h(Text, { size: 12, tone: 'secondary' }, '后续内容已截断；详情接口上限 32KB。'))
         : null
     )
   }
@@ -69,12 +69,12 @@ export function ResultBlock(props: { readonly block: WorksetResultBlockView }): 
       'div',
       { style: blockStyle },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-        h('span', { style: { fontSize: 12, color: token.textPrimary } }, '图片'),
+        h('span', { style: { fontSize: 13, color: token.textPrimary } }, '图片'),
         h('span', { style: { flex: 1 } }),
         h(ByteLine, { bytes: block.bytes })
       ),
       block.url === undefined
-        ? h(Text, { size: 11, tone: 'secondary' }, '宿主未提供可读路径，只显示附件元信息。')
+        ? h(Text, { size: 12, tone: 'secondary' }, '宿主未提供可读路径，只显示附件元信息。')
         : h(
             'a',
             {
@@ -94,7 +94,7 @@ export function ResultBlock(props: { readonly block: WorksetResultBlockView }): 
                 maxWidth: '100%',
                 maxHeight: 320,
                 objectFit: 'contain',
-                borderRadius: 'var(--dsw-radius-sm, 6px)',
+                borderRadius: 'var(--ws-radius-sm)',
                 border: `${METRICS.stroke}px solid ${token.border}`,
                 background: token.surfacePanel
               }
@@ -113,7 +113,7 @@ export function ResultBlock(props: { readonly block: WorksetResultBlockView }): 
       'div',
       { style: blockStyle },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-        h('span', { style: { fontSize: 12, color: token.textPrimary } }, '文件'),
+        h('span', { style: { fontSize: 13, color: token.textPrimary } }, '文件'),
         h('span', { style: { flex: 1 } }),
         h(ByteLine, { bytes: block.bytes })
       ),
@@ -124,14 +124,14 @@ export function ResultBlock(props: { readonly block: WorksetResultBlockView }): 
   return h(
     'div',
     { style: blockStyle },
-    h(Text, { size: 12, tone: 'secondary' }, block.text ?? '未知结果块'),
+    h(Text, { size: 13, tone: 'secondary' }, block.text ?? '未知结果块'),
     h(ByteLine, { bytes: block.bytes })
   )
 }
 
 export function ResultBlockList(props: { readonly blocks: readonly WorksetResultBlockView[] }): ReturnType<typeof h> {
   if (props.blocks.length === 0) {
-    return h(Text, { size: 12, tone: 'secondary' }, '结果没有可展示的块。')
+    return h(Text, { size: 13, tone: 'secondary' }, '结果没有可展示的块。')
   }
   return h(
     'div',
@@ -151,7 +151,7 @@ export function resultCopyText(blocks: readonly WorksetResultBlockView[]): strin
 
 const blockStyle: CSSProperties = {
   padding: 10,
-  borderRadius: 'var(--dsw-radius-md, 8px)',
+  borderRadius: 'var(--ws-radius-sm)',
   background: token.surfaceInset,
   border: `${METRICS.stroke}px solid ${token.border}`,
 }

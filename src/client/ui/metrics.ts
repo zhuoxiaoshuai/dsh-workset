@@ -68,12 +68,15 @@ export const METRICS = {
   laneBlockTextMinWidth: 72,
   ganttHeaderWidth: 56,
   timeAxisHeight: 28,
+  /* 首档默认：主 5s / 次 1s。TimeAxis 不再直接读它们，只作 TICK_STEPS_SECONDS 的前两档 */
   majorTickSeconds: 5,
   minorTickSeconds: 1,
 
-  /* 控件 */
-  controlHeight: 32,
+  /* 控件：control 档 28 / indicator 档 26 / icon 档 24（三档不同 role，圆角见 `--ws-radius-*`） */
+  controlHeight: 28,
   controlHeightMobile: 40,
+  indicatorHeight: 26,
+  iconSize: 24,
   iconButton: 28,
   iconButtonMobile: 36,
   touchTarget: 44,
@@ -94,6 +97,15 @@ export const METRICS = {
   /* 动效：仅 120ms 透明度与描边 */
   transitionMs: 120
 } as const
+
+/**
+ * 时序刻度梯级（秒）。按「每个标签不少于 40px」从这些档里挑第一档满足的（W-28 / VX-03）：
+ * 短轮次留在 1s / 5s，长轮次升到 15s / 60s，标签格式随之从 `15s` / `mm:ss` 到 `h:mm`。
+ */
+export const TICK_STEPS_SECONDS = [METRICS.minorTickSeconds, METRICS.majorTickSeconds, 15, 60] as const
+
+/** 单次渲染的刻度节点上限（主 + 次）。超出只留主刻度，仍超出就继续升步长。 */
+export const TICK_NODE_MAX = 120
 
 /** 断点（Phase 2 §5.1）。 */
 export const BREAKPOINT = {
@@ -131,7 +143,10 @@ export const HINT_LIMIT = {
 /** 虚拟化阈值（功能设计 §8）。 */
 export const VIRTUALIZE_AT = 200
 
-/** 泳道行数 = 调用数，一行一个块；不虚拟化。 */
+/**
+ * 泳道纵向可见容量（W-26）：一次至少可见这么多行，行数超出才在泳道容器内纵向滚动。
+ * 行高保持 40（块 24 + 上下各 8），超过 6 行不压缩行高、只出滚动。
+ */
 export const LANE_MAX_ROWS = 6
 
 /** 脱敏字段名规则（功能设计 §9）。 */

@@ -11,11 +11,10 @@ import type { CSSProperties } from 'react'
  * 本模块三条铁律：
  *   1. 不写任何单套 hex fallback（`var(--x, #fff)` 在深色下会破）。
  *      浅色写根选择器，深色写 `body[data-ds-dark-theme] .ws-root`。
- *   2. 4 个自建分组色必须浅深两套，且可被宿主覆盖：
- *      `--ws-group-data: var(--dsw-workset-group-data, <自建值>)`
- *      宿主只要在 body/:root 上声明 `--dsw-workset-group-data` 就赢，插件不写死。
+ *   2. 4 个自建分组色必须浅深两套，直接写本仓 hex：`--ws-group-data: <自建值>`。
+ *      宿主侧没有对应的覆盖变量，再包一层等于承诺一个不存在的覆盖入口。
  *   3. 同一组变量同时写一份到根节点 inline style，兜底宿主丢 `<style>` 的情况。
- *      inline 同样用 `var(宿主变量, 自建值)` 形态，所以宿主覆盖在两条路径下都生效。
+ *      inline 与样式表同值，两条路径写法一致。
  */
 
 const DARK_ATTR = 'data-ds-dark-theme'
@@ -26,11 +25,10 @@ const HOST_TOKEN = {
   /* 表面（实测浅色下 bg-layer-1/2/3 全等于 bg-base，只有 card-fill 有区分） */
   surfacePage: '--dsw-alias-bg-base',
   surfacePanel: '--dsw-alias-card-fill',
-  surfacePanelHover: '--dsw-alias-card-fill-hover',
+  /* hover 与 active 是两档：hover 只表示「可点」，active 表示「正在按」，不能共用一个底 */
+  surfaceHover: '--dsw-alias-interactive-bg-hover',
   surfaceInset: '--dsw-alias-button-ghost-active-fill',
-  surfaceControl: '--dsw-alias-interactive-bg-active',
   surfaceSkeleton: '--dsw-alias-bg-skeleton',
-  surfaceTrack: '--dsw-alias-bg-layer-3',
 
   /* 文字（label-tertiary 浅色 3.55、label-caption 两套都不达 4.5、label-dimmed 1.11 —— 一律禁用） */
   textPrimary: '--dsw-alias-label-primary',
@@ -38,11 +36,8 @@ const HOST_TOKEN = {
   textOnColor: '--dsw-alias-label-primary-foreground',
 
   /* 描边（实测 1.09–1.92:1，不得作唯一信息通道） */
-  borderSubtle: '--dsw-alias-border-l1',
   border: '--dsw-alias-border-l2',
   borderStrong: '--dsw-alias-border-l3',
-  borderHeavy: '--dsw-alias-border-l4',
-  borderSelected: '--dsw-alias-border-selected',
 
   /* 状态色 */
   stateError: '--dsw-alias-state-error-primary',
@@ -52,15 +47,14 @@ const HOST_TOKEN = {
   stateBusiness: '--dsw-alias-state-business-primary',
 
   /* 状态浅底（成功/警示直接用宿主 -tertiary，实测 label-primary 在其上 11.46–17.48） */
-  surfaceSuccess: '--dsw-alias-state-success-tertiary',
   surfaceWarn: '--dsw-alias-state-warn-tertiary',
   surfaceBusiness: '--dsw-alias-state-business-tertiary',
 
-  /* 圆角 */
+  /* 圆角：只取宿主六档里的 4/8/12/16，别处一律经 `--ws-radius-*` */
+  radiusXs: '--dsw-radius-xs',
   radiusSm: '--dsw-radius-sm',
   radiusMd: '--dsw-radius-md',
-  radiusLg: '--dsw-radius-lg',
-  radiusXl: '--dsw-radius-xl'
+  radiusLg: '--dsw-radius-lg'
 } as const
 
 type TokenKey = keyof typeof HOST_TOKEN
@@ -133,13 +127,10 @@ function hostDeclarations(): [string, string][] {
   return (Object.keys(HOST_TOKEN) as TokenKey[]).map(k => [cssVar(k), `var(${HOST_TOKEN[k]})`])
 }
 
-/** 自建分组色声明：宿主变量优先，自建值兜底。宿主在 body/:root 上声明同名变量即覆盖。 */
+/** 自建分组色声明：直接是本仓定义层 hex。宿主没有这族覆盖变量，不再包一层 var。 */
 function groupDeclarations(scheme: 'light' | 'dark'): [string, string][] {
   const hex = GROUP_HEX[scheme]
-  return (Object.keys(hex) as GroupKey[]).map(k => [
-    `--ws-group-${k}`,
-    `var(--dsw-workset-group-${k}, ${hex[k]})`
-  ])
+  return (Object.keys(hex) as GroupKey[]).map(k => [`--ws-group-${k}`, hex[k]])
 }
 
 /** 探测变量：`<style>` 丢了就取不到，用来决定要不要写 inline 兜底。 */
@@ -172,7 +163,9 @@ const SKIP_LINK_FOCUS_RULE =
  * 会盖掉 :hover，所以行、折叠头、搜索框都把「会变的颜色」留在样式表里。
  *
  * 允许面约束：分组色标记只落在 bg-base / card-fill / card-fill-hover / L2 等已核实的面上；
- * 行 hover 用 card-fill-hover，预览行用 1px inset 描边（不改底），都不叠 L2 之后再 hover。
+ * 行 hover 用 surface-hover（宿主 interactive-bg-hover）——active 才用 surface-inset
+ * （宿主 button-ghost-active-fill），两档共用会把「可点」画成「正在按」；预览行用 1px inset 描边（不改底），
+ * 都不叠 L2 之后再 hover。
  */
 const CATALOG_RULES =
   `.ws-cat-search{border:${'0.5px'} solid var(--ws-border);background:var(--ws-surface-inset)}` +
@@ -180,12 +173,12 @@ const CATALOG_RULES =
   `.ws-cat-search input::placeholder{color:var(--ws-text-secondary);opacity:1}` +
   `.ws-cat-clear:hover{color:var(--ws-text-primary)}` +
   `.ws-cat-row{background:transparent}` +
-  `.ws-cat-row:hover{background:var(--ws-surface-panel-hover)}` +
+  `.ws-cat-row:hover{background:var(--ws-surface-hover)}` +
   `.ws-cat-row[data-disabled="true"]:hover{background:transparent}` +
   `.ws-cat-row:hover .ws-cat-grip{color:var(--ws-text-primary)}` +
   `.ws-cat-row[data-previewing="true"]{box-shadow:inset 0 0 0 1px var(--ws-border-strong)}` +
   `.ws-cat-auto-head{background:transparent}` +
-  `.ws-cat-auto-head:hover{background:var(--ws-surface-panel-hover)}` +
+  `.ws-cat-auto-head:hover{background:var(--ws-surface-hover)}` +
   `.ws-cat-scroll{scrollbar-width:thin;scrollbar-color:var(--ws-border-strong) transparent}`
 
 /**
@@ -200,12 +193,61 @@ const CANVAS_RULES =
 
 /**
  * 页头页签：文字页签的选中 / 悬停只能由 CSS 给——inline 的 color 会盖掉 :hover。
- * 选中态靠字重 500 + 下划线（下划线由组件画），不叠底色。
+ * 选中态靠字重 500 + 下划线（下划线由组件画，取 `--ws-text-primary`，不直引
+ * `--dsw-alias-border-selected`），不叠底色。
  */
 const TOPBAR_RULES =
   `.ws-tab{color:var(--ws-text-secondary)}` +
   `.ws-tab[aria-selected="true"]{color:var(--ws-text-primary);font-weight:500}` +
   `.ws-tab:hover{color:var(--ws-text-primary)}`
+
+/**
+ * 控件交互态（W-10 / W-32）：hover 只表示「可点」，active 只表示「正在按」，
+ * disabled 只换 token 三件套（底 / 描边 / 文字）且不写 opacity；焦点环由宿主
+ * `:focus-visible` 代管，这里一条 outline 规则都不写。
+ *
+ * 底与描边走 inline 的 `var(--ws-*-bg)` / `var(--ws-input-line)` 间接层：
+ * inline 直写颜色会盖掉 `:hover`，而 `<style>` 缺失时（宿主丢样式表）间接层回落到
+ * inline 的 token 兜底值——两条路径都不断。
+ */
+const CONTROL_RULES =
+  `.ws-btn{--ws-btn-bg:transparent}` +
+  `.ws-btn:not(.ws-btn-primary):hover:not(:disabled){--ws-btn-bg:var(--ws-surface-hover)}` +
+  `.ws-btn:not(.ws-btn-primary):active:not(:disabled){--ws-btn-bg:var(--ws-surface-inset)}` +
+  `.ws-btn:disabled{--ws-btn-bg:transparent;color:var(--ws-text-secondary);cursor:not-allowed}` +
+  `.ws-seg{--ws-seg-bg:transparent}` +
+  `.ws-seg-item[aria-selected="true"]{--ws-seg-bg:var(--ws-surface-panel)}` +
+  `.ws-seg-item:hover:not([aria-selected="true"]):not(:disabled){--ws-seg-bg:var(--ws-surface-hover)}` +
+  `.ws-seg-item:active:not(:disabled){--ws-seg-bg:var(--ws-surface-inset)}` +
+  `.ws-input{--ws-input-bg:var(--ws-surface-page);--ws-input-line:var(--ws-border)}` +
+  `.ws-input:hover:not(:disabled):not([data-open="true"]):not([aria-invalid="true"]){--ws-input-line:var(--ws-border-strong)}` +
+  `.ws-input:active:not(:disabled){--ws-input-bg:var(--ws-surface-inset)}` +
+  `.ws-input[data-open="true"]{--ws-input-line:var(--ws-text-primary)}` +
+  `.ws-input[aria-invalid="true"]{--ws-input-line:var(--ws-state-error)}` +
+  `.ws-input:disabled{--ws-input-bg:var(--ws-surface-inset);--ws-input-line:var(--ws-border);color:var(--ws-text-secondary);cursor:not-allowed}`
+
+/**
+ * 减少动效（W-12 / W-31）：内联过渡的归零在 `ui/primitives.ts` 的 `transitionStyle()` 里
+ * （`matchMedia` 求值，宿主丢 `<style>` 时仍然生效）；这段媒体查询只管类规则与 animation，
+ * 以及样式表在、内联值被别处盖住时的兜底。数值刷新本来就没有过渡。
+ */
+const REDUCED_MOTION_RULES =
+  `@media (prefers-reduced-motion: reduce){` +
+  `.ws-root,.ws-root *{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}` +
+  `}`
+
+/**
+ * 强制色（W-12）：状态点、选中标记、错误块不许只靠底色区分。
+ * 系统色只补 `outline`（inline 不写 outline，类规则才生效）；`Highlight` / `Mark` / `CanvasText`
+ * 是 forced-colors 下的关键字，不引入新 token。
+ */
+const FORCED_COLORS_RULES =
+  `@media (forced-colors: active){` +
+  `.ws-tab-underline{outline:2px solid Highlight;outline-offset:-2px}` +
+  `.ws-seg-item[aria-selected="true"]{outline:1px solid Highlight;outline-offset:-1px}` +
+  `.ws-dot{outline:1px solid CanvasText;outline-offset:1px}` +
+  `.ws-fail,.ws-state-error{outline:1px solid Mark;outline-offset:-1px}` +
+  `}`
 
 /** 注入一次即可。浅色挂根选择器，深色挂 `body[data-ds-dark-theme] .ws-root`。 */
 export const themeCss =
@@ -214,7 +256,10 @@ export const themeCss =
   SKIP_LINK_FOCUS_RULE +
   CATALOG_RULES +
   CANVAS_RULES +
-  TOPBAR_RULES
+  TOPBAR_RULES +
+  CONTROL_RULES +
+  REDUCED_MOTION_RULES +
+  FORCED_COLORS_RULES
 
 /** 组件只读这一组，不直接碰 `--dsw-*`。 */
 export const token = Object.fromEntries(
@@ -236,7 +281,7 @@ export const derived = {
 /**
  * inline 兜底：宿主若丢掉插件的 `<style>`，`var(--ws-*)` 会失效、表面变透明。
  * 探测到探针变量取不到时才挂上，避免平时与宿主 `<style>` 抢优先级。
- * inline 里同样写 `var(--dsw-workset-group-*, 自建值)`，所以宿主覆盖依然生效。
+ * inline 与样式表同值（分组色直接是 hex），两条路径不会给出两套色。
  */
 export function themeVars(hostDark: boolean): CSSProperties {
   return Object.fromEntries(declarations(hostDark ? 'dark' : 'light')) as CSSProperties

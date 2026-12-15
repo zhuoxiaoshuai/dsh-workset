@@ -112,7 +112,8 @@ export function Badge(props: { readonly text: string; readonly tone?: 'neutral' 
         border: hairline,
         borderRadius: 4,
         fontFamily: monoFont,
-        fontSize: 11,
+        /* G7：胶囊内会放中文（「已截断」等），中文取 12，11 只留给纯拉丁与数字 */
+        fontSize: 12,
         lineHeight: 1,
         color,
         whiteSpace: 'nowrap'
@@ -141,11 +142,11 @@ export function Notice(props: {
         gap: 8,
         padding: '6px 8px',
         border: hairline,
-        borderRadius: 'var(--dsw-radius-md, 8px)',
+        borderRadius: 'var(--ws-radius-sm)',
         background: token.surfaceInset
       }
     },
-    h('span', { style: { flex: 1, fontSize: 12, lineHeight: 1.5, color } }, props.text),
+    h('span', { style: { flex: 1, fontSize: 13, lineHeight: 1.5, color } }, props.text),
     props.action ?? null
   )
 }
@@ -180,7 +181,7 @@ export function DetailRows(props: { readonly rows: readonly DetailRow[] }): Retu
         },
         h('span', { style: { width: 84, flex: 'none', fontSize: 12, lineHeight: 1.5, color: token.textSecondary } }, row.label),
         row.value === undefined
-          ? h(Text, { size: 12, tone: 'secondary' }, '—')
+          ? h(Text, { size: 13, tone: 'secondary' }, '—')
           : h(
               'span',
               {
@@ -189,7 +190,7 @@ export function DetailRows(props: { readonly rows: readonly DetailRow[] }): Retu
                   flex: 1,
                   overflowWrap: 'anywhere',
                   fontFamily: row.mono === true ? monoFont : 'inherit',
-                  fontSize: 12,
+                  fontSize: 13,
                   lineHeight: 1.5,
                   color: token.textPrimary
                 }

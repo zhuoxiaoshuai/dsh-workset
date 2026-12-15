@@ -242,7 +242,7 @@ export function HeaderPanel(props: {
 }): ReturnType<typeof h> {
   const header = props.header
   if (header === null || header.at === null) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这一轮还没有请求头快照。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这一轮还没有请求头快照。')
   }
   const tools = props.tools
   const scoped = tools === undefined
@@ -268,7 +268,7 @@ export function HeaderPanel(props: {
       { style: { display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, paddingTop: 8, borderTop: hairline } },
       h(Text, { size: 12, tone: 'secondary' }, label),
       scoped.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '请求头里没有对应的工具声明。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '请求头里没有对应的工具声明。')
         : scoped.map(tool =>
             h(HeaderRow, { key: tool.name, name: tool.name, bytes: tool.bytes, tone: 'secondary' })
           )
@@ -278,7 +278,7 @@ export function HeaderPanel(props: {
 
 function ConfigView(props: { readonly config: WorksetCallDetail['context']['config'] }): ReturnType<typeof h> {
   if (props.config === undefined) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这一轮没有记录模型路由配置。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这一轮没有记录模型路由配置。')
   }
   return h(DetailRows, {
     rows: [
@@ -340,7 +340,7 @@ function MetricGrid(props: { readonly items: readonly MetricItem[] }): ReturnTyp
 
 function UsageView(props: { readonly usage: WorksetCallDetail['context']['usage'] | WorksetStepDetail['usage'] }): ReturnType<typeof h> {
   if (props.usage === undefined) {
-    return h(Text, { size: 12, tone: 'secondary' }, '未上报；不显示 0。')
+    return h(Text, { size: 13, tone: 'secondary' }, '未上报；不显示 0。')
   }
   const cells = [
     props.usage.inputTokens === undefined ? undefined : { label: '输入', value: props.usage.inputTokens },
@@ -348,7 +348,7 @@ function UsageView(props: { readonly usage: WorksetCallDetail['context']['usage'
     props.usage.totalTokens === undefined ? undefined : { label: '合计', value: props.usage.totalTokens },
   ].filter((cell): cell is { label: string; value: number } => cell !== undefined)
   if (cells.length === 0) {
-    return h(Text, { size: 12, tone: 'secondary' }, '已上报，但没有 token 字段。')
+    return h(Text, { size: 13, tone: 'secondary' }, '已上报，但没有 token 字段。')
   }
   return h(MetricGrid, {
     items: cells.map(cell => ({
@@ -446,7 +446,7 @@ function TurnEndNote(props: { readonly turnEnd?: { readonly reason: string; read
 
 function PlanView(props: { readonly plan: WorksetCallDetail['plan'] }): ReturnType<typeof h> {
   if (props.plan === null) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这次调用发生时还没有已生效的方案记录。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这次调用发生时还没有已生效的方案记录。')
   }
   const fields = props.plan.entry?.fields
   const targets = props.plan.entry?.instances
@@ -480,7 +480,7 @@ function PlanView(props: { readonly plan: WorksetCallDetail['plan'] }): ReturnTy
           style: {
             padding: '2px 0 2px 8px',
             borderLeft: `2px solid ${token.borderStrong}`,
-            fontSize: 12,
+            fontSize: 13,
             lineHeight: 1.6,
             color: token.textSecondary,
             overflowWrap: 'anywhere'
@@ -491,7 +491,7 @@ function PlanView(props: { readonly plan: WorksetCallDetail['plan'] }): ReturnTy
 
 function ApprovalsView(props: { readonly approvals: readonly WorksetApprovalView[] }): ReturnType<typeof h> {
   if (props.approvals.length === 0) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这次调用没有审批记录。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这次调用没有审批记录。')
   }
   return h(
     'div',
@@ -499,7 +499,7 @@ function ApprovalsView(props: { readonly approvals: readonly WorksetApprovalView
     props.approvals.map(item =>
       h(Inset, { key: item.id },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-          h(Text, { size: 12, weight: 500 }, APPROVAL_OUTCOME_LABELS[item.outcome] ?? item.outcome),
+          h(Text, { size: 13, weight: 500 }, APPROVAL_OUTCOME_LABELS[item.outcome] ?? item.outcome),
           h('span', { style: { flex: 1 } }),
           h(Text, { size: 11, mono: true, tone: 'secondary' }, item.id)
         ),
@@ -512,7 +512,7 @@ function ApprovalsView(props: { readonly approvals: readonly WorksetApprovalView
 
 function PtcView(props: { readonly children: readonly WorksetPtcChildView[]; readonly parentCallId?: string }): ReturnType<typeof h> {
   if (props.children.length === 0) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这次调用没有 PTC 子调用记录。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这次调用没有 PTC 子调用记录。')
   }
   return h(
     'div',
@@ -532,7 +532,7 @@ function PtcView(props: { readonly children: readonly WorksetPtcChildView[]; rea
         h('div', { style: { fontFamily: monoFont, fontSize: 11, lineHeight: 1.5, color: token.textSecondary, overflowWrap: 'anywhere' } }, child.argsPreview),
         child.resultPreview === undefined
           ? null
-          : h(Text, { size: 12, tone: 'secondary' }, `结果：${child.resultPreview}`)
+          : h(Text, { size: 13, tone: 'secondary' }, `结果：${child.resultPreview}`)
       )
     )
   )
@@ -544,7 +544,7 @@ function DeliverablesView(props: {
 }): ReturnType<typeof h> {
   const [error, setError] = useState<string | undefined>()
   if (props.items.length === 0) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这次调用没有已交付产物。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这次调用没有已交付产物。')
   }
   const open = (item: WorksetCallDetail['context']['deliverables'][number], action: 'open' | 'reveal' = 'open'): void => {
     if (props.sessionId === undefined) return
@@ -574,8 +574,8 @@ function DeliverablesView(props: {
           ...(index === 0 ? null : { borderTop: hairline })
         }
       },
-        h('span', { style: { fontSize: 12, lineHeight: 1.5, color: token.textPrimary, overflowWrap: 'anywhere' } }, item.name),
-        item.description === undefined ? null : h(Text, { size: 12, tone: 'secondary' }, item.description),
+        h('span', { style: { fontSize: 13, lineHeight: 1.5, color: token.textPrimary, overflowWrap: 'anywhere' } }, item.name),
+        item.description === undefined ? null : h(Text, { size: 13, tone: 'secondary' }, item.description),
         h('span', { style: { flex: 1 } }),
         props.sessionId === undefined ? null : h(Button, {
           variant: 'text',
@@ -595,7 +595,7 @@ function DeliverablesView(props: {
 
 function TurnEndView(props: { readonly turnEnd: WorksetCallDetail['context']['turnEnd'] }): ReturnType<typeof h> {
   if (props.turnEnd === undefined) {
-    return h(Text, { size: 12, tone: 'secondary' }, '轮次尚未收口。')
+    return h(Text, { size: 13, tone: 'secondary' }, '轮次尚未收口。')
   }
   return h(DetailRows, {
     rows: [
@@ -607,7 +607,7 @@ function TurnEndView(props: { readonly turnEnd: WorksetCallDetail['context']['tu
 
 function DeclarationView(props: { readonly declaration: WorksetCallDetail['declaration'] }): ReturnType<typeof h> {
   if (props.declaration === null) {
-    return h(Text, { size: 12, tone: 'secondary' }, '这次调用发生时没有可用的工具声明。')
+    return h(Text, { size: 13, tone: 'secondary' }, '这次调用发生时没有可用的工具声明。')
   }
   const source = DECLARATION_SOURCE_LABELS[props.declaration.source] ?? props.declaration.source
   return h(
@@ -705,7 +705,7 @@ function CallOverview(props: {
           title: '结果摘要',
           children: h(Inset, {
             style: {
-              fontSize: 12,
+              fontSize: 13,
               lineHeight: 1.6,
               color: token.textSecondary,
               whiteSpace: 'pre-wrap',
@@ -736,7 +736,7 @@ function CallArgs(props: { readonly detail: WorksetCallDetail }): ReturnType<typ
         : '工具调用收到的原始参数；JSON 解析失败时保留原文。',
       meta: h(ByteLine, { bytes: detail.call.argsBytes, truncated: detail.call.argsTruncated }),
       children: args.parsed === null && !args.failed
-        ? h(Text, { size: 12, tone: 'secondary' }, '无参数')
+        ? h(Text, { size: 13, tone: 'secondary' }, '无参数')
         : h(ParamBlock, { parsed: args.parsed, raw: detail.call.argsText, parseFailed: args.failed })
     }),
     h(DetailSection, {
@@ -759,7 +759,7 @@ export function CallResult(props: { readonly detail: WorksetCallDetail }): Retur
     return h('div', { style: detailBodyStyle },
       h(DetailSection, {
         title: '结果',
-        children: h(Text, { size: 12, tone: 'secondary' }, detail.call.status === 'running' ? '等待结果…' : '这次调用没有结果事件。')
+        children: h(Text, { size: 13, tone: 'secondary' }, detail.call.status === 'running' ? '等待结果…' : '这次调用没有结果事件。')
       })
     )
   }
@@ -874,7 +874,7 @@ function CallContext(props: {
     h(DetailSection, {
       title: '上下文窗口',
       children: context.contextWindow === undefined
-        ? h(Text, { size: 12, tone: 'secondary' }, '未记录上下文窗口。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '未记录上下文窗口。')
         : h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6 } },
             h(Text, { size: 13, mono: true, tabular: true }, context.contextWindow.toLocaleString('en-US')),
             h(Text, { size: 12, tone: 'secondary' }, 'tokens')
@@ -937,7 +937,7 @@ function StepOverview(props: {
       title: '本步调用',
       meta: h(Text, { size: 12, tone: 'secondary' }, callsMeta),
       children: detail.calls.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '这一步没有调用。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '这一步没有调用。')
         : h(StepCallList, { calls: detail.calls, onSelectCall: props.onSelectCall })
     }),
     h(TurnEndNote, { turnEnd: detail.turnEnd })
@@ -968,7 +968,7 @@ function StepCallList(props: {
         },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
           h(Badge, { text: statusLabel('call', call.status), tone: statusTone('call', call.status) }),
-          h('span', { style: { minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, lineHeight: 1.5, color: token.textPrimary } },
+          h('span', { style: { minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, lineHeight: 1.5, color: token.textPrimary } },
             call.callTitle ?? `${call.pluginLabel ?? call.plugin} · ${call.tool}`),
           call.resultBytes === undefined ? null : h(Text, { size: 11, mono: true, tone: 'secondary' }, formatBytes(call.resultBytes)),
           props.onSelectCall === undefined
@@ -977,7 +977,7 @@ function StepCallList(props: {
         ),
         props.showPreview === true && call.resultPreview !== undefined
           ? h(Inset, {
-              style: { fontSize: 12, lineHeight: 1.6, color: token.textSecondary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }
+              style: { fontSize: 13, lineHeight: 1.6, color: token.textSecondary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }
             }, call.resultPreview)
           : null
       )
@@ -995,7 +995,7 @@ export function StepInput(props: { readonly detail: WorksetStepDetail }): Return
       description: '最多显示 3 条，每条 2KB；这是本步开始前最近的输入。',
       meta: h(Text, { size: 12, tone: 'secondary' }, `${detail.userMessages.length} 条`),
       children: detail.userMessages.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '本步没有用户消息。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '本步没有用户消息。')
         : h(
             'div',
             { style: { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 } },
@@ -1006,7 +1006,7 @@ export function StepInput(props: { readonly detail: WorksetStepDetail }): Return
                   h('span', { style: { flex: 1 } }),
                   message.truncated ? h(Badge, { text: '已截断' }) : null
                 ),
-                h('div', { style: { marginTop: 5, fontSize: 12, lineHeight: 1.6, color: token.textPrimary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, message.text)
+                h('div', { style: { marginTop: 5, fontSize: 13, lineHeight: 1.6, color: token.textPrimary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, message.text)
               )
             )
           )
@@ -1014,7 +1014,7 @@ export function StepInput(props: { readonly detail: WorksetStepDetail }): Return
     h(DetailSection, {
       title: '前一步结果',
       children: detail.previous === null
-        ? h(Text, { size: 12, tone: 'secondary' }, '这是第一步。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '这是第一步。')
         : h(SummaryStats, {
             items: [
               { label: '步骤', value: `第 ${detail.previous.step} 步` },
@@ -1028,7 +1028,7 @@ export function StepInput(props: { readonly detail: WorksetStepDetail }): Return
       title: '本步声明增删',
       meta: h(Text, { size: 12, tone: 'secondary' }, `${detail.injected.length} 项`),
       children: detail.injected.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '本步没有工具增删。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '本步没有工具增删。')
         : h(
             'div',
             { style: { display: 'flex', flexDirection: 'column', minWidth: 0 } },
@@ -1066,7 +1066,7 @@ export function StepResult(props: {
       description: '结果正文按调用懒加载；这里只给每条调用的结果摘要。',
       meta: h(Text, { size: 12, tone: 'secondary' }, `${props.detail.calls.length} 次`),
       children: props.detail.calls.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '这一步没有调用。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '这一步没有调用。')
         : h(StepCallList, { calls: props.detail.calls, onSelectCall: props.onSelectCall, showPreview: true })
     })
   )
@@ -1089,7 +1089,7 @@ export function StepContext(props: { readonly detail: WorksetStepDetail }): Retu
     h(DetailSection, {
       title: '上下文窗口',
       children: props.detail.contextWindow === undefined
-        ? h(Text, { size: 12, tone: 'secondary' }, '未记录上下文窗口。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '未记录上下文窗口。')
         : h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6 } },
             h(Text, { size: 13, mono: true, tabular: true }, props.detail.contextWindow.toLocaleString('en-US')),
             h(Text, { size: 12, tone: 'secondary' }, 'tokens')
@@ -1106,7 +1106,7 @@ export function StepContext(props: { readonly detail: WorksetStepDetail }): Retu
 
 function StepTurnEnd(props: { readonly turnEnd: WorksetStepDetail['turnEnd'] }): ReturnType<typeof h> {
   if (props.turnEnd === undefined) {
-    return h(Text, { size: 12, tone: 'secondary' }, '轮次尚未收口。')
+    return h(Text, { size: 13, tone: 'secondary' }, '轮次尚未收口。')
   }
   return h(DetailRows, {
     rows: [
@@ -1201,7 +1201,7 @@ function PluginOverview(props: { readonly detail: PluginDetailView }): ReturnTyp
 function PluginCalls(props: { readonly detail: PluginDetailView; readonly onSelectCall?: (seq: number) => void }): ReturnType<typeof h> {
   if (props.detail.calls.length === 0) {
     return h('div', { style: detailBodyStyle },
-      h(DetailSection, { title: '调用', children: h(Text, { size: 12, tone: 'secondary' }, '本轮没有这个插件的调用。') })
+      h(DetailSection, { title: '调用', children: h(Text, { size: 13, tone: 'secondary' }, '本轮没有这个插件的调用。') })
     )
   }
   const visible = props.detail.calls.slice(0, CAP_PLUGIN_CALLS)
@@ -1253,7 +1253,7 @@ function PluginPlan(props: { readonly detail: PluginDetailView }): ReturnType<ty
       title: '业务字段期望',
       description: '只展示方案期望；单次参数里的实际值请打开调用详情查看。',
       children: fields.length === 0
-        ? h(Text, { size: 12, tone: 'secondary' }, '插件没有声明业务字段。')
+        ? h(Text, { size: 13, tone: 'secondary' }, '插件没有声明业务字段。')
         : h(DetailRows, { rows: fields.map(field => {
             const value = entry?.fields?.[field.key]
             return {
@@ -1318,13 +1318,13 @@ export function RecordInspector(props: RecordInspectorProps): ReturnType<typeof 
   const panel = ((): ReactNode => {
     if (props.level === 'plugin') {
       const plugin = props.plugin
-      if (plugin === null) return h(Text, { size: 12, tone: 'secondary' }, '未选中插件')
+      if (plugin === null) return h(Text, { size: 13, tone: 'secondary' }, '未选中插件')
       if (activeTab === 'calls') return h(PluginCalls, { detail: plugin, onSelectCall: props.onSelectCall })
       if (activeTab === 'plan') return h(PluginPlan, { detail: plugin })
       return h(PluginOverview, { detail: plugin })
     }
-    if (props.level === 'call' && props.call === null) return h(Text, { size: 12, tone: 'secondary' }, '未选中调用')
-    if (props.level === 'step' && props.step === null) return h(Text, { size: 12, tone: 'secondary' }, '未选中步骤')
+    if (props.level === 'call' && props.call === null) return h(Text, { size: 13, tone: 'secondary' }, '未选中调用')
+    if (props.level === 'step' && props.step === null) return h(Text, { size: 13, tone: 'secondary' }, '未选中步骤')
     if (detail.kind === 'error') {
       return props.level === 'call' && props.call !== null
         ? h('div', { style: detailBodyStyle },
@@ -1337,7 +1337,7 @@ export function RecordInspector(props: RecordInspectorProps): ReturnType<typeof 
     if (ready === undefined) {
       return h('div', { style: detailBodyStyle },
         h(Skeleton, { rows: 4, height: 16 }),
-        h(Text, { size: 12, tone: 'secondary' }, '正在取详情…'))
+        h(Text, { size: 13, tone: 'secondary' }, '正在取详情…'))
     }
     if (props.level === 'call') {
       const call = ready as WorksetCallDetail

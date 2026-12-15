@@ -121,6 +121,8 @@ export function CallPill(props: CallPillProps): ReactElement {
     {
       ref: props.pillRef,
       type: 'button',
+      // 失败块强制色下靠 outline 兜底（只靠底色的通道在 forced-colors 里会消失）
+      className: status === 'failed' ? 'ws-fail' : undefined,
       'aria-current': props.selected ? 'true' : undefined,
       'aria-describedby': descId,
       // 调用条位于步骤框的点击区域内；不拦截冒泡会被步骤级选择覆盖成「本步结果」。
@@ -134,7 +136,7 @@ export function CallPill(props: CallPillProps): ReactElement {
         height,
         padding: '0 8px',
         boxSizing: 'border-box',
-        borderRadius: 'var(--dsw-radius-md, 8px)',
+        borderRadius: 'var(--ws-radius-sm)',
         background,
         border: `${borderWidth}px ${borderStyle} ${borderColor}`,
         // 中断：右边框不画（开口）
@@ -143,7 +145,7 @@ export function CallPill(props: CallPillProps): ReactElement {
         borderBottomRightRadius: status === 'interrupted' ? 0 : undefined,
         cursor: 'pointer',
         textAlign: 'left',
-        ...transitionStyle
+        ...transitionStyle()
       }
     },
     h('span', {
@@ -160,9 +162,9 @@ export function CallPill(props: CallPillProps): ReactElement {
       'span',
       { id: descId, style: { display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none' } },
       statusIcon ? h(Icon, { name: statusIcon, size: 12, style: { color: status === 'failed' ? token.stateError : token.textPrimary } }) : null,
-      status === 'running' ? h('span', { 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness } }) : null,
+      status === 'running' ? h('span', { className: 'ws-dot', 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness } }) : null,
       statusText
-        ? h(Text, { size: 12, weight: 500 }, statusText)
+        ? h(Text, { size: 13, weight: 500 }, statusText)
         : c.durationMs !== null
           ? h(Text, { size: 11, mono: true, tone: 'secondary', tabular: true }, `${(c.durationMs / 1000).toFixed(1)}s`)
           : null
@@ -203,8 +205,8 @@ export function StepNode(props: StepNodeProps): ReactElement {
   const statusNode = ((): ReactElement => {
     if (s.status === 'running') {
       return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
-        h('span', { 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness } }),
-        h(Text, { size: 12, weight: 500 }, '进行中'))
+        h('span', { className: 'ws-dot', 'aria-hidden': 'true', style: { width: 8, height: 8, borderRadius: 4, background: token.stateBusiness } }),
+        h(Text, { size: 13, weight: 500 }, '进行中'))
     }
     if (s.status === 'has-failed') {
       const n = s.calls.filter(c => c.status === 'failed').length
@@ -250,11 +252,11 @@ export function StepNode(props: StepNodeProps): ReactElement {
           width: props.fill ? '100%' : (props.expanded ? METRICS.stepWidthExpanded : METRICS.stepWidth),
           maxWidth: props.fill ? 560 : undefined,
           boxSizing: 'border-box',
-          borderRadius: 'var(--dsw-radius-lg, 12px)',
+          borderRadius: 'var(--ws-radius-md)',
           background: token.surfacePanel,
           border: `${borderWidth}px ${borderStyle} ${borderColor}`,
           cursor: 'pointer',
-          ...transitionStyle
+          ...transitionStyle()
         }
       },
       h(
@@ -305,7 +307,7 @@ export function StepNode(props: StepNodeProps): ReactElement {
             height: 24,
             padding: '0 6px',
             border: 'none',
-            borderRadius: 'var(--dsw-radius-md, 8px)',
+            borderRadius: 'var(--ws-radius-sm)',
             background: 'transparent',
             color: token.textPrimary,
             fontSize: 13,
@@ -431,12 +433,12 @@ export function CollapsedRow(props: {
         width: '100%',
         height,
         padding: '0 12px',
-        borderRadius: 'var(--dsw-radius-md, 8px)',
+        borderRadius: 'var(--ws-radius-sm)',
         background: props.expanded ? token.surfacePanel : token.surfaceInset,
         border: `${METRICS.stroke}px solid ${token.border}`,
         cursor: 'pointer',
         textAlign: 'left',
-        ...transitionStyle
+        ...transitionStyle()
       }
     },
     h(Text, { size: 13, weight: 500 }, `第 ${s.index} 步`),
@@ -456,7 +458,7 @@ export function TooManyStepsHint(props: { onSwitch: () => void }): ReactElement 
   return h(
     'div',
     { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 } },
-    h(Text, { size: 12, tone: 'secondary' }, '已超过 8 步，切时序更合适'),
+    h(Text, { size: 13, tone: 'secondary' }, '已超过 8 步，切时序更合适'),
     h(
       'button',
       {
@@ -466,7 +468,7 @@ export function TooManyStepsHint(props: { onSwitch: () => void }): ReactElement 
           height: 24,
           padding: '0 6px',
           border: 'none',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
+          borderRadius: 'var(--ws-radius-sm)',
           background: 'transparent',
           color: token.textPrimary,
           fontSize: 13,

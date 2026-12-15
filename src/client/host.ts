@@ -5,7 +5,7 @@
  * 值来自同一份声明，重复写不会与宿主 `<style>` 冲突（都是 `--ws-*`）。
  */
 import { createElement as h, useEffect, useState } from 'react'
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import { WS_ROOT_CLASS, isHostDark, subscribeHostTheme, themeCss, themeVars } from './ui/theme.ts'
 
 const STYLE_ID = 'workset-theme'
@@ -19,7 +19,13 @@ function ensureThemeStyle(): void {
   document.head.appendChild(style)
 }
 
-export function WorksetRoot(props: { readonly children?: ReactNode }): ReactElement {
+export function WorksetRoot(props: {
+  readonly children?: ReactNode
+  /** 视图根 ref：窄宽量容器（W-05）观察的就是它，不量 window。 */
+  readonly rootRef?: Ref<HTMLDivElement>
+  /** 视图的面板语义（`role=tabpanel` + `aria-labelledby`），由 `viewPanelProps` 给。 */
+  readonly panel?: { readonly id: string; readonly role: 'tabpanel'; readonly 'aria-labelledby': string }
+}): ReactElement {
   const [dark, setDark] = useState<boolean>(() => isHostDark())
   useEffect(() => {
     ensureThemeStyle()
@@ -28,6 +34,8 @@ export function WorksetRoot(props: { readonly children?: ReactNode }): ReactElem
   return h(
     'div',
     {
+      ref: props.rootRef,
+      ...(props.panel ?? {}),
       className: WS_ROOT_CLASS,
       style: {
         ...themeVars(dark),

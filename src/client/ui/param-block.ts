@@ -100,7 +100,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
     return h(
       'div',
       { style: blockStyle },
-      h(Text, { size: 12, tone: 'secondary' }, '无参数')
+      h(Text, { size: 13, tone: 'secondary' }, '无参数')
     )
   }
 
@@ -111,7 +111,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
       h('pre', { style: preStyle }, redactRaw(props.raw)),
       h('div', { style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 } },
         h(Icon, { name: 'warning', size: 12, style: { color: token.textSecondary } }),
-        h(Text, { size: 12 }, '无法解析为 JSON，显示原文'))
+        h(Text, { size: 13 }, '无法解析为 JSON，显示原文'))
     )
   }
 
@@ -138,7 +138,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
                 // •••• 对读屏无意义，必须有 aria-label
                 { 'aria-label': `已脱敏，${e.bytes ?? 0} 字节`, style: { color: token.textSecondary } },
                 '•••• ',
-                h('span', { style: { fontSize: 11 } }, `(${e.bytes ?? 0} 字节)`)
+                h('span', { style: { fontSize: 12 } }, `(${e.bytes ?? 0} 字节)`)
               )
             : h('span', { style: { color: token.textPrimary } }, e.value ?? '')
         )
@@ -156,7 +156,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
               height: 24,
               padding: '0 6px',
               border: 'none',
-              borderRadius: 'var(--dsw-radius-md, 8px)',
+              borderRadius: 'var(--ws-radius-sm)',
               background: 'transparent',
               color: token.textPrimary,
               fontSize: 13,
@@ -172,7 +172,7 @@ export function ParamBlock(props: ParamBlockProps): ReactElement {
 
 const blockStyle: CSSProperties = {
   padding: 12,
-  borderRadius: 'var(--dsw-radius-md, 8px)',
+  borderRadius: 'var(--ws-radius-sm)',
   background: token.surfaceInset,
   border: `${0.5}px solid ${token.border}`
 }
@@ -216,20 +216,20 @@ export function CopyableRow(props: {
           height: 20,
           padding: 0,
           border: 'none',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
+          borderRadius: 'var(--ws-radius-sm)',
           background: 'transparent',
           color: copied ? token.textPrimary : token.textSecondary,
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          ...transitionStyle
+          ...transitionStyle()
         }
       },
       h(Icon, { name: copied ? 'check' : 'copy', size: 12 })
     ),
     copied
-      ? h('span', { role: 'status', 'aria-live': 'polite' }, h(Text, { size: 12, tone: 'secondary' }, '已复制'))
+      ? h('span', { role: 'status', 'aria-live': 'polite' }, h(Text, { size: 13, tone: 'secondary' }, '已复制'))
       : null
   )
 }
@@ -245,7 +245,7 @@ export function DeclarationBlock(props: { description: string; params: readonly 
       'div',
       { style: { display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8 } },
       h(Icon, { name: 'lock', size: 12, style: { color: token.textSecondary } }),
-      h(Text, { size: 12, tone: 'secondary' }, props.label ?? '工具注册时的声明 · 只读')
+      h(Text, { size: 13, tone: 'secondary' }, props.label ?? '工具注册时的声明 · 只读')
     ),
     h('p', { style: { margin: '0 0 8px', fontSize: 13, lineHeight: 1.6, color: token.textPrimary } }, props.description),
     // 二级折叠：默认只展开 description，参数表折叠（Phase 2 未决项 H）
@@ -259,7 +259,7 @@ export function DeclarationBlock(props: { description: string; params: readonly 
           height: 24,
           padding: '0 6px',
           border: 'none',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
+          borderRadius: 'var(--ws-radius-sm)',
           background: 'transparent',
           color: token.textPrimary,
           fontSize: 13,

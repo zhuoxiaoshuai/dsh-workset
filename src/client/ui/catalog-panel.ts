@@ -98,7 +98,7 @@ function CategoryHeader(props: { label: string; accent: string }): ReactElement 
       'aria-hidden': 'true',
       style: { flex: 'none', width: 2, height: 12, borderRadius: 1, background: props.accent }
     }),
-    h(Text, { size: 12, weight: 500, tone: 'primary', lineHeight: 16, style: { ...ellipsisStyle } }, props.label)
+    h(Text, { size: 13, weight: 500, tone: 'primary', lineHeight: 16, style: { ...ellipsisStyle } }, props.label)
   )
 }
 
@@ -235,8 +235,8 @@ function CatalogEmpty(props: { searching: boolean }): ReactElement {
     'div',
     { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '28px 12px' } },
     h(Icon, { name: 'search', size: 16, style: { color: token.textSecondary } }),
-    h(Text, { size: 12, tone: 'secondary' }, props.searching ? '没有匹配的插件' : '还没有可用的插件'),
-    h(Text, { size: 12, tone: 'secondary' },
+    h(Text, { size: 13, tone: 'secondary' }, props.searching ? '没有匹配的插件' : '还没有可用的插件'),
+    h(Text, { size: 13, tone: 'secondary' },
       props.searching ? '换个关键词试试' : '接入插件后会出现在目录里')
   )
 }
@@ -263,7 +263,7 @@ function RegisteredSection(props: {
       ? h(
           'div',
           { style: { padding: '2px 8px 8px' } },
-          h(Text, { size: 12, tone: 'secondary' },
+          h(Text, { size: 13, tone: 'secondary' },
             props.searching ? '没有匹配的已接入插件' : '还没有插件注册')
         )
       : h(

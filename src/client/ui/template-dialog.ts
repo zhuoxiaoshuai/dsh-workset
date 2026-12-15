@@ -45,7 +45,7 @@ function body(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
         border: '1px solid ' + token.stateError,
         background: token.surfaceWarn,
         color: token.stateError,
-        fontSize: 12,
+        fontSize: 13,
       },
     }, props.error)
   }
@@ -56,7 +56,7 @@ function body(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
 
 function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
   if (props.loading) {
-    return h('div', { style: rowStyle, children: h(Text, { size: 12, tone: 'secondary' }, '正在读取模板…') })
+    return h('div', { style: rowStyle, children: h(Text, { size: 13, tone: 'secondary' }, '正在读取模板…') })
   }
   const list = props.list
   if (list === null || list.templates.length === 0) {
@@ -67,7 +67,7 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
     })
   }
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-    h(Text, { size: 11, tone: 'secondary' }, `项目共享 · ${list.storage === 'project' ? '项目目录' : '用户目录（项目不可写）'} · ${list.templates.length} 个模板`),
+    h(Text, { size: 12, tone: 'secondary' }, `项目共享 · ${list.storage === 'project' ? '项目目录' : '用户目录（项目不可写）'} · ${list.templates.length} 个模板`),
     ...list.templates.map(template => h(TemplateRow, {
       template,
       onApply: props.onApply,
@@ -96,19 +96,19 @@ function TemplateRow(props: {
   },
   h('div', { style: { minWidth: 0, flex: 1 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-      h(Text, { size: 12, weight: 500 }, props.template.name),
-      h(Text, { size: 11, tone: 'secondary' }, `${count} 个插件`)),
+      h(Text, { size: 13, weight: 500 }, props.template.name),
+      h(Text, { size: 12, tone: 'secondary' }, `${count} 个插件`)),
     props.template.note === undefined ? null
-      : h(Text, { size: 11, tone: 'secondary' }, props.template.note)),
+      : h(Text, { size: 12, tone: 'secondary' }, props.template.note)),
   h(Button, { variant: 'text', onClick: () => props.onDelete(props.template), disabled: props.disabled, children: '删除' }),
   h(Button, { variant: 'secondary', onClick: () => props.onApply(props.template), disabled: props.disabled, children: '应用' }))
 }
 
 function saveBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-    h(Text, { size: 11, tone: 'secondary' }, `保存当前草稿（${props.draftCount} 个插件）。模板按当前会话的项目目录共享，下个会话可直接选。`),
+    h(Text, { size: 12, tone: 'secondary' }, `保存当前草稿（${props.draftCount} 个插件）。模板按当前会话的项目目录共享，下个会话可直接选。`),
     h('label', { style: labelStyle },
-      h(Text, { size: 11, weight: 500 }, '模板名称'),
+      h(Text, { size: 12, weight: 500 }, '模板名称'),
       h('input', {
         value: props.name,
         maxLength: 60,
@@ -117,7 +117,7 @@ function saveBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
         style: inputStyle,
       })),
     h('label', { style: labelStyle },
-      h(Text, { size: 11, weight: 500 }, '备注（可选）'),
+      h(Text, { size: 12, weight: 500 }, '备注（可选）'),
       h('input', {
         value: props.note,
         maxLength: 200,
@@ -140,7 +140,7 @@ function applyBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
   if (applying === null) return h('div', null)
   const issues = applying.issues
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-    h(Text, { size: 11, tone: 'secondary' }, `将用模板「${applying.template.name}」替换当前草稿。${templateSummary(issues)}`),
+    h(Text, { size: 12, tone: 'secondary' }, `将用模板「${applying.template.name}」替换当前草稿。${templateSummary(issues)}`),
     issues.length === 0 ? null
       : h('div', {
           style: {
@@ -154,7 +154,7 @@ function applyBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
         },
         ...issues.map((issue, index) => h('div', {
           key: String(index),
-          style: { fontSize: 11, lineHeight: '18px', color: issue.kind === 'environment-invalid' ? token.textSecondary : token.stateWarn },
+          style: { fontSize: 12, lineHeight: '18px', color: issue.kind === 'environment-invalid' ? token.textSecondary : token.stateWarn },
         }, `· ${issue.message}`))),
     h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
       h(Button, { variant: 'secondary', onClick: props.onClose, children: '取消' }),
@@ -174,6 +174,7 @@ const inputStyle = {
   border: '1px solid ' + token.border,
   background: token.surfacePanel,
   color: token.textPrimary,
-  fontSize: 12,
-  outline: 'none',
+  fontSize: 13,
+  // 焦点环由宿主 `:focus-visible` 供给；这里只让环内缩，不抹环
+  outlineOffset: 1,
 }

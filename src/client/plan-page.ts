@@ -8,6 +8,7 @@
 import { createElement as h, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
 import type { WorksetView } from './view-tabs.ts'
+import { viewPanelProps } from './view-tabs.ts'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
 import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
@@ -26,6 +27,8 @@ import {
 import { CatalogPanel } from './ui/catalog-panel.ts'
 import { Inspector } from './ui/plan-inspector.ts'
 import { WorksetTopbar } from './ui/workset-header.ts'
+import { useContainerWidth } from './ui/container-width.ts'
+import { readViewMemory, rememberActiveSession, writeViewMemory } from './ui/view-memory.ts'
 import { TemplateDialog, type TemplatePanelMode } from './ui/template-dialog.ts'
 import {
   buildTemplateDraft,
@@ -159,6 +162,8 @@ export interface PlanCommitBarProps {
   readonly stats: string
   /** 草稿为空：主按钮禁用，状态行给入口提示。 */
   readonly empty: boolean
+  /** 无选中会话（workset 的无权限态）：AI 写入口置灰并说明原因。 */
+  readonly blocked: boolean
   readonly undoable: boolean
   readonly saving: boolean
   readonly onUndo: () => void
@@ -198,7 +203,7 @@ function StateChip(props: { state: PlanState }): ReturnType<typeof h> {
         flex: 'none'
       }
     },
-    h('span', { 'aria-hidden': 'true', style: stateDotStyle(meta.dot) }),
+    h('span', { className: 'ws-dot', 'aria-hidden': 'true', style: stateDotStyle(meta.dot) }),
     h(Text, { size: 12, weight: 500, lineHeight: 16 }, meta.label)
   )
 }
@@ -208,10 +213,13 @@ function StateChip(props: { state: PlanState }): ReturnType<typeof h> {
  * 这条带替代了原来压在页尾的底栏——确认动作和它描述的对象（画布）在同一屏顶部。
  */
 export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
-  const detail = props.notice
-    ?? (props.empty
-      ? '从左侧目录加入插件，或在画布上拖入'
-      : props.state === 'confirmed' ? `工具描述与提示已生效 · ${props.stats}` : props.stats)
+  // 无选中会话优先于其余说明：入口为什么不能点，必须写在同一条状态行里
+  const detail = props.blocked
+    ? '未选中会话：确认工作集是 AI 写入口，已置灰'
+    : props.notice
+      ?? (props.empty
+        ? '从左侧目录加入插件，或在画布上拖入'
+        : props.state === 'confirmed' ? `工具描述与提示已生效 · ${props.stats}` : props.stats)
   const alerting = props.noticeRole === 'alert' && props.notice !== null
   const confirmLabel = props.state === 'confirmed' ? '已确认' : props.state === 'revising' ? '保存修订' : '确认并开始'
 
@@ -246,7 +254,7 @@ export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
     h(Button, {
       variant: 'primary',
       loading: props.saving,
-      disabled: props.empty || props.state === 'confirmed',
+      disabled: props.blocked || props.empty || props.state === 'confirmed',
       // 已确认时主按钮退成「状态」：勾 + 已确认，禁用但不消失，位置不跳
       icon: props.state === 'confirmed' ? 'check' : undefined,
       onClick: props.onConfirm,
@@ -289,7 +297,7 @@ export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
         },
         alerting ? h(Icon, { name: 'warning', size: 12, style: { color: token.stateError, flex: 'none' } }) : null,
         h(Text, {
-          size: 12,
+          size: 13,
           tone: props.notice === null ? 'secondary' : 'primary',
           style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }
         }, detail)
@@ -326,21 +334,26 @@ export type WorksetPlanPageProps = PluginPageContext & {
 
 export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const sessionId = props.conversationId
+  // 无选中会话 = workset 的「无权限」：AI 写入口（确认工作集）置灰，且不发取数请求
+  const noSession = sessionId.trim() === ''
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [entries, setEntries] = useState<readonly CatalogEntry[]>([])
   const [record, setRecord] = useState<PlanPayload['plan']>(null)
   const [draft, setDraft] = useState<DraftEntry[]>([])
   // 画布选中（可编辑）与目录预览（只读）是两条独立状态，互不复用语义
-  const [selected, setSelected] = useState<string | null>(null)
+  // 视图保活（W-04）：选中与缩放从内存记忆里取初值，切走再切回不至于跳回空白画布
+  const [selected, setSelected] = useState<string | null>(() => readViewMemory(sessionId, 'plan')?.selectedPlugin ?? null)
   const [preview, setPreview] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [zoom, setZoom] = useState(1)
+  const [zoom, setZoom] = useState(() => readViewMemory(sessionId, 'plan')?.zoom ?? 1)
   const [dragOver, setDragOver] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('status')
-  const [width, setWidth] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
+  // 窄宽档量的是视图根容器（W-05），与记录页共用同一个 hook，不各自量一份
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const width = useContainerWidth(rootRef)
   const [history, setHistory] = useState<DraftEntry[][]>([])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const [canvasWidth, setCanvasWidth] = useState(0)
@@ -371,12 +384,10 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   }, [loading])
 
   useEffect(() => {
-    const onResize = (): void => setWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  useEffect(() => {
+    if (noSession) {
+      setLoading(false)
+      return
+    }
     const controller = new AbortController()
     let alive = true
     void (async () => {
@@ -401,7 +412,20 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       }
     })()
     return () => { alive = false; controller.abort() }
+  }, [sessionId, noSession])
+
+  // 视图保活（W-04）：切会话时清掉上一个会话的记忆，并换成本会话的选中与缩放；
+  // 之后每次改动回写。只存视图态，草稿与撤销栈仍归组件（N4，不进本轮）。
+  useEffect(() => {
+    rememberActiveSession(sessionId)
+    const memory = readViewMemory(sessionId, 'plan')
+    setSelected(memory?.selectedPlugin ?? null)
+    setZoom(memory?.zoom ?? 1)
   }, [sessionId])
+
+  useEffect(() => {
+    writeViewMemory(sessionId, 'plan', { selectedPlugin: selected, zoom })
+  }, [sessionId, selected, zoom])
 
   const committed = useMemo(() => draftFromPlan(record), [record])
   const planState: PlanState = derivePlanState(record, draft, committed)
@@ -708,6 +732,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       noticeRole,
       stats: footerStats(draft, byPlugin),
       empty: draft.length === 0,
+      blocked: noSession,
       undoable: canUndo(history),
       saving,
       onUndo: undo,
@@ -836,26 +861,34 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     })
   )
 
-  const body = loading
-    ? h('div', { style: { padding: 24, flex: 1 } }, h(Skeleton, { rows: 4, height: 44 }))
-    : error !== null
-      ? h('div', { style: { padding: 24, flex: 1 } },
-          h(EmptyState, { icon: 'warning', text: '取不到方案', sub: error }))
-      : entries.length === 0
-        ? h('div', { style: { padding: 24, flex: 1, display: 'flex', flexDirection: 'column', gap: 12 } },
-            h(EmptyState, {
-              icon: 'plugin-tool-search',
-              text: '目录里还没有插件',
-              sub: '宿主没有可用的工具，或者工具名不在已知前缀里。',
-              action: h(Button, { variant: 'secondary', onClick: () => props.onViewChange?.('record'), children: '先看执行记录' })
-            }))
-        : h(
-            'div',
-            { style: planGridStyle(mobile, threeCol) },
-            catalog,
-            canvas,
-            mobile ? null : inspector
-          )
+  const body = noSession
+    ? h('div', { style: { padding: 24, flex: 1 } },
+        h(EmptyState, {
+          tone: 'denied',
+          icon: 'blocked',
+          text: '没有选中会话',
+          sub: '工作集按会话记录方案。先在左侧选择一个 DSH 对话，再配置并确认工作集。'
+        }))
+    : loading
+      ? h('div', { style: { padding: 24, flex: 1 } }, h(Skeleton, { rows: 4, height: 44 }))
+      : error !== null
+        ? h('div', { style: { padding: 24, flex: 1 } },
+            h(EmptyState, { tone: 'error', icon: 'warning', text: '取不到方案', sub: error }))
+        : entries.length === 0
+          ? h('div', { style: { padding: 24, flex: 1, display: 'flex', flexDirection: 'column', gap: 12 } },
+              h(EmptyState, {
+                icon: 'plugin-tool-search',
+                text: '目录里还没有插件',
+                sub: '宿主没有可用的工具，或者工具名不在已知前缀里。',
+                action: h(Button, { variant: 'secondary', onClick: () => props.onViewChange?.('record'), children: '先看执行记录' })
+              }))
+          : h(
+              'div',
+              { style: planGridStyle(mobile, threeCol) },
+              catalog,
+              canvas,
+              mobile ? null : inspector
+            )
 
   const planReady = !loading && error === null && entries.length > 0
   const planSkipLinks = skipLinks(planReady, [
@@ -863,7 +896,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     { href: `#${PLAN_INSPECTOR_ID}`, label: '跳到检查器' }
   ])
 
-  return h(WorksetRoot, {},
+  return h(WorksetRoot, { rootRef, panel: viewPanelProps(props.worksetView ?? 'plan') },
     ...planSkipLinks.map(link => h('a', skipLinkProps(link.href, link.label))),
     topbar,
     body,

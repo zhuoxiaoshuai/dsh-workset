@@ -17,9 +17,13 @@ import { token } from './theme.ts'
 
 /* ---------- 文字 ---------- */
 
+/**
+ * 字阶（表 A / W-19）：13 是正文，12 是元信息下限，16 只给页标题与对话框标题。
+ * 11 只给等宽读数（拉丁数字与标识符），中文一律不上 11。
+ */
 export function Text(props: {
   children?: ReactNode
-  size?: 11 | 12 | 13 | 14 | 15
+  size?: 11 | 12 | 13 | 14 | 15 | 16
   weight?: 400 | 500
   tone?: 'primary' | 'secondary' | 'onColor'
   mono?: boolean
@@ -77,12 +81,15 @@ export function Button(props: ButtonProps): ReactElement {
     justifyContent: 'center',
     gap: 6,
     border: 'none',
-    borderRadius: 'var(--dsw-radius-md, 8px)',
+    borderRadius: 'var(--ws-radius-sm)',
     fontFamily: sansFont,
     fontSize: 13,
     fontWeight: METRICS.weightMedium,
     cursor: props.disabled === true ? 'not-allowed' : 'pointer',
-    ...transitionStyle
+    // 非主按钮的底经 `.ws-btn` 的变量给（hover / active 两档），inline 只留兜底值：
+    // inline 直写 transparent 会盖掉 :hover，而 `<style>` 缺失时兜底值仍然生效。
+    background: props.variant === 'primary' ? token.textPrimary : 'var(--ws-btn-bg, transparent)',
+    ...transitionStyle()
   }
 
   let variant: CSSProperties
@@ -91,7 +98,6 @@ export function Button(props: ButtonProps): ReactElement {
       height: METRICS.controlHeight,
       minWidth: 112,
       padding: '0 16px',
-      background: token.textPrimary,
       color: token.textOnColor
     }
   } else if (props.variant === 'secondary') {
@@ -99,7 +105,6 @@ export function Button(props: ButtonProps): ReactElement {
       height: METRICS.controlHeight,
       minWidth: 64,
       padding: '0 16px',
-      background: 'transparent',
       border: `${METRICS.stroke}px solid ${token.border}`,
       color: token.textPrimary
     }
@@ -107,7 +112,6 @@ export function Button(props: ButtonProps): ReactElement {
     variant = {
       height: 24,
       padding: '0 6px',
-      background: 'transparent',
       color: props.accent === true ? token.stateBusiness : token.textPrimary
     }
   } else {
@@ -115,7 +119,6 @@ export function Button(props: ButtonProps): ReactElement {
       width: METRICS.iconButton,
       height: METRICS.iconButton,
       padding: 0,
-      background: 'transparent',
       color: token.textSecondary
     }
   }
@@ -146,6 +149,7 @@ export function Button(props: ButtonProps): ReactElement {
     'button',
     {
       type: 'button',
+      className: `ws-btn ws-btn-${props.variant}`,
       disabled: props.disabled === true || props.loading === true,
       'aria-busy': props.loading === true ? 'true' : undefined,
       'aria-label': props.label,
@@ -176,12 +180,13 @@ export function Segmented<T extends string>(props: {
     {
       role: 'tablist',
       'aria-label': props.label,
+      className: 'ws-seg',
       style: {
         display: 'inline-flex',
         padding: 2,
         height: METRICS.controlHeight,
         boxSizing: 'border-box',
-        borderRadius: 'var(--dsw-radius-md, 8px)',
+        borderRadius: 'var(--ws-radius-sm)',
         background: token.surfaceInset,
         ...(props.width ? { width: props.width } : null)
       }
@@ -193,6 +198,7 @@ export function Segmented<T extends string>(props: {
           key: opt.value,
           type: 'button',
           role: 'tab',
+          className: 'ws-seg-item',
           'aria-selected': props.value === opt.value ? 'true' : 'false',
           tabIndex: props.value === opt.value ? 0 : -1,
           style: {
@@ -204,11 +210,12 @@ export function Segmented<T extends string>(props: {
             fontSize: 13,
             fontWeight: props.value === opt.value ? METRICS.weightMedium : METRICS.weightRegular,
             color: props.value === opt.value ? token.textPrimary : token.textSecondary,
-            background: props.value === opt.value ? token.surfacePanel : 'transparent',
+            // 选中 / hover / 按下三档的底由 `.ws-seg-item` 的 `--ws-seg-bg` 给
+            background: 'var(--ws-seg-bg, transparent)',
             // 选中段靠「底色 + 字重 + 0.5px 描边」三通道，不靠描边单独承载
             boxShadow: props.value === opt.value ? `inset 0 0 0 ${METRICS.stroke}px ${token.border}` : 'none',
             cursor: 'pointer',
-            ...transitionStyle
+            ...transitionStyle()
           },
           onClick: () => props.onChange(opt.value)
         },
@@ -252,7 +259,7 @@ export function ReadOnlySwitch(props: {
           background: disabled ? token.surfaceInset : on ? token.textPrimary : token.surfaceInset,
           border: disabled || !on ? `${METRICS.stroke}px solid ${token.border}` : 'none',
           cursor: disabled ? 'not-allowed' : 'pointer',
-          ...transitionStyle
+          ...transitionStyle()
         },
         onClick: () => { if (!disabled) props.onChange(!on) }
       },
@@ -337,6 +344,8 @@ export function Select(props: {
         ref: triggerRef,
         type: 'button',
         role: 'combobox',
+        className: 'ws-input',
+        'data-open': open ? 'true' : 'false',
         'aria-expanded': open ? 'true' : 'false',
         'aria-controls': listId,
         'aria-label': props.label,
@@ -351,15 +360,16 @@ export function Select(props: {
           height: METRICS.controlHeight,
           padding: '0 8px 0 10px',
           boxSizing: 'border-box',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
-          // 默认底 L0：L2 只用于禁用/冻结，可编辑控件用 L2 会被读成只读
-          background: disabled ? token.surfaceInset : token.surfacePage,
-          border: `${props.invalid === true || open ? METRICS.strokeStrong : METRICS.stroke}px solid ${
+          borderRadius: 'var(--ws-radius-sm)',
+          // 默认底 L0：L2 只用于禁用/冻结，可编辑控件用 L2 会被读成只读。
+          // hover / 按下 / 禁用三档由 `.ws-input` 的变量给，inline 只留兜底值。
+          background: `var(--ws-input-bg, ${disabled ? token.surfaceInset : token.surfacePage})`,
+          border: `${props.invalid === true || open ? METRICS.strokeStrong : METRICS.stroke}px solid var(--ws-input-line, ${
             props.invalid === true ? token.stateError : open ? token.textPrimary : token.border
-          }`,
+          })`,
           cursor: disabled ? 'not-allowed' : 'pointer',
           textAlign: 'left',
-          ...transitionStyle
+          ...transitionStyle()
         },
         onClick: () => { if (!disabled) setOpen(v => !v) }
       },
@@ -386,7 +396,7 @@ export function Select(props: {
     ),
     props.invalid === true && props.errorText
       ? h('div', { id: errId, role: 'alert', style: { marginTop: 4 } },
-          h(Text, { size: 12 }, props.errorText))
+          h(Text, { size: 13 }, props.errorText))
       : null,
     open
       ? h(
@@ -407,7 +417,7 @@ export function Select(props: {
               margin: 0,
               listStyle: 'none',
               zIndex: 20,
-              borderRadius: 'var(--dsw-radius-xl, 16px)',
+              borderRadius: 'var(--ws-radius-lg)',
               background: token.surfacePanel,
               border: `${METRICS.stroke}px solid ${token.border}`
             }
@@ -433,7 +443,7 @@ export function Select(props: {
                     height: METRICS.controlHeight,
                     padding: '0 8px',
                     border: 'none',
-                    borderRadius: 'var(--dsw-radius-md, 8px)',
+                    borderRadius: 'var(--ws-radius-sm)',
                     background: 'transparent',
                     textAlign: 'left',
                     cursor: opt.disabled === true ? 'not-allowed' : 'pointer'
@@ -522,6 +532,8 @@ export function MultiSelect(props: {
         ref: triggerRef,
         type: 'button',
         role: 'combobox',
+        className: 'ws-input',
+        'data-open': open ? 'true' : 'false',
         'aria-expanded': open ? 'true' : 'false',
         'aria-controls': listId,
         'aria-label': props.label,
@@ -536,15 +548,15 @@ export function MultiSelect(props: {
           minHeight: METRICS.controlHeight,
           padding: '5px 8px 5px 10px',
           boxSizing: 'border-box',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
-          // 同上：可编辑用 L0，L2 只留给禁用
-          background: disabled ? token.surfaceInset : token.surfacePage,
-          border: `${props.invalid === true || open ? METRICS.strokeStrong : METRICS.stroke}px solid ${
+          borderRadius: 'var(--ws-radius-sm)',
+          // 同上：可编辑用 L0，L2 只留给禁用；hover / 按下 / 禁用经 `.ws-input` 的变量
+          background: `var(--ws-input-bg, ${disabled ? token.surfaceInset : token.surfacePage})`,
+          border: `${props.invalid === true || open ? METRICS.strokeStrong : METRICS.stroke}px solid var(--ws-input-line, ${
             props.invalid === true ? token.stateError : open ? token.textPrimary : token.border
-          }`,
+          })`,
           cursor: disabled ? 'not-allowed' : 'pointer',
           textAlign: 'left',
-          ...transitionStyle
+          ...transitionStyle()
         },
         onClick: () => { if (!disabled) setOpen(value => !value) }
       },
@@ -563,7 +575,7 @@ export function MultiSelect(props: {
     ),
     props.invalid === true && props.errorText
       ? h('div', { id: errId, role: 'alert', style: { marginTop: 4 } },
-          h(Text, { size: 12 }, props.errorText))
+          h(Text, { size: 13 }, props.errorText))
       : null,
     open
       ? h(
@@ -576,7 +588,7 @@ export function MultiSelect(props: {
               right: 0,
               marginTop: 4,
               zIndex: 20,
-              borderRadius: 'var(--dsw-radius-xl, 16px)',
+              borderRadius: 'var(--ws-radius-lg)',
               background: token.surfacePanel,
               border: `${METRICS.stroke}px solid ${token.border}`,
               overflow: 'hidden'
@@ -612,7 +624,7 @@ export function MultiSelect(props: {
                       minHeight: METRICS.controlHeight,
                       padding: '4px 8px',
                       border: 'none',
-                      borderRadius: 'var(--dsw-radius-md, 8px)',
+                      borderRadius: 'var(--ws-radius-sm)',
                       background: 'transparent',
                       textAlign: 'left',
                       cursor: option.disabled === true ? 'not-allowed' : 'pointer'
@@ -652,10 +664,40 @@ export function MultiSelect(props: {
   )
 }
 
-export function EmptyState(props: { icon: IconName; text: string; sub?: string; action?: ReactNode }): ReactElement {
+/* ---------- 状态容器：空 / 加载 / 错误 / 无权限 ---------- */
+
+/**
+ * 四态各用独立容器语义（W-09）：role 与文案前缀分开，不共用一条灰色提示。
+ *   空态 `role=status` + 下一步动作；加载态 `role=status` + `aria-busy`；
+ *   错误态 `role=alert` +「失败：」结论前缀（状态色不作文字色，深色下不达标）；
+ *   无权限 `role=note` +「无权限：」原因前缀，且不渲染任何被禁动作。
+ */
+export type EmptyTone = 'empty' | 'loading' | 'error' | 'denied'
+
+const EMPTY_TONE = {
+  empty: { role: 'status', busy: false, prefix: '' },
+  loading: { role: 'status', busy: true, prefix: '加载中' },
+  error: { role: 'alert', busy: false, prefix: '失败' },
+  denied: { role: 'note', busy: false, prefix: '无权限' }
+} as const
+
+export function EmptyState(props: {
+  icon: IconName
+  text: string
+  sub?: string
+  action?: ReactNode
+  tone?: EmptyTone
+}): ReactElement {
+  const tone = props.tone ?? 'empty'
+  const meta = EMPTY_TONE[tone]
+  const head = meta.prefix === '' ? props.text : `${meta.prefix}：${props.text}`
   return h(
     'div',
     {
+      role: meta.role,
+      'aria-busy': meta.busy ? 'true' : undefined,
+      'data-tone': tone,
+      className: `ws-state ws-state-${tone}`,
       style: {
         display: 'flex',
         flexDirection: 'column',
@@ -667,9 +709,11 @@ export function EmptyState(props: { icon: IconName; text: string; sub?: string; 
       }
     },
     h(Icon, { name: props.icon, size: 16 }),
-    h(Text, { size: 13, tone: 'secondary' }, props.text),
+    // 错误 / 无权限的结论用 primary 文字：状态色当文字色在深色下只有 2.92:1
+    h(Text, { size: 13, tone: tone === 'error' || tone === 'denied' ? 'primary' : 'secondary' }, head),
     props.sub ? h(Text, { size: 12, tone: 'secondary' }, props.sub) : null,
-    props.action ?? null
+    // 无权限不渲染被禁动作
+    tone === 'denied' ? null : props.action ?? null
   )
 }
 
@@ -745,7 +789,7 @@ export function Tooltip(props: { text: string; children?: ReactNode; style?: CSS
               marginBottom: 4,
               maxWidth: 320,
               padding: '4px 8px',
-              borderRadius: 'var(--dsw-radius-md, 8px)',
+              borderRadius: 'var(--ws-radius-sm)',
               background: token.textPrimary,
               color: token.textOnColor,
               fontSize: 12,

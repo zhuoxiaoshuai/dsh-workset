@@ -172,7 +172,7 @@ export function CatalogRow(props: CatalogRowProps): ReactElement {
           cursor: disabled ? 'not-allowed' : 'pointer',
           // 密集控件用负 offset，让焦点环贴在行内
           outlineOffset: -2,
-          ...transitionStyle
+          ...transitionStyle()
         }
       },
       // 图标底片：28px，L2 面；分组色图标只落在允许面上
@@ -383,7 +383,7 @@ export function CanvasBlock(props: CanvasBlockProps): ReactElement {
           opacity: props.dragging === true ? 0.5 : 1,
           cursor: 'pointer',
           outlineOffset: 2,
-          ...transitionStyle
+          ...transitionStyle()
         }
       },
       // 分组色竖条：y=12 到 y=84，上下各留 12px 不贴边，避免圆角裁切
@@ -430,7 +430,7 @@ export function CanvasBlock(props: CanvasBlockProps): ReactElement {
             padding: 4,
             boxSizing: 'border-box',
             minHeight: 44,
-            borderRadius: 'var(--dsw-radius-md, 8px)',
+            borderRadius: 'var(--ws-radius-sm)',
             // 元信息底板：5% 前景色叠加，浅色略沉、深色略提，两主题都能看出「标题 / 目标·工具」两级
             background: `color-mix(in srgb, ${token.textPrimary} 5%, transparent)`
           }
@@ -461,7 +461,7 @@ export function CanvasBlock(props: CanvasBlockProps): ReactElement {
           height: 20,
           padding: 0,
           border: 'none',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
+          borderRadius: 'var(--ws-radius-sm)',
           background: 'transparent',
           color: token.textSecondary,
           cursor: 'pointer',
@@ -501,11 +501,11 @@ export function PlaceholderBlock(props: { x: number; y: number; dragOver: boolea
         justifyContent: 'center',
         gap: 4,
         color: token.textSecondary,
-        ...transitionStyle
+        ...transitionStyle()
       }
     },
     h(Icon, { name: 'plus', size: 14 }),
-    h(Text, { size: 12, tone: 'secondary' }, '拖入插件')
+    h(Text, { size: 13, tone: 'secondary' }, '拖入插件')
   )
 }
 
@@ -646,7 +646,7 @@ export function CanvasNote(): ReactElement {
           lineHeight: 1,
           cursor: 'help',
           userSelect: 'none',
-          ...transitionStyle
+          ...transitionStyle()
         }
       },
       '?'
@@ -672,7 +672,7 @@ export function ZoomControls(props: {
           height: METRICS.iconButton,
           padding: 0,
           border: 'none',
-          borderRadius: 'var(--dsw-radius-md, 8px)',
+          borderRadius: 'var(--ws-radius-sm)',
           background: 'transparent',
           color: token.textSecondary,
           cursor: 'pointer',
@@ -694,7 +694,7 @@ export function ZoomControls(props: {
         alignItems: 'center',
         gap: 4,
         padding: 2,
-        borderRadius: 'var(--dsw-radius-md, 8px)',
+        borderRadius: 'var(--ws-radius-sm)',
         background: token.surfacePanel,
         border: `${METRICS.stroke}px solid ${token.border}`
       }
