@@ -4,7 +4,7 @@
 
 > 比对对象：仓库 `G:\ai\DSH\dsh-workset` 的宿主侧实现，对照设计口径目录 `G:\ai\DSH\dsh-workset\design-verify`。
 > 最高效力依据：`插件工作集-功能设计-2026-12-06.md` §6、§7；辅以 `插件工作集-前端落地方案-2026-12-06.md` 中与 host 协议/接口相关的条款。`编排插件方案-2026-12-06.md` 已被取代，未引用。
-> 代码侧依据：`docs/host-contract.md`、`src/index.ts`、`src/workset/{routes,guard,header,prompt,round,plan-store,entries,discover,types}.ts`、`test/host.test.mjs`（另引用 `test/plan-page.test.mjs` 中目录合并两条断言）。
+> 代码侧依据：`docs/host-contract.md`、`src/index.ts`、`src/workset/{routes,guard,header,prompt,round,plan-store,plugin-record,entries,discover,types}.ts`、`test/host.test.mjs`、`test/plugin-record.test.mjs`（另引用 `test/plan-page.test.mjs` 中目录合并两条断言）。
 > 比对方式：纯静态阅读 + 既有单测断言；**不装包、不启 Harness、不跑端到端、不压测**。凡需真实请求/真实 pipeline 才能判定的条目，状态标 `blocked` 并在 §9 说明原因。
 > 既有偏离基线：`docs/ui-conformance.md` 的 D1–D7，本文件引用 D 编号，不重复发现。
 
@@ -63,29 +63,31 @@
 | host-contract.md §2：`seq` 非整数 → 400 `invalid-seq` | `src/workset/routes.ts:127-129` | 静态断言：`!Number.isInteger(seq)` → `RouteError(400, 'invalid-seq', 'seq 必须是整数事件序号。')` | 符合（静态映射）；线上 400 blocked，见 §9 B1 | 无 |
 | host-contract.md §2：取 `seq` 之前（含）最近一条 `request/header`；缺省取最后一条 | `src/workset/header.ts:61-67` | 测试 `host.test.mjs` 同条：`summarizeHeader(events, 0).at === null`；循环保留最后一条 `event.seq <= beforeSeq` 的事件 | 符合 | 无请求头事件时返回空摘要 `at: null` |
 | host-contract.md §2 `POST /plugins/workset/confirm` | `src/workset/routes.ts:137-141` | 静态断言：`methods: ['POST']`、`auth: 'required'`；写操作走 JSON 路由，未注册 resource 路由（符合功能设计 §7 行 339） | 符合 | 无 |
-| host-contract.md §2 confirm 请求体 `{ sessionId, environment, entries, injectedTools? }` | `src/workset/routes.ts:142-146`；`src/workset/types.ts:101-126` | 静态断言：`parseConfirmInput` 解析 `environment/entries/injectedTools`；`sessionId` 单独从 `body.sessionId` 读取（:145） | 符合 | 无 |
+| host-contract.md §2 confirm 请求体 `{ sessionId, environment, entries, injectedTools? }` | `src/workset/routes.ts:142-146`；`src/workset/types.ts:246-264` | 静态断言：`parseConfirmInput` 解析 `environment/entries/injectedTools`；`sessionId` 单独从 `body.sessionId` 读取（:145） | 符合 | 无 |
 | host-contract.md §2：`injectedTools` 省略或空数组时，从已登记入口的工具集合派生 | `src/workset/routes.ts:45,49`；`src/workset/entries.ts:83-91` | 测试 `host.test.mjs`「confirmation derives injected tools from registered entries and takes the next revision」：空 `injectedTools` 派生出 `['database_query','database_catalog']` | 符合（静态） | 派生只查 `WorksetEntries` 注册表；自动发现（D4）插件不在注册表内，其工具不会进派生集，见 §3 与 §9 B4 |
-| host-contract.md §2：返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1 | `src/workset/routes.ts:148-150`；`src/workset/plan-store.ts:66-68` | 测试同上：返回 `plan.revision === 2`；`nextRevision = (read?.revision ?? 0) + 1` | 符合 | 无 |
+| host-contract.md §2：返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1 | `src/workset/routes.ts:148-150`；`src/workset/plan-store.ts:80-82` | 测试同上：返回 `plan.revision === 2`；`nextRevision = (read?.revision ?? 0) + 1` | 符合 | 无 |
 | host-contract.md §2 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404) | `src/workset/routes.ts:57,59,144,146` | 静态断言：`parseConfirmInput` 返回 `undefined` → 400 `invalid-plan`（:144）；`sessionById` 缺参 400、缺失 404 | 符合（静态映射）；线上状态码 blocked，见 §9 B1 | 校验顺序：先 `invalid-plan` 后 `session-id-required`（body 结构非法时不回读 sessionId） |
-| 功能设计 §4.7 行 154：记录写入失败 → 回滚到未确认态并提示，不进入执行 | `src/workset/plan-store.ts:53-58`；`src/workset/routes.ts:148-150` | 静态断言：`appendPluginRecord` 失败不改日志（dsh-session 注释"a rejected record does not change the log"）；host 路由未捕获写异常，异常上浮到 kit 落 500；页面态回滚在客户端 | 偏差 | 服务端无半成品记录；但"回滚未确认态"属客户端页面态职责，host 侧不提供回滚接口 |
+| 功能设计 §4.7 行 154：记录写入失败 → 回滚到未确认态并提示，不进入执行 | `src/workset/plan-store.ts:67-72`；`src/workset/plugin-record.ts:39-41`；`src/workset/routes.ts:148-150` | 静态断言：`appendPluginRecord`（`dsh-session-store`）失败不改日志（该包注释"a rejected record does not change the log"）；host 路由未捕获写异常，异常上浮到 kit 落 500；页面态回滚在客户端 | 偏差 | 服务端无半成品记录；但"回滚未确认态"属客户端页面态职责，host 侧不提供回滚接口 |
 
 ---
 
 ## 2. 记录形状与持久化
 
+> 记录读写位置（DSH 0.3）：类型名与 `plugin:` 语法、本地读 `readPluginRecord`、写 `appendPlanRecord` 都在 `src/workset/plugin-record.ts`；写调用的是 `@deepseek-ai/dsh-session-store` 的 `appendPluginRecord`（0.3 起 `appendPluginRecord` / `pluginRecordOf` 已从 `dsh-session` 移到该包）。`src/workset/plan-store.ts` 只保留缓存、`planAt` / `latestPlan` 与修订号，对外签名不变。不能用 `Session.append` 写 `plugin:` 事件：0.3 的 `SessionEventInput` 没有 `ignorable` 位，`dsh-session-persistence` 会按未知且必需的记录拒读整条会话。测试 `test/plugin-record.test.mjs` 覆盖老日志读回、坏 payload / 他人记录 / 普通事件跳过、缺 `ignorable` 降级不抛错。
+
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
-| 功能设计 §6.2 行 279-280：`type: "plugin:workset/plan"`、`ignorable: true` | `src/workset/types.ts:15`；`src/workset/plan-store.ts:54`；`node_modules/@deepseek-ai/dsh-session/src/index.ts:640` | 静态断言：`PLAN_RECORD_TYPE = 'plugin:workset/plan'`；`appendPluginRecord` 提交信封固定 `ignorable: true`（session 包内部），插件代码无需也无法改写该标志 | 符合 | 记录随日志持久化，未知事件可被旧读取方忽略 |
-| 功能设计 §6.2 行 282：`data.revision` 为整数修订号 | `src/workset/types.ts:35,83-84` | 测试 `host.test.mjs`「plan data is validated on read」：`revision: 0` 被丢弃；校验 `Number.isSafeInteger(revision) && revision >= 1` | 符合 | 非整数、0、负数、不安全整数的旧记录按非法丢弃 |
-| 功能设计 §6.2 行 283：`environment: { id, displayName }` | `src/workset/types.ts:17-20,59-64` | 静态断言：`id` 非空字符串必填；`displayName` 可空，存在则 trim；未知字段丢弃 | 符合 | `displayName` 在记录形状里是可选字段，设计示例为必填展示值 |
-| 功能设计 §6.2 行 285：`entries[]` 含 `plugin / instance{id} / readOnly / hint` | `src/workset/types.ts:22-32,67-78` | 测试同上：未知字段 `unknown: true` 被丢弃，归一化后仅剩 `plugin`；`instance`、`readOnly`、`hint` 均可选 | 符合 | 条目缺 `plugin` 整条不可用（:68） |
-| 功能设计 §6.2 行 287：`injectedTools: string[]` | `src/workset/types.ts:38,87-89` | 测试同上：`injectedTools: [1]` 被丢弃；含非空字符串以外元素时整条记录判非法 | 符合 | 无"工具必须当前可见"的二次校验，见 2.11 关联说明 |
-| 功能设计 §6.2 行 295 / host-contract.md §1 行 8：读取方必须自行校验 `data`，旧版本/迁移改名内容可能不可用 | `src/workset/types.ts:81-98`；`src/workset/plan-store.ts:17-26` | 测试 `host.test.mjs`「plan data is validated on read: unknown or malformed payloads are dropped」；`latestPlan` 从尾部逐条 `parsePlanData`，不合法跳过 | 符合 | 读取不信任日志内容；未知字段不进归一化结果 |
-| host-contract.md §1 行 8：一个会话多条记录，**修订号最大的那条生效** | `src/workset/plan-store.ts:17-26` | 测试 `host.test.mjs`「plan store reads the newest valid record from the log and caches it」：三条记录中取 `seq=3, revision=2` 那条 | 偏差 | 选择口径是"日志尾部最新一条合法记录"，不是"revision 数值最大"；日志乱序/重放（后写低修订号）时可能取到老修订方案 |
-| 写入与读回一致性：`write` 后内存缓存与日志一致 | `src/workset/plan-store.ts:53-58` | 测试同上：`store.read` 二次命中缓存，`scans === 1`；`write` 同时更新 `#plans` 并清理 `#empty` | 符合 | 进程内 Map 仅读取加速，事实来源仍是日志 |
-| host-contract.md §1 行 22 / 功能设计 §9 行 374：`hint` 上限 200 字，超长截断（不是拒绝）；空值裁剪 | `src/workset/types.ts:12,51-56` | 测试 `host.test.mjs`「decision hints are trimmed to the documented limit」：`'   '`、`undefined` → `undefined`；201 字符截断为 200 | 符合 | 纯空白提示不落盘、不进提示段 |
+| 功能设计 §6.2 行 279-280：`type: "plugin:workset/plan"`、`ignorable: true` | `src/workset/plugin-record.ts:23-27`；`node_modules/@deepseek-ai/dsh-session-store/lib/index.js`（`#appendRecord`） | 静态断言：`PLAN_RECORD_TYPE = 'plugin:workset/plan'`；写走 store 的 `appendPluginRecord`，信封（`#appendRecord`）固定写 `ignorable: true`，插件代码无需也无法改写该标志；读由本地 `readPluginRecord` 只认 `ignorable === true` 且类型符合 `plugin:` 语法的记录 | 符合 | 记录随日志持久化，未知事件可被旧读取方忽略；缺标记的事件按"没有方案"降级 |
+| 功能设计 §6.2 行 282：`data.revision` 为整数修订号 | `src/workset/types.ts:42-51,150-153` | 测试 `host.test.mjs`「plan data is validated on read」：`revision: 0` 被丢弃；校验 `Number.isSafeInteger(revision) && revision >= 1` | 符合 | 非整数、0、负数、不安全整数的旧记录按非法丢弃 |
+| 功能设计 §6.2 行 283：`environment: { id, displayName }` | `src/workset/types.ts:20-24,67-73` | 静态断言：`id` 非空字符串必填；`displayName` 可空，存在则 trim；未知字段丢弃 | 符合 | `displayName` 在记录形状里是可选字段，设计示例为必填展示值 |
+| 功能设计 §6.2 行 285：`entries[]` 含 `plugin / instance{id} / readOnly / hint` | `src/workset/types.ts:28-40,134-147` | 测试同上：未知字段 `unknown: true` 被丢弃，归一化后仅剩 `plugin`；`instance`、`readOnly`、`hint` 均可选 | 符合 | 条目缺 `plugin` 整条不可用（:68） |
+| 功能设计 §6.2 行 287：`injectedTools: string[]` | `src/workset/types.ts:46,156-158` | 测试同上：`injectedTools: [1]` 被丢弃；含非空字符串以外元素时整条记录判非法 | 符合 | 无"工具必须当前可见"的二次校验，见 2.11 关联说明 |
+| 功能设计 §6.2 行 295 / host-contract.md §1 行 8：读取方必须自行校验 `data`，旧版本/迁移改名内容可能不可用 | `src/workset/types.ts:150-167`；`src/workset/plan-store.ts:19-29` | 测试 `host.test.mjs`「plan data is validated on read: unknown or malformed payloads are dropped」；`latestPlan` 从尾部逐条 `parsePlanData`，不合法跳过 | 符合 | 读取不信任日志内容；未知字段不进归一化结果 |
+| host-contract.md §1 行 8：一个会话多条记录，**修订号最大的那条生效** | `src/workset/plan-store.ts:19-29` | 测试 `host.test.mjs`「plan store reads the newest valid record from the log and caches it」：三条记录中取 `seq=3, revision=2` 那条 | 偏差 | 选择口径是"日志尾部最新一条合法记录"，不是"revision 数值最大"；日志乱序/重放（后写低修订号）时可能取到老修订方案 |
+| 写入与读回一致性：`write` 后内存缓存与日志一致 | `src/workset/plan-store.ts:67-72` | 测试同上：`store.read` 二次命中缓存，`scans === 1`；`write` 同时更新 `#plans` 并清理 `#empty` | 符合 | 进程内 Map 仅读取加速，事实来源仍是日志 |
+| host-contract.md §1 行 22 / 功能设计 §9 行 374：`hint` 上限 200 字，超长截断（不是拒绝）；空值裁剪 | `src/workset/types.ts:12,59-64` | 测试 `host.test.mjs`「decision hints are trimmed to the documented limit」：`'   '`、`undefined` → `undefined`；201 字符截断为 200 | 符合 | 纯空白提示不落盘、不进提示段 |
 | host-contract.md §1 行 21：`environment.id` 保留值 `local` 对应宿主 `execution.environment === undefined` | `src/workset/types.ts:9`；`src/workset/guard.ts:37-38` | 静态断言：`LOCAL_ENVIRONMENT_ID = 'local'`；guard 中 `planned === 'local' && actual === undefined` 放行 | 符合 | 旧版本无 `environment` 字段的执行对象按本机处理 |
-| 功能设计 §4.6 行 141：确认产出第 2 样——一条插件来源的 `user/message` 模型可见摘要（"环境：…；已注入 N 个插件共 M 个工具；约束：…"） | （无）`src/index.ts`、`src/workset/` 全仓无 `appendMessage` / `user/message` 写入；Grep `user/message|appendMessage` 仅命中 plan-store 的 record 写入 | 静态断言：除 `appendPluginRecord` 外没有任何会话日志消息写入路径 | 缺失 | 模型上下文里看不到本次工作集的摘要陈述；状态只能靠系统提示词段承载，与设计"三样产出"少一样 |
+| 功能设计 §4.6 行 141：确认产出第 2 样——一条插件来源的 `user/message` 模型可见摘要（"环境：…；已注入 N 个插件共 M 个工具；约束：…"） | （无）`src/index.ts`、`src/workset/` 全仓无 `appendMessage` / `user/message` 写入；Grep `user/message|appendMessage` 仅命中 plugin-record 的 record 写入 | 静态断言：除 `appendPluginRecord` 外没有任何会话日志消息写入路径 | 缺失 | 模型上下文里看不到本次工作集的摘要陈述；状态只能靠系统提示词段承载，与设计"三样产出"少一样 |
 | 功能设计 §4.6 行 140：记录含环境、条目、注入集（提示段与消息另列） | `src/workset/routes.ts:46-51` | 静态断言：`confirmPlan` 组装 `revision/environment/injectedTools/entries` 四字段落盘 | 符合 | 无额外冗余字段进记录 |
 
 ---
@@ -155,9 +157,9 @@
 | 设计原文位置（文件+章节/行） | 代码位置（文件:行） | 证据（测试名或静态断言/字段名） | 状态 | 影响 |
 | --- | --- | --- | --- | --- |
 | host-contract.md §2 行 45：修订号为上一条 +1；首次确认是 1 | `src/workset/plan-store.ts:66-68` | 测试 `host.test.mjs`「confirmation derives injected tools…」：`nextRevision() => 2`；`read()?.revision ?? 0` 兜底首条为 1 | 符合 | 无旧记录时基线 0 |
-| 功能设计 §4.6 行 144：中途修订每次重写三样并递增 `revision`；重复提交幂等（同方案不应产生重复生效记录） | `src/workset/routes.ts:40-53`；`src/workset/plan-store.ts:53-58` | 静态断言：confirm 不做请求体哈希/幂等键比对；每次确认都 `appendPluginRecord` 新记录并 revision +1 | 偏差 | 双击/网络重试重复提交会落多条方案记录，末条生效；旧记录仍留在日志里 |
-| 并发/重入是否可能丢更新：写路径无锁、无条件写（CAS） | `src/workset/plan-store.ts:29,38-58,66-68` | 静态断言：`#plans` Map + `#empty` Set 为进程内内存态；`nextRevision` 先读缓存/扫日志再 +1，`write` 直接追加；无互斥、无 revision 期望值校验 | 偏差（低风险） | Node 单线程内 authorize/handle 同步执行，串行下 revision 单调；两个并发确认若在 `read` 与 `write` 之间交错，可能读到同一旧修订号并写出重复 revision；跨进程/崩溃重放无防护 |
-| 读缓存失效接口（供会话销毁/重载后清缓存） | `src/workset/plan-store.ts:60-63` | 静态断言：`forget(sessionId)` 同时清 `#plans` 与 `#empty` | 符合（内部维护接口）；未在六条路由中暴露 | 属实现加速机制，设计未要求 HTTP 出口 |
+| 功能设计 §4.6 行 144：中途修订每次重写三样并递增 `revision`；重复提交幂等（同方案不应产生重复生效记录） | `src/workset/routes.ts:40-53`；`src/workset/plan-store.ts:67-72` | 静态断言：confirm 不做请求体哈希/幂等键比对；每次确认都 `appendPluginRecord` 新记录并 revision +1 | 偏差 | 双击/网络重试重复提交会落多条方案记录，末条生效；旧记录仍留在日志里 |
+| 并发/重入是否可能丢更新：写路径无锁、无条件写（CAS） | `src/workset/plan-store.ts:38-40,52-72,80-82` | 静态断言：`#plans` Map + `#empty` Set 为进程内内存态；`nextRevision` 先读缓存/扫日志再 +1，`write` 直接追加；无互斥、无 revision 期望值校验 | 偏差（低风险） | Node 单线程内 authorize/handle 同步执行，串行下 revision 单调；两个并发确认若在 `read` 与 `write` 之间交错，可能读到同一旧修订号并写出重复 revision；跨进程/崩溃重放无防护 |
+| 读缓存失效接口（供会话销毁/重载后清缓存） | `src/workset/plan-store.ts:74-77` | 静态断言：`forget(sessionId)` 同时清 `#plans` 与 `#empty` | 符合（内部维护接口）；未在六条路由中暴露 | 属实现加速机制，设计未要求 HTTP 出口 |
 
 ---
 
@@ -168,7 +170,7 @@
 | 错误码 | HTTP 状态 | 产生位置 | 触发条件 | 证据 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | `session-id-required` | 400 | `src/workset/routes.ts:57` | GET/POST 未传 `sessionId` 或非字符串/纯空白 | 静态断言；state/round/rounds/header/confirm 共用 `sessionById` | 符合（静态） |
-| `invalid-plan` | 400 | `src/workset/routes.ts:144`；`src/workset/types.ts:108-126` | confirm 体缺 `environment`/`entries`，或条目结构非法、`injectedTools` 含非法元素 | 静态断言：`parseConfirmInput === undefined` 抛出 | 符合（静态） |
+| `invalid-plan` | 400 | `src/workset/routes.ts:144`；`src/workset/types.ts:246-264` | confirm 体缺 `environment`/`entries`，或条目结构非法、`injectedTools` 含非法元素 | 静态断言：`parseConfirmInput === undefined` 抛出 | 符合（静态） |
 | `session-not-found` | 404 | `src/workset/routes.ts:59` | `sessions.get(id)` 在本进程找不到会话 | 静态断言 | 符合（静态） |
 | `invalid-turn` | 400 | `src/workset/routes.ts:96` | `turn` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
 | `invalid-seq` | 400 | `src/workset/routes.ts:129` | `seq` 参数存在但非整数 | 静态断言 `Number.isInteger` | 符合（静态） |
@@ -196,7 +198,7 @@
 | 只读状态工具 `workset_status` | `src/index.ts:44-48` | 注册一条无参只读工具，返回 `{ status: 'ready', pluginVersion }`；六条路由与设计记录形状均未要求该工具 |
 | `RoundView.startedAt` 字段 | `src/workset/round.ts:56,242` | round 级额外带本轮 `startedAt`（相对毫秒或 null）；host-contract 的 `RoundView` 未列该字段 |
 | call 视图 `callId` 字段 | `src/workset/round.ts:16,202` | 每条调用回带 `callId` 供回查日志；host-contract call 字段清单未列（设计 §5.6 允许复制事件编号） |
-| PlanStore 进程内缓存 | `src/workset/plan-store.ts:29-51` | `#plans` Map + `#empty` Set 避免每次工具调用重扫日志；事实来源仍是日志，重启后可重建 |
+| PlanStore 进程内缓存 | `src/workset/plan-store.ts:42-83` | `#plans` Map + `#empty` Set 避免每次工具调用重扫日志；事实来源仍是日志，重启后可重建 |
 | guard 异常降级放行 | `src/workset/guard.ts:73-77` | 核对过程抛错时记日志并放行，避免一次异常拦下全部调用；属韧性取舍，设计 §6.3 只描述宿主对监听器的兜底 |
 | 目录前缀自动发现（过渡） | `src/workset/discover.ts:21-76` | 按工具名命名空间归组到六件插件与"其他工具"；工作集自身 `workset_*` 不进目录（:46,64）。基线 D4，待平行插件正式注册后让位 |
 | 请求头两层字段展开 | `src/workset/header.ts:40-55` | 嵌套对象只展开两层，更深层记整体字节数；host-contract 未规定展开深度 |

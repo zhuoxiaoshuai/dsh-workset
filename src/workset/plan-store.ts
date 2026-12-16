@@ -3,39 +3,9 @@
  *
  * 按会话读取追加日志并缓存生效方案。历史记录仍随会话持久化，重启后按原有版本选择规则重建。
  */
-import * as sessionPackage from '@deepseek-ai/dsh-session'
-import { SessionLogOffset, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
-import { PLAN_RECORD_TYPE, parsePlanData, type WorksetPlanData } from './types.ts'
-
-interface PluginRecordApi {
-  appendPluginRecord(session: Session, type: typeof PLAN_RECORD_TYPE, data: WorksetPlanData): number
-  pluginRecordOf(event: SessionEvent): { type: string; data: unknown } | undefined
-}
-
-function recordApi(candidate: unknown): PluginRecordApi | undefined {
-  if (candidate === null || typeof candidate !== 'object') return undefined
-  const api = candidate as Partial<PluginRecordApi>
-  return typeof api.appendPluginRecord === 'function' && typeof api.pluginRecordOf === 'function'
-    ? api as PluginRecordApi
-    : undefined
-}
-
-async function resolveRecordApi(): Promise<PluginRecordApi> {
-  const legacy = recordApi(sessionPackage)
-  if (legacy !== undefined) return legacy
-  const packageName = '@deepseek-ai/dsh-session-store'
-  const current = recordApi(await import(packageName))
-  if (current === undefined) throw new Error('Harness Session Store does not expose the plugin record API')
-  return current
-}
-
-const { appendPluginRecord, pluginRecordOf } = await resolveRecordApi()
-
-declare module '@deepseek-ai/dsh-session/types' {
-  interface PluginRecordMap {
-    'plugin:workset/plan': WorksetPlanData
-  }
-}
+import { SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { PLAN_RECORD_TYPE, appendPlanRecord, readPluginRecord } from './plugin-record.ts'
+import { parsePlanData, type WorksetPlanData } from './types.ts'
 
 interface PlanRecord {
   readonly plan: WorksetPlanData
@@ -62,7 +32,7 @@ function indexFor(session: Session): PlanIndex {
   const from = SessionLogOffset(index.next)
   const until = tracked ? SessionLogOffset(end) : undefined
   for (const event of session.snapshotEvents(from, until)) {
-    const record = pluginRecordOf(event)
+    const record = readPluginRecord(event)
     if (record === undefined || record.type !== PLAN_RECORD_TYPE) continue
     const plan = parsePlanData(record.data)
     if (plan === undefined) continue
@@ -108,7 +78,7 @@ export class PlanStore {
   }
 
   write(session: Session, plan: WorksetPlanData): number {
-    return appendPluginRecord(session, PLAN_RECORD_TYPE, plan)
+    return appendPlanRecord(session, plan)
   }
 
   forget(sessionId: string): void {

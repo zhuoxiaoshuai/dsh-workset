@@ -11,9 +11,6 @@ export const LOCAL_ENVIRONMENT_ID = 'local'
 /** 决策提示的上限，超出截断而不是拒绝。 */
 export const HINT_LIMIT = 200
 
-/** 记录类型：`plugin:` + 小写斜杠分段。 */
-export const PLAN_RECORD_TYPE = 'plugin:workset/plan'
-
 /** 业务参数的 JSON 标量/字符串数组；与服务端注册声明共享同一形状。 */
 export type WorksetPlanFieldValue = string | number | boolean | readonly string[]
 
