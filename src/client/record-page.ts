@@ -354,6 +354,40 @@ export function presetPluginsOf(plan: WorksetPlanData | null): ReadonlySet<strin
 }
 
 /**
+ * 「查看全部 / 按预设隐藏」的手动选择按会话记住。
+ * 宿主切走页签会卸载本页，模块级 Map 才能跨挂载保留；
+ * 没选过时为 auto：预设把整轮调用都藏光时先显示全部，不让每次切回页签都撞上空页。
+ */
+export type HiddenChoice = 'auto' | 'show' | 'hide'
+const hiddenChoiceBySession = new Map<string, 'show' | 'hide'>()
+
+export function hiddenChoiceOf(sessionId: string): 'show' | 'hide' | undefined {
+  return hiddenChoiceBySession.get(sessionId)
+}
+
+export function rememberHiddenChoice(sessionId: string, choice: 'show' | 'hide'): void {
+  hiddenChoiceBySession.set(sessionId, choice)
+}
+
+/** 预设隐藏集是否把这一轮所有调用都过滤掉了（有调用，但一条都留不下）。 */
+export function hidesAllCalls(
+  steps: readonly RoundStepView[],
+  hidden: readonly string[],
+  resolve: (tool: string) => PluginRef
+): boolean {
+  if (hidden.length === 0) return false
+  const hide = new Set(hidden)
+  let calls = 0
+  for (const step of steps) {
+    for (const call of step.calls) {
+      calls += 1
+      if (!hide.has(resolve(call.tool).plugin)) return false
+    }
+  }
+  return calls > 0
+}
+
+/**
  * 预设之外的插件：本轮出现过、但不在预设里的来源。
  * 记录页默认只显示预设里的插件——模型顺带调了别的工具时，摘要行不该冒出预设之外的来源。
  * `present` 是本轮出现过的插件名（去重即可，顺序由调用方决定）。
@@ -566,7 +600,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const [detailTick, setDetailTick] = useState(0)
   const [pluginFilter, setPluginFilter] = useState<string | null>(null)
   const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null)
-  const [showHidden, setShowHidden] = useState(false)
+  const [hiddenChoice, setHiddenChoice] = useState<HiddenChoice>(() => hiddenChoiceOf(sessionId) ?? 'auto')
   const [changes, setChanges] = useState<ChangesState | null>(null)
 
   const flowRef = useRef<HTMLDivElement | null>(null)
@@ -584,10 +618,12 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const resolve = useMemo(() => pluginResolver(catalog), [catalog])
 
   // 换会话时 seq 可能重复；缓存必须清掉，否则会拿上一个会话的同号调用冒充。
+  // 隐藏开关的选择也按会话分开取回（页签切回来是重新挂载，不取回就丢）。
   useEffect(() => {
     callDetailCache.current.clear()
     stepDetailCache.current.clear()
     stepRecordCache.current.clear()
+    setHiddenChoice(hiddenChoiceOf(sessionId) ?? 'auto')
   }, [sessionId])
 
   useEffect(() => {
@@ -736,11 +772,29 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     for (const plugin of offPlan) if (!out.includes(plugin)) out.push(plugin)
     return out
   }, [explicitHidden, offPlan])
+  /** 预设把整轮调用都藏光时自动先显示全部，避免默认落在一张空页上。 */
+  const presetEmptiesRound = useMemo(
+    () => hidesAllCalls(rawSteps, hiddenPlugins, resolve),
+    [rawSteps, hiddenPlugins, resolve]
+  )
+  const showHidden = hiddenChoice === 'show' || (hiddenChoice === 'auto' && presetEmptiesRound)
   const hiddenSet = useMemo(
     () => new Set(showHidden ? [] : hiddenPlugins),
     [hiddenPlugins, showHidden]
   )
   const steps = useMemo(() => filterSteps(rawSteps, hiddenSet, resolve), [rawSteps, hiddenSet, resolve])
+
+  const chooseHidden = (next: 'show' | 'hide'): void => {
+    rememberHiddenChoice(sessionId, next)
+    setHiddenChoice(next)
+  }
+  const revealAll = (): void => { chooseHidden('show') }
+  const toggleHidden = (): void => {
+    chooseHidden(showHidden ? 'hide' : 'show')
+    setSelectedStep(null)
+    setSelectedSeq(null)
+    setSelectedPlugin(null)
+  }
 
   /**
    * 可见调用的统计口径。
@@ -1052,7 +1106,6 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         onChange: next => {
           setTurn(Number(next))
           setPluginFilter(null)
-          setShowHidden(false)
           setSelectedCallSeqReset()
         }
       })
@@ -1135,7 +1188,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
           sub: allHidden ? '预设只显示已选插件，可切到「查看全部」。' : '先在预设页确认一次工作集，模型才会按方案去选工具。',
           action: h(Button, {
             variant: 'secondary',
-            onClick: () => allHidden ? setShowHidden(true) : props.onViewChange?.('plan'),
+            onClick: () => allHidden ? revealAll() : props.onViewChange?.('plan'),
             children: allHidden ? '查看全部' : '先去配置预设'
           })
         })
@@ -1510,12 +1563,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         h('span', { style: { flex: 1 } }),
         h(Button, {
           variant: 'text',
-          onClick: () => {
-            setShowHidden(value => !value)
-            setSelectedStep(null)
-            setSelectedSeq(null)
-            setSelectedPlugin(null)
-          },
+          onClick: toggleHidden,
           children: showHidden ? '按预设隐藏' : '查看全部'
         })
         ),

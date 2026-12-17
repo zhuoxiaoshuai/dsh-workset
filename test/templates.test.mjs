@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTemplateDraft, builtinTemplates, templateSummary } from '../src/client/templates.ts'
+import {
+  buildTemplateDraft,
+  builtinTemplates,
+  parseTemplateImport,
+  serializeTemplateExport,
+  templateExportFileName,
+  templateSummary,
+} from '../src/client/templates.ts'
 
 const ENV = { id: 'local', displayName: '本机' }
 
@@ -86,4 +93,43 @@ test('six built-in scenarios start a draft in the current environment without sa
   const draft = buildTemplateDraft(suggestions[0], [], environment)
   assert.deepEqual(draft.entries, [])
   assert.ok(draft.issues.every(issue => issue.kind === 'plugin-missing'))
+})
+
+test('模板导出：多个模板序列化去掉本地 id 与时间戳，文件名带时间', () => {
+  const bundle = serializeTemplateExport([
+    template([{ plugin: 'dsh-database', fields: { schema: 'public' } }]),
+    { ...template([{ plugin: 'gone' }]), id: 'tpl_2', name: '空壳', note: '备注' },
+  ])
+  assert.deepEqual(bundle, {
+    version: 1,
+    templates: [
+      {
+        name: '回归',
+        snapshot: { version: 1, environment: ENV, entries: [{ plugin: 'dsh-database', fields: { schema: 'public' } }] },
+      },
+      {
+        name: '空壳',
+        note: '备注',
+        snapshot: { version: 1, environment: ENV, entries: [{ plugin: 'gone' }] },
+      },
+    ],
+  })
+  assert.equal(templateExportFileName(new Date(2026, 11, 17, 9, 5)), 'workset-templates-20261217-0905.json')
+})
+
+test('模板导入解析：支持导出包和数组，坏文件给出可读错误', () => {
+  const exported = serializeTemplateExport([template([{ plugin: 'dsh-database' }])])
+  const parsed = parseTemplateImport(JSON.stringify(exported), 'a.json')
+  assert.equal(parsed.length, 1)
+  assert.equal(parsed[0].name, '回归')
+  assert.deepEqual(parsed[0].snapshot, exported.templates[0].snapshot)
+
+  const array = parseTemplateImport(JSON.stringify([{ name: '单个', snapshot: exported.templates[0].snapshot }]))
+  assert.equal(array[0].name, '单个')
+
+  assert.throws(() => parseTemplateImport('{bad', 'x.json'), /x\.json 不是合法 JSON/)
+  assert.throws(() => parseTemplateImport('{"version":2,"templates":[]}', 'v2.json'), /导出版本不受支持/)
+  assert.throws(() => parseTemplateImport('{"templates":[]}', 'empty.json'), /里没有模板/)
+  assert.throws(() => parseTemplateImport('{"templates":[{"snapshot":{}}]}', 'noname.json'), /第 1 个模板缺少名称/)
+  assert.throws(() => parseTemplateImport('{"templates":[{"name":"A"}]}', 'nosnap.json'), /第 1 个模板缺少快照/)
 })

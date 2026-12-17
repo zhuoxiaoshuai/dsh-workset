@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fitPxPerMs, pluginTotals, hiddenPluginsOf, filterSteps } from '../src/client/record-page.ts'
+import { fitPxPerMs, pluginTotals, hiddenPluginsOf, filterSteps, hidesAllCalls, hiddenChoiceOf, rememberHiddenChoice } from '../src/client/record-page.ts'
 
 const ref = (plugin, displayName, group = 'code') => ({ plugin, displayName, group, icon: 'plugin-tool-search' })
 const resolve = tool => tool.startsWith('database') ? ref('dsh-database', '数据库', 'data') : ref('dsh-remote-exec', '远程执行')
@@ -81,5 +81,26 @@ test('hiding a plugin does not create zero-call rows', () => {
   const filtered = filterSteps(source, new Set(['dsh-database']), resolve)
   assert.equal(filtered[0].calls.length, 1)
   assert.equal(pluginTotals(filtered, resolve).some(item => item.plugin === 'dsh-database'), false)
+})
+
+test('preset hiding every call of the round is detected for auto reveal', () => {
+  const source = [
+    step(1, [{ seq: 1, tool: 'remote_exec', status: 'success' }]),
+    step(2, [{ seq: 2, tool: 'some_tool', status: 'failed' }]),
+  ]
+  assert.equal(hidesAllCalls(source, ['dsh-remote-exec'], resolve), true)
+  assert.equal(hidesAllCalls(source, ['dsh-database'], resolve), false)
+  assert.equal(hidesAllCalls(source, ['dsh-remote-exec', 'dsh-database'], resolve), true)
+  assert.equal(hidesAllCalls(source, [], resolve), false)
+  assert.equal(hidesAllCalls([step(1, [])], ['dsh-remote-exec'], resolve), false)
+})
+
+test('hidden choice is remembered per session across remounts', () => {
+  assert.equal(hiddenChoiceOf('session-a'), undefined)
+  rememberHiddenChoice('session-a', 'show')
+  assert.equal(hiddenChoiceOf('session-a'), 'show')
+  assert.equal(hiddenChoiceOf('session-b'), undefined)
+  rememberHiddenChoice('session-a', 'hide')
+  assert.equal(hiddenChoiceOf('session-a'), 'hide')
 })
 

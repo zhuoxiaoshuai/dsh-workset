@@ -44,6 +44,8 @@ export interface WorksetFieldOption {
   /** 真正写进方案的值；同一字段内全树唯一。 */
   readonly value: string
   readonly label?: string
+  /** 提示词路径里代替 label 的名称；空串表示该层不上送。不填时用 label。 */
+  readonly promptLabel?: string
   readonly children?: readonly WorksetFieldOption[]
   /** false 表示纯分组：自己不进值，只承载子项。缺省 true。 */
   readonly selectable?: boolean
@@ -55,6 +57,8 @@ export interface WorksetFieldOption {
 export interface WorksetOptionNode {
   readonly value: string
   readonly label: string
+  /** 插件提供的提示词专用名称；未提供时提示词仍用 label。 */
+  readonly promptLabel?: string
   readonly parentId: string | null
   readonly depth: number
   readonly children: readonly string[]
@@ -97,7 +101,9 @@ const OPTION_SNAPSHOT_MAX_BYTES = 8 * 1024 * 1024
 /** 选项快照的粗略字节数；只用来卡预算，不要求精确。 */
 function optionBytes(options: readonly WorksetFieldOption[]): number {
   let total = 0
-  for (const node of indexFieldOptions(options).list) total += node.value.length + node.label.length + 16
+  for (const node of indexFieldOptions(options).list) {
+    total += node.value.length + node.label.length + (node.promptLabel?.length ?? 0) + 16
+  }
   return total
 }
 
@@ -155,6 +161,11 @@ export interface WorksetEntryDeclaration {
   readonly order?: number
   /** 本插件贡献的工具名。 */
   readonly tools: readonly string[]
+  /**
+   * 本插件只在需要外部环境/连接时才有意义：即使调用没有携带非本机 host/environment，
+   * 工作集也会在首次调用前请用户确认环境（如数据库、接口调试类插件）。
+   */
+  readonly needsEnvironment?: boolean
   /** 字段分组（只影响排版）：字段用 group 引用，没引用的字段排在所有组之后。 */
   readonly groups?: readonly WorksetFieldGroup[]
   /** 插件自定义的业务字段；工作集只按声明渲染，不写死任何插件。 */
@@ -231,6 +242,7 @@ export function readOptionTree(raw: unknown): readonly WorksetOptionNode[] {
     const item = frame.item
     let value: string
     let label: string
+    let promptLabel: string | undefined
     let selectable = true
     let disabled = false
     let kids: readonly unknown[] = []
@@ -248,6 +260,7 @@ export function readOptionTree(raw: unknown): readonly WorksetOptionNode[] {
       value = String(record.value).trim()
       const rawLabel = record.label
       label = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : value
+      if (typeof record.promptLabel === 'string') promptLabel = record.promptLabel.trim()
       selectable = record.selectable !== false
       disabled = record.disabled === true
       if (Array.isArray(record.children)) kids = record.children
@@ -260,13 +273,14 @@ export function readOptionTree(raw: unknown): readonly WorksetOptionNode[] {
     if (records.length >= MAX_OPTION_NODES) {
       throw new OptionTreeError(`选项节点超过 ${MAX_OPTION_NODES} 个，请插件侧收敛。`)
     }
-    bytes += value.length + label.length + 16
+    bytes += value.length + label.length + (promptLabel?.length ?? 0) + 16
     if (bytes > MAX_OPTION_BYTES) {
       throw new OptionTreeError(`选项体积超过 ${Math.round(MAX_OPTION_BYTES / 1024 / 1024)}MB，请插件侧收敛后再提供。`)
     }
     records.push({
       value,
       label,
+      ...(promptLabel === undefined ? {} : { promptLabel }),
       parentId: frame.parentId,
       depth: frame.depth,
       children: [],
@@ -311,8 +325,51 @@ export function pathOfNode(index: OptionIndex, value: string): readonly string[]
 }
 
 /**
+ * 提示词上送的树节点路径：从顶层祖先拼到当前节点。
+ * 每层优先用插件推过来的 `promptLabel`，没给就回退 `label`；
+ * `promptLabel: ""` 表示该层不上送（例如只为了排版而存在的分组）。
+ * 整条路径都被空串消掉时兜底用当前节点 label，避免上送空值。
+ */
+export function promptPathOfNode(index: OptionIndex, value: string): readonly string[] {
+  const node = index.byId.get(value)
+  if (node === undefined) return []
+  const out: string[] = []
+  let cursor: WorksetOptionNode | undefined = node
+  let guard = 0
+  while (cursor !== undefined && guard <= index.list.length) {
+    const name = cursor.promptLabel !== undefined ? cursor.promptLabel : cursor.label
+    if (name !== '') out.unshift(name)
+    cursor = cursor.parentId === null ? undefined : index.byId.get(cursor.parentId)
+    guard += 1
+  }
+  return out.length > 0 ? out : [node.label]
+}
+
+/**
+ * 分组节点下最靠上的可选节点：选中其中一个即可覆盖它自己的整棵子树。
+ * 分组自己不进值，所以整组勾选时用这些节点来落地；空分组返回空数组。
+ */
+export function selectableRootsUnder(index: OptionIndex, node: WorksetOptionNode): readonly string[] {
+  const out: string[] = []
+  const stack: string[] = []
+  for (let cursor = node.children.length - 1; cursor >= 0; cursor -= 1) stack.push(node.children[cursor] as string)
+  while (stack.length > 0) {
+    const value = stack.pop() as string
+    const child = index.byId.get(value)
+    if (child === undefined) continue
+    if (child.selectable !== false) {
+      out.push(value)
+      continue
+    }
+    for (let cursor = child.children.length - 1; cursor >= 0; cursor -= 1) stack.push(child.children[cursor] as string)
+  }
+  return out
+}
+
+/**
  * 勾选态只看「显式勾了谁」，不做任何收敛：
  * checked —— 自己在值里，或某个祖先在值里（子项显示跟随祖先，但值里不含它）；
+ *            非可选分组在组内全部可选后代都被覆盖时也算 checked（整组勾上）。
  * partial —— 自己没被勾住，但子树里有显式勾选的项（父项显示半选）。
  *
  * 值的语义就是用户点过的节点集合：父项在值里不影响子项自己进值或退值。
@@ -325,6 +382,28 @@ export function treeSelectionOf(index: OptionIndex, selected: ReadonlySet<string
   for (const node of index.list) {
     const inherited = node.parentId !== null && checked.has(node.parentId)
     if (inherited || selected.has(node.value)) checked.add(node.value)
+  }
+  // 自底向上判断分组是否整组勾满：组内每个有可选节点的分支都必须被覆盖。
+  const branchCovered = new Map<string, boolean>()
+  const hasSelectable = new Map<string, boolean>()
+  for (let cursor = index.list.length - 1; cursor >= 0; cursor -= 1) {
+    const node = index.list[cursor] as WorksetOptionNode
+    if (node.selectable !== false) {
+      hasSelectable.set(node.value, true)
+      branchCovered.set(node.value, checked.has(node.value))
+      continue
+    }
+    let any = false
+    let all = true
+    for (const childValue of node.children) {
+      if (hasSelectable.get(childValue) !== true) continue
+      any = true
+      if (branchCovered.get(childValue) !== true) all = false
+    }
+    hasSelectable.set(node.value, any)
+    const covered = checked.has(node.value) || (any && all)
+    branchCovered.set(node.value, covered)
+    if (covered) checked.add(node.value)
   }
   const partial = new Set<string>()
   for (let cursor = index.list.length - 1; cursor >= 0; cursor -= 1) {
@@ -364,13 +443,14 @@ function optionValuesOf(options: readonly WorksetFieldOption[] | undefined, tree
 
 /** 归一化后的节点再折回嵌套结构（翻错了方向也无所谓，索引是唯一事实来源）。 */
 function nestOptionTree(nodes: readonly WorksetOptionNode[]): readonly WorksetFieldOption[] {
-  interface Mutable { value: string; label: string; selectable?: boolean; disabled?: boolean; children?: WorksetFieldOption[] }
+  interface Mutable { value: string; label: string; promptLabel?: string; selectable?: boolean; disabled?: boolean; children?: WorksetFieldOption[] }
   const byValue = new Map<string, Mutable>()
   const roots: WorksetFieldOption[] = []
   for (const node of nodes) {
     const item: Mutable = {
       value: node.value,
       label: node.label,
+      ...(node.promptLabel === undefined ? {} : { promptLabel: node.promptLabel }),
       ...(node.selectable ? {} : { selectable: false }),
       ...(node.disabled ? { disabled: true } : {}),
     }
@@ -727,6 +807,7 @@ export class WorksetEntries {
       ...(typeof declaration.category === 'string' && declaration.category.trim() ? { category: declaration.category.trim() } : {}),
       ...(typeof declaration.order === 'number' && Number.isFinite(declaration.order) ? { order: declaration.order } : {}),
       tools: declaration.tools.map(tool => tool.trim()),
+      ...(declaration.needsEnvironment === true ? { needsEnvironment: true } : {}),
       ...(groups === undefined ? {} : { groups }),
       fields: normalizeFields(declaration.fields),
       ...(typeof declaration.validate === 'function' ? { validate: declaration.validate } : {}),

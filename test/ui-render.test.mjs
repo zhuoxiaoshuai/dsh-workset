@@ -13,7 +13,7 @@ import { LaneView, LaneRowHeader } from '../src/client/ui/record-timeline.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, HeaderPanel, navigateTab, CallResult } from '../src/client/record-inspector.ts'
 import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice } from '../src/client/record-page.ts'
-import { HostRequestError, postNoContent } from '../src/client/host.ts'
+import { HostRequestError, postNoContent, WorksetRoot } from '../src/client/host.ts'
 import { skipLinks } from '../src/client/ui/primitives.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
 import { Select } from '../src/client/ui/controls.ts'
@@ -22,6 +22,7 @@ import { ResultView } from '../src/client/ui/result-view.ts'
 import { ResultBlockList, resultCopyText } from '../src/client/ui/result-block.ts'
 import { ResultOverlay } from '../src/client/ui/result-overlay.ts'
 import { Inspector } from '../src/client/ui/plan-inspector.ts'
+import { TemplateDialog } from '../src/client/ui/template-dialog.ts'
 import { FieldControls } from '../src/client/ui/field-controls.ts'
 import { chipWindow, expandedAfterCheck, toggleTreeValue, visibleRows } from '../src/client/ui/tree-select.ts'
 import { indexFieldOptions, treeSelectionOf } from '../src/workset/entries.ts'
@@ -298,6 +299,63 @@ test('result overlay renders a modal dialog at the 900px reading width', () => {
   assert.match(overlay, /raw body/)
 })
 
+test('template dialog supports multi-select export and multi-file import', () => {
+  const templateProps = {
+    mode: 'pick',
+    list: {
+      projectKey: '/project',
+      storage: 'project',
+      templates: [{
+        id: 'tpl_1',
+        name: '发布前回归',
+        note: '只跑数据库',
+        createdAt: 1,
+        updatedAt: 1,
+        snapshot: { version: 1, environment: { id: 'local' }, entries: [{ plugin: 'dsh-database' }] },
+      }],
+    },
+    builtins: [{
+      id: 'builtin:data-analysis',
+      builtin: true,
+      name: '数据查询与分析',
+      createdAt: 0,
+      updatedAt: 0,
+      snapshot: { version: 1, environment: { id: 'local' }, entries: [{ plugin: 'dsh-database' }] },
+    }],
+    loading: false,
+    error: null,
+    name: '',
+    note: '',
+    draftCount: 0,
+    applying: null,
+    onClose: () => {},
+    onName: () => {},
+    onNote: () => {},
+    onSave: () => {},
+    onApply: () => {},
+    onDelete: () => {},
+    onExport: () => {},
+    onImportFiles: () => {},
+    onConfirmApply: () => {},
+  }
+  const html = render(h(TemplateDialog, templateProps))
+  assert.match(html, /type="checkbox"/)
+  assert.match(html, /选择模板「数据查询与分析」/)
+  assert.match(html, /选择模板「发布前回归」/)
+  assert.match(html, /导出所选/)
+  assert.match(html, /导入模板/)
+  assert.match(html, /type="file"[^>]*multiple/)
+  assert.match(html, /项目目录 · 1 个已保存模板/)
+
+  const empty = render(h(TemplateDialog, {
+    ...templateProps,
+    list: { projectKey: '/project', storage: 'project', templates: [] },
+    builtins: [],
+  }))
+  assert.match(empty, /还没有模板/)
+  assert.match(empty, /导入模板/)
+})
+
 test('explicit copy uses only visible text and keeps redaction', () => {
   const blocks = [
     { type: 'text', bytes: 22, text: 'Authorization: Bearer abc123\npassword: hunter2' },
@@ -550,10 +608,75 @@ test('tree values stay literal: no collapsing, children can be dropped one by on
   assert.deepEqual(toggleTreeValue(options, ['c1', 'users'], 'c1'), ['users'])
 })
 
-test('grouping nodes are not toggleable and never enter the value', () => {
-  const grouped = [{ value: 'g', label: '分组', selectable: false, children: [{ value: 'x', label: 'x' }] }]
-  assert.deepEqual(toggleTreeValue(grouped, [], 'g'), [])
-  assert.deepEqual(toggleTreeValue(grouped, ['x'], 'g'), ['x'])
+test('grouping nodes toggle all selectable descendants without entering the value', () => {
+  const grouped = [
+    { value: 'g', label: '分组', selectable: false, children: [
+      { value: 'x', label: 'x' },
+      { value: 'y', label: 'y' }
+    ] },
+    { value: 'nested', label: '嵌套', selectable: false, children: [
+      { value: 'sub', label: '子分组', selectable: false, children: [{ value: 'z', label: 'z' }] },
+      { value: 'p', label: '父', children: [{ value: 'p1', label: 'p1' }] }
+    ] }
+  ]
+  // 点分组 = 勾上组内最上层可选节点；分组自己永不进值。
+  assert.deepEqual(toggleTreeValue(grouped, [], 'g'), ['x', 'y'])
+  // 半选点分组补齐全组；全选再点清空整组。
+  assert.deepEqual(toggleTreeValue(grouped, ['x'], 'g'), ['x', 'y'])
+  assert.deepEqual(toggleTreeValue(grouped, ['x', 'y'], 'g'), [])
+  // 穿过嵌套分组；可选父项只加父项（父项覆盖自己的子树）。
+  assert.deepEqual(toggleTreeValue(grouped, [], 'nested'), ['z', 'p'])
+  assert.deepEqual(toggleTreeValue(grouped, ['z', 'p'], 'nested'), [])
+  // 取消被可选祖先覆盖的分组分支：先铺开祖先旁支，再清空本分支。
+  const rooted = [{ value: 'r', label: 'r', children: [
+    { value: 'g', label: '分组', selectable: false, children: [{ value: 'x', label: 'x' }, { value: 'y', label: 'y' }] },
+    { value: 'z', label: 'z' }
+  ] }]
+  assert.deepEqual(toggleTreeValue(rooted, ['r'], 'g'), ['z'])
+  assert.deepEqual(toggleTreeValue(rooted, ['z'], 'g'), ['x', 'y', 'z'])
+})
+
+test('grouping nodes report full and partial selection state', () => {
+  const options = [{ value: 'g', label: '分组', selectable: false, children: [
+    { value: 'x', label: 'x' },
+    { value: 'y', label: 'y' }
+  ] }]
+  const index = indexFieldOptions(options)
+  const partial = treeSelectionOf(index, new Set(['x']))
+  assert.equal(partial.checked.has('g'), false)
+  assert.equal(partial.partial.has('g'), true)
+  const full = treeSelectionOf(index, new Set(['x', 'y']))
+  assert.equal(full.checked.has('g'), true)
+  assert.equal(full.partial.has('g'), false)
+})
+
+test('grouping node renders an enabled tri-state checkbox; empty groups stay locked', () => {
+  const options = [
+    { value: 'g', label: '分组', selectable: false, children: [{ value: 'x', label: 'x' }, { value: 'y', label: 'y' }] },
+    { value: 'empty', label: '空分组', selectable: false, children: [] }
+  ]
+  const buttonOf = (html, label) => {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return html.match(new RegExp(`<button[^>]*aria-label="${escaped}"[^>]*>`))?.[0] ?? ''
+  }
+  const partialHtml = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', options }],
+    values: { tables: ['x'] },
+    disabled: false,
+    onChange: () => {}
+  }))
+  const partialButton = buttonOf(partialHtml, '分组')
+  assert.match(partialButton, /aria-checked="mixed"/)
+  assert.doesNotMatch(partialButton, /disabled/)
+  assert.match(buttonOf(partialHtml, '空分组'), /disabled/)
+
+  const fullHtml = render(h(FieldControls, {
+    fields: [{ key: 'tables', label: '数据表', type: 'tree-multi-select', options }],
+    values: { tables: ['x', 'y'] },
+    disabled: false,
+    onChange: () => {}
+  }))
+  assert.match(buttonOf(fullHtml, '分组'), /aria-checked="true"/)
 })
 
 test('chips collapse past the preview count instead of truncating', () => {
@@ -841,4 +964,17 @@ test('panel marks stale values and offers a cleanup action', () => {
   }))
   assert.match(html, /1 项已失效/)
   assert.match(html, /aria-label="清理失效值"/)
+})
+
+test('workset root claims the host full-height view contract and reserves composer space', () => {
+  const html = render(h(WorksetRoot, {}, 'x'))
+  assert.match(html, /data-conversation-composer-overlay=""/)
+  assert.match(html, /padding-bottom:var\(--dsh-composer-height,\s*0px\)/)
+})
+
+test('workset root overlay variant drops the host page contract and composer padding', () => {
+  const html = render(h(WorksetRoot, { overlay: true }, 'x'))
+  assert.equal(html.includes('data-conversation-composer-overlay'), false)
+  assert.equal(html.includes('--dsh-composer-height'), false)
+  assert.match(html, /padding-bottom:0/)
 })

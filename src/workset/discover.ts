@@ -22,6 +22,8 @@ export interface DeclaredCatalog {
   readonly availableTools?: readonly string[] | null
   readonly fields?: readonly WorksetFieldDeclaration[]
   readonly groups?: readonly WorksetFieldGroup[]
+  /** 插件声明需要外部环境（仅正式注册可由插件声明）。 */
+  readonly needsEnvironment?: true
   /** 正式注册或自动发现。 */
   readonly source: 'registered' | 'auto'
   readonly auto?: boolean
@@ -73,6 +75,7 @@ export function mergeCatalog(
     ...(entry.order === undefined ? {} : { order: entry.order }),
     tools: entry.tools,
     fields: entry.fields ?? [],
+    ...(entry.needsEnvironment === true ? { needsEnvironment: true as const } : {}),
     ...(entry.groups === undefined ? {} : { groups: entry.groups }),
     source: 'registered'
   }))

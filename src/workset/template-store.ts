@@ -51,6 +51,10 @@ export interface TemplateList {
   readonly templates: readonly WorksetTemplate[]
 }
 
+export interface TemplateImportResult extends TemplateList {
+  readonly imported: number
+}
+
 interface TemplateBook {
   readonly version: 1
   readonly projectKey: string
@@ -270,6 +274,41 @@ export class TemplateStore {
       ...book,
       templates: book.templates.filter(template => template.id !== templateId),
     }))
+  }
+
+  importTemplates(session: Session, input: { readonly templates: unknown }): TemplateImportResult {
+    const projectKey = this.projectKey(session)
+    if (!Array.isArray(input.templates) || input.templates.length === 0) {
+      throw new TypeError('导入内容没有模板。')
+    }
+    if (input.templates.length > MAX_TEMPLATES) {
+      throw new TypeError(`一次最多导入 ${MAX_TEMPLATES} 个模板。`)
+    }
+    const now = Date.now()
+    const imported: WorksetTemplate[] = input.templates.map((raw, index) => {
+      if (!isObject(raw)) throw new TypeError(`第 ${index + 1} 个模板格式不正确。`)
+      const name = optionalText(raw.name, NAME_LIMIT)
+      if (name === undefined) throw new TypeError(`第 ${index + 1} 个模板缺少名称。`)
+      const note = optionalText(raw.note, NOTE_LIMIT)
+      const snapshot = normalizeSnapshot(raw.snapshot)
+      return {
+        id: `tpl_${randomUUID()}`,
+        name,
+        ...(note === undefined ? {} : { note }),
+        createdAt: now,
+        updatedAt: now,
+        snapshot,
+      }
+    })
+    const existing = this.list(session).templates.length
+    if (existing + imported.length > MAX_TEMPLATES) {
+      throw new TypeError(`模板数量最多 ${MAX_TEMPLATES} 个，当前已有 ${existing} 个，无法再导入 ${imported.length} 个。`)
+    }
+    const result = this.#mutate(session, projectKey, book => ({
+      ...book,
+      templates: [...imported, ...book.templates],
+    }))
+    return { ...result, imported: imported.length }
   }
 
   #read(path: string, projectKey: string): TemplateBook {

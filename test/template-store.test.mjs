@@ -103,3 +103,36 @@ test('全局项目（无 cwd）落到用户目录', () => {
     assert.equal(raw.templates.length, 1)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('一次导入多个模板：重建 id、保留顺序和快照并拒绝非法内容', () => {
+  const { root, session, cleanup } = fixture()
+  try {
+    const store = new TemplateStore(root)
+    const existing = store.save(session, { name: '已有', snapshot: SNAPSHOT }).templates[0]
+    const result = store.importTemplates(session, {
+      templates: [
+        { id: 'shared-id', name: '导入一', note: '说明一', snapshot: SNAPSHOT },
+        { name: '导入二', snapshot: { ...SNAPSHOT, environment: { id: 'sit', displayName: 'SIT' } } },
+      ],
+    })
+    assert.equal(result.imported, 2)
+    assert.deepEqual(result.templates.map(item => item.name), ['导入一', '导入二', '已有'])
+    assert.equal(result.templates[0].note, '说明一')
+    assert.equal(result.templates[1].snapshot.environment.id, 'sit')
+    assert.notEqual(result.templates[0].id, 'shared-id')
+    assert.equal(new Set(result.templates.map(item => item.id)).size, 3)
+    assert.notEqual(result.templates[0].id, existing.id)
+
+    assert.throws(() => store.importTemplates(session, { templates: [] }), /没有模板/)
+    assert.throws(() => store.importTemplates(session, { templates: [{ snapshot: SNAPSHOT }] }), /缺少名称/)
+    assert.throws(() => store.importTemplates(session, {
+      templates: [{ name: '坏', snapshot: { version: 1, environment: { id: 'local' }, entries: [{ plugin: '' }] } }],
+    }), /plugin/)
+    assert.throws(() => store.importTemplates(session, {
+      templates: Array.from({ length: 101 }, (_, index) => ({ name: `T${index}`, snapshot: SNAPSHOT })),
+    }), /一次最多导入 100/)
+
+    const listed = store.list(session)
+    assert.equal(listed.templates.length, 3)
+  } finally { cleanup() }
+})

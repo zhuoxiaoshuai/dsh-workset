@@ -1,14 +1,16 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { pluginVersion } from 'dsh-plugin-kit/host'
 import { PLUGIN_ID } from './identity.ts'
 import { registerWorksetCards } from './workset/action-cards.ts'
 import { WorksetEntries } from './workset/entries.ts'
+import { EnvOfferService, EnvPolicyStore } from './workset/env-offer.ts'
 import { scopedToolNames } from './workset/discover.ts'
 import { createWorksetGuard } from './workset/guard.ts'
 import { PlanStore } from './workset/plan-store.ts'
 import { createWorksetPlansService } from './workset/plans-service.ts'
-import { createPromptSection } from './workset/prompt.ts'
+import { createGuideSection, createPromptSection } from './workset/prompt.ts'
 import { declarationFrom } from './workset/round.ts'
 import { registerWorksetRoutes } from './workset/routes.ts'
 import { TemplateStore } from './workset/template-store.ts'
@@ -39,6 +41,13 @@ export function apply(ctx: Context): void {
   const entries = new WorksetEntries()
   const store = new PlanStore(id => ctx.sessions.get(id))
   const templates = new TemplateStore()
+  const envPolicy = new EnvPolicyStore(id => ctx.sessions.get(id))
+  const envOffer = new EnvOfferService({
+    planOf: id => store.read(id),
+    entries,
+    sessionOf: id => ctx.sessions.get(id as SessionId),
+    policy: envPolicy,
+  })
 
   ctx.provide('worksetEntries', entries)
   ctx.provide('worksetPlans', createWorksetPlansService(store))
@@ -48,6 +57,11 @@ export function apply(ctx: Context): void {
     planOf: sessionId => store.read(sessionId),
     entries,
   })), PLUGIN_ID + ': guard')
+
+  // 首次需要外部环境时在 pre-execute 挂起，等用户确认后再 next() 交还其余策略与审批。
+  ctx.effect(() => ctx.on('tools/pre-execute', (execution, next) => envOffer.handlePreExecute(execution, next)), PLUGIN_ID + ': env-offer')
+
+  ctx.effect(() => ctx.systemPrompt.section(createGuideSection()), PLUGIN_ID + ': guide')
 
   ctx.effect(() => ctx.systemPrompt.section(createPromptSection(
     sessionId => store.read(sessionId),
@@ -62,6 +76,8 @@ export function apply(ctx: Context): void {
     entries,
     sessions: ctx.sessions,
     templates,
+    envOffer,
+    envPolicy,
     declarationOf: toolName => {
       const definition = ctx.tools.get(toolName) as { description?: unknown; parameters?: unknown } | undefined
       return declarationFrom(definition)

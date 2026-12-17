@@ -21,6 +21,8 @@ export interface WorksetTopbarProps {
   readonly view: WorksetView
   readonly onViewChange: (next: WorksetView) => void
   readonly mobile: boolean
+  /** 第一行左侧：默认是「执行记录 / 预设」视图切换；浮层形态传入返回对话按钮。 */
+  readonly leading?: ReactNode
   /** 已确认方案的修订号；没有落盘方案时传 null。 */
   readonly revision?: number | null
   /** 第一行右侧：页面级操作（环境 / 视图 / 轮次）。 */
@@ -88,7 +90,7 @@ export function WorksetTopbar(props: WorksetTopbarProps): ReturnType<typeof h> {
           flex: 'none'
         }
       },
-      h(WorksetTabs, { value: props.view, onChange: props.onViewChange }),
+      props.leading ?? h(WorksetTabs, { value: props.view, onChange: props.onViewChange }),
       props.revision === undefined || props.revision === null || props.mobile
         ? null
         : h(RevisionChip, { revision: props.revision }),

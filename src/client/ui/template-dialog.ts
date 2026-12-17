@@ -3,7 +3,7 @@
  *
  * 不引入新的页面层级：复用结果浮层，Esc/点遮罩关闭。
  */
-import { createElement as h } from 'react'
+import { createElement as h, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { Button, EmptyState, Text } from './controls.ts'
 import { ResultOverlay } from './result-overlay.ts'
@@ -12,6 +12,14 @@ import type { TemplateIssue, TemplateList, WorksetTemplate } from '../templates.
 import { templateSummary } from '../templates.ts'
 
 export type TemplatePanelMode = 'pick' | 'save' | 'apply'
+
+interface PickSelection {
+  readonly selectedIds: readonly string[]
+  readonly onToggle: (id: string) => void
+  readonly onToggleAll: (ids: readonly string[]) => void
+  readonly onClear: () => void
+  readonly fileRef: { readonly current: HTMLInputElement | null }
+}
 
 export function TemplateDialog(props: {
   readonly mode: TemplatePanelMode
@@ -29,51 +37,117 @@ export function TemplateDialog(props: {
   readonly onSave: () => void
   readonly onApply: (template: WorksetTemplate) => void
   readonly onDelete: (template: WorksetTemplate) => void
+  readonly onExport: (templates: readonly WorksetTemplate[]) => void
+  readonly onImportFiles: (files: readonly File[]) => void
   readonly onConfirmApply: () => void
 }): ReactElement {
   const title = props.mode === 'save' ? '保存为模板' : props.mode === 'apply' ? '应用模板' : '从模板开始'
-  return ResultOverlay({ title, onClose: props.onClose, children: body(props) })
-}
-
-function body(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
-  if (props.error !== null) {
-    return h('div', {
-      role: 'alert',
-      style: {
-        padding: '8px 10px',
-        marginBottom: 10,
-        borderRadius: 'var(--ws-radius-sm)',
-        border: '1px solid ' + token.stateError,
-        background: token.surfaceWarn,
-        color: token.stateError,
-        fontSize: 12,
-      },
-    }, props.error)
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const selection: PickSelection = {
+    selectedIds,
+    onToggle: id => setSelectedIds(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id]),
+    onToggleAll: ids => setSelectedIds(previous => {
+      const selected = new Set(previous)
+      const allSelected = ids.length > 0 && ids.every(id => selected.has(id))
+      return allSelected ? previous.filter(id => !ids.includes(id)) : [...new Set([...previous, ...ids])]
+    }),
+    onClear: () => setSelectedIds([]),
+    fileRef,
   }
-  if (props.mode === 'save') return saveBody(props)
-  if (props.mode === 'apply') return applyBody(props)
-  return pickBody(props)
+  return ResultOverlay({ title, onClose: props.onClose, children: body(props, selection) })
 }
 
-function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
-  if (props.loading) {
+function errorBanner(message: string): ReactElement {
+  return h('div', {
+    role: 'alert',
+    style: {
+      padding: '8px 10px',
+      borderRadius: 'var(--ws-radius-sm)',
+      border: '1px solid ' + token.stateError,
+      background: token.surfaceWarn,
+      color: token.stateError,
+      fontSize: 12,
+    },
+  }, message)
+}
+
+function body(props: Parameters<typeof TemplateDialog>[0], selection: PickSelection): ReactElement {
+  const banner = props.error === null ? null : errorBanner(props.error)
+  if (props.mode === 'save') return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, banner, saveBody(props))
+  if (props.mode === 'apply') return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, banner, applyBody(props))
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, banner, pickBody(props, selection))
+}
+
+function pickBody(props: Parameters<typeof TemplateDialog>[0], selection: PickSelection): ReactElement {
+  if (props.loading && props.list === null) {
     return h('div', { style: rowStyle, children: h(Text, { size: 12, tone: 'secondary' }, '正在读取模板…') })
   }
   const list = props.list
   const saved = list?.templates ?? []
   const templates = [...(props.builtins ?? []), ...saved]
+  const selectedSet = new Set(selection.selectedIds)
+  const selected = templates.filter(template => selectedSet.has(template.id))
+  const allSelected = templates.length > 0 && selected.length === templates.length
+  const closeLabel = selected.length > 0 ? ` · 已选 ${selected.length} 个` : ''
+  const toolbar = list === null
+    ? null
+    : h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
+        h(Text, { size: 11, tone: 'secondary' },
+          `${list.storage === 'project' ? '项目目录' : '用户目录'} · ${saved.length} 个已保存模板${closeLabel}`),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h(Button, {
+            variant: 'text',
+            onClick: () => selection.onToggleAll(templates.map(template => template.id)),
+            disabled: props.loading || templates.length === 0,
+            style: { height: 28, padding: '0 8px' },
+            children: allSelected ? '取消全选' : '全选',
+          }),
+          h(Button, {
+            variant: 'secondary',
+            onClick: () => props.onExport(selected),
+            disabled: props.loading || selected.length === 0,
+            style: compactButtonStyle,
+            children: selected.length === 0 ? '导出所选' : `导出所选（${selected.length}）`,
+          }),
+          h(Button, {
+            variant: 'secondary',
+            onClick: () => selection.fileRef.current?.click(),
+            disabled: props.loading,
+            style: compactButtonStyle,
+            children: props.loading ? '处理中…' : '导入模板',
+          }),
+          h('input', {
+            ref: selection.fileRef,
+            type: 'file',
+            accept: '.json,application/json',
+            multiple: true,
+            style: { display: 'none' },
+            onChange: (event: Event) => {
+              const input = event.target as HTMLInputElement
+              const files = input.files === null ? [] : Array.from(input.files)
+              input.value = ''
+              if (files.length === 0) return
+              selection.onClear()
+              props.onImportFiles(files)
+            },
+          })))
   if (templates.length === 0) {
-    return h(EmptyState, {
-      icon: 'plugin-tool-search',
-      text: '还没有模板',
-      sub: '先在画布配好插件，再点「保存为模板」；模板按项目目录共享。',
-    })
+    return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+      toolbar,
+      h(EmptyState, {
+        icon: 'plugin-tool-search',
+        text: '还没有模板',
+        sub: '先在画布配好插件，再点「保存为模板」；也可以点「导入模板」选择导出的 JSON 文件，支持一次选多个。',
+      }))
   }
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-    list === null ? null : h(Text, { size: 11, tone: 'secondary' }, `${list.storage === 'project' ? '项目目录' : '用户目录'} · ${saved.length} 个已保存模板`),
+    toolbar,
     ...templates.map(template => h(TemplateRow, {
       key: template.id,
       template,
+      selected: selectedSet.has(template.id),
+      onToggle: () => selection.onToggle(template.id),
       onApply: props.onApply,
       onDelete: props.onDelete,
       disabled: props.loading,
@@ -82,6 +156,8 @@ function pickBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
 
 function TemplateRow(props: {
   readonly template: WorksetTemplate
+  readonly selected: boolean
+  readonly onToggle: () => void
   readonly onApply: (template: WorksetTemplate) => void
   readonly onDelete: (template: WorksetTemplate) => void
   readonly disabled: boolean
@@ -98,6 +174,14 @@ function TemplateRow(props: {
       background: token.surfacePanel,
     },
   },
+  h('input', {
+    type: 'checkbox',
+    checked: props.selected,
+    disabled: props.disabled,
+    'aria-label': `选择模板「${props.template.name}」`,
+    onChange: props.onToggle,
+    style: { margin: 0, flex: 'none', cursor: props.disabled ? 'not-allowed' : 'pointer' },
+  }),
   h('div', { style: { minWidth: 0, flex: 1 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
       h(Text, { size: 12, weight: 500 }, props.template.name),
@@ -106,7 +190,7 @@ function TemplateRow(props: {
       : h(Text, { size: 11, tone: 'secondary' }, props.template.note)),
   props.template.builtin ? null
     : h(Button, { variant: 'text', onClick: () => props.onDelete(props.template), disabled: props.disabled, children: '删除' }),
-  h(Button, { variant: 'secondary', onClick: () => props.onApply(props.template), disabled: props.disabled, children: '应用' }))
+  h(Button, { variant: 'secondary', onClick: () => props.onApply(props.template), disabled: props.disabled, style: compactButtonStyle, children: '应用' }))
 }
 
 function saveBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
@@ -167,6 +251,8 @@ function applyBody(props: Parameters<typeof TemplateDialog>[0]): ReactElement {
 }
 
 const rowStyle = { padding: '10px 12px' }
+
+const compactButtonStyle = { height: 28, minWidth: 0, padding: '0 10px', fontSize: 12 }
 
 const labelStyle = { display: 'flex', flexDirection: 'column' as const, gap: 5 }
 

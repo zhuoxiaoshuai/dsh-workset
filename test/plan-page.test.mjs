@@ -174,6 +174,23 @@ test('预设页出三栏骨架与页头口径', () => {
   assert.match(markup, /确认并开始/)
 })
 
+test('预设页浮层形态：带返回对话、不带页签切换、不给宿主页签全高约定', () => {
+  const markup = renderToStaticMarkup(h(PlanPage, {
+    conversationId: 'session-1',
+    tabId: 'plan',
+    visible: true,
+    signal: new AbortController().signal,
+    onClose: () => {},
+  }))
+  assert.match(markup, /返回对话/)
+  assert.equal(markup.includes('role="tablist"'), false)
+  assert.equal(markup.includes('data-conversation-composer-overlay'), false)
+  // 只有一个环境时给只读胶囊，不再渲染禁用下拉
+  assert.match(markup, /本机（默认）/)
+  assert.match(markup, /执行环境/)
+  assert.equal(markup.includes('<select'), false)
+})
+
 test('预设页状态与提交动作合并进同一个页头，页面上不再有底栏', () => {
   const markup = renderToStaticMarkup(h(PlanPage, {
     conversationId: 'session-1',

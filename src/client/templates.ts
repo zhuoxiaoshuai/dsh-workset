@@ -37,6 +37,21 @@ export interface TemplateList {
   readonly templates: readonly WorksetTemplate[]
 }
 
+export interface TemplateImportResult extends TemplateList {
+  readonly imported: number
+}
+
+export interface PortableTemplate {
+  readonly name: string
+  readonly note?: string
+  readonly snapshot: TemplateSnapshot
+}
+
+export interface TemplateExportBundle {
+  readonly version: 1
+  readonly templates: readonly PortableTemplate[]
+}
+
 export interface TemplateDraftEntry {
   readonly plugin: string
   readonly hint: string
@@ -100,6 +115,90 @@ export async function updateTemplate(
 
 export async function deleteTemplate(sessionId: string, id: string, signal?: AbortSignal): Promise<TemplateList> {
   return await postJson<TemplateList>(`${BASE}/delete`, { sessionId, id }, signal)
+}
+
+export async function importTemplates(
+  sessionId: string,
+  templates: readonly PortableTemplate[],
+  signal?: AbortSignal,
+): Promise<TemplateImportResult> {
+  return await postJson<TemplateImportResult>(`${BASE}/import`, { sessionId, templates }, signal)
+}
+
+/** 导出为可携带文件：不包含本地 id 与时间戳，导入时由目标端重建。 */
+export function serializeTemplateExport(templates: readonly WorksetTemplate[]): TemplateExportBundle {
+  return {
+    version: 1,
+    templates: templates.map(template => ({
+      name: template.name,
+      ...(template.note === undefined ? {} : { note: template.note }),
+      snapshot: template.snapshot,
+    })),
+  }
+}
+
+export function templateExportFileName(now = new Date()): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}`
+  return `workset-templates-${date}-${time}.json`
+}
+
+export function downloadTemplateExport(templates: readonly WorksetTemplate[]): string {
+  const filename = templateExportFileName()
+  const json = `${JSON.stringify(serializeTemplateExport(templates), null, 2)}\n`
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return filename
+  }
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+  return filename
+}
+
+/** 解析一个模板导出文件：支持 `{ version: 1, templates: [...] }` 或模板数组。 */
+export function parseTemplateImport(text: string, source = '模板文件'): readonly PortableTemplate[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`${source} 不是合法 JSON。`)
+  }
+  let rawTemplates: readonly unknown[]
+  if (Array.isArray(parsed)) {
+    rawTemplates = parsed
+  } else if (isRecord(parsed) && Array.isArray(parsed.templates)) {
+    if (parsed.version !== undefined && parsed.version !== 1) {
+      throw new Error(`${source} 的导出版本不受支持。`)
+    }
+    rawTemplates = parsed.templates
+  } else {
+    throw new Error(`${source} 不是模板导出文件。`)
+  }
+  if (rawTemplates.length === 0) throw new Error(`${source} 里没有模板。`)
+  return rawTemplates.map((raw, index) => {
+    if (!isRecord(raw)) throw new Error(`${source} 第 ${index + 1} 个模板格式不正确。`)
+    const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+    if (name === '') throw new Error(`${source} 第 ${index + 1} 个模板缺少名称。`)
+    if (!isRecord(raw.snapshot)) throw new Error(`${source} 第 ${index + 1} 个模板缺少快照。`)
+    const note = typeof raw.note === 'string' && raw.note.trim() !== '' ? raw.note.trim() : undefined
+    return {
+      name,
+      ...(note === undefined ? {} : { note }),
+      snapshot: raw.snapshot as unknown as TemplateSnapshot,
+    }
+  })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

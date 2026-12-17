@@ -1,11 +1,10 @@
 {
   "name": "dsh-workset",
-  "version": "0.2.0",
+  "version": "0.2.27",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.2 <0.4.0"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -31,13 +30,6 @@
   ],
   "pluginKit": {
     "pluginId": "workset",
-    "tabId": "workbench",
-    "pages": [
-      {
-        "id": "workbench",
-        "entry": true
-      }
-    ],
     "kind": "custom",
     "checks": "baseline",
     "dshLine": "0.3"
@@ -51,7 +43,6 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-api-session-controller"
       ]
     }

@@ -24,6 +24,12 @@
 - `hint` 上限 200 字，超长截断（不是拒绝）。
 - `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只核对这批工具。
 
+### 环境确认频控记录
+
+- 类型：`plugin:workset/env-policy`，`ignorable: true`，`{ "offeredAt"?: number, "skipped"?: boolean }`。
+- 每个会话最多自动提示并挂起一次：首次触发即写 `offeredAt`，用户点「跳过」/X/Esc 再写 `skipped: true`。
+- 该记录只影响自动提示，不影响方案；跳过后的会话不再自动弹确认条，但用户仍可经顶部「工作集」页签主动进入预设页设置。
+
 ## 2. HTTP 路由
 
 全部 `auth: 'required'`；错误响应统一为 `{ "error": { "code": string, "message": string, "requestId": string } }`。
@@ -80,9 +86,32 @@
 { "sessionId": "…", "environment": { "id": "…", "displayName": "…" }, "entries": [ … ], "injectedTools": ["…"] }
 ```
 
-`injectedTools` 省略或空数组时，从已登记入口的工具集合派生。返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1。
+`injectedTools` 省略或空数组时，从已登记入口的工具集合派生。返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1。保存成功会顺带放行该会话挂起的环境确认（若有）。
 
 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
+
+### `GET /plugins/workset/environments?sessionId=<id>`
+
+返回 `{ "current": WorksetEnvironment, "options": WorksetEnvironment[] }`：本机 + 本会话观察到的执行宿主环境（来自工具调用的 `host` / `environment`），当前环境取最近一次执行宿主，缺省为本机。没有环境服务时降级为 `{ current: { id: "local", displayName: "本机" }, options: [同左] }`。
+
+### `GET /plugins/workset/env-offer?sessionId=<id>&wait=<ms>`
+
+客户端 watcher 长轮询：登记/续期该会话的可见性（`wait` 上限 20000ms，超时加 2s 宽限）；有挂起的环境确认时立即返回 `{ "offer": EnvOfferView }`，否则等待直到出现或超时返回 `{ "offer": null }`。`EnvOfferView` 含 `id`、`sessionId`、`tool`、`plugin`、`pluginLabel`、`environment`、`hosts`、`fields`、`hintLimit`、`createdAt`、`engaged`。`wait` 为负数或非数字 → 400 `invalid-wait`。
+
+触发条件（`tools/pre-execute`，在 `next()` 之前挂起）：会话无方案、无 `env-policy` 记录、客户端 watcher 在线，且工具所属插件声明 `needsEnvironment: true` 或本次调用携带非本机执行宿主。没有 watcher 时直接放行。挂起后先等 60s，用户点「去设置」切 5 分钟长超时；同一轮并行环境调用共用一个 gate；调用取消时清理等待者。
+
+### `POST /plugins/workset/env-offer/decision`
+
+请求体 `{ sessionId, offerId, action: 'continue' | 'skip' | 'jump' | 'manual', environment?, fields?, hint? }`：
+
+| action | 行为 | 响应 |
+| --- | --- | --- |
+| `continue` | 用所选环境 + 该插件字段默认值走 `confirmPlan`（最小方案），放行挂起调用 | `{ status: "confirmed", plan }` |
+| `manual` | 校验 `fields`（已登记插件字段）+ `hint`（≤200 字）后 `confirmPlan`，放行 | `{ status: "confirmed", plan }` |
+| `skip` | 写 `env-policy { skipped: true }` 并放行挂起调用 | `{ status: "skipped" }` |
+| `jump` | 切 5 分钟长超时，不改变方案；由预设页保存后 `confirm` 放行 | `{ status: "pending" }` |
+
+错误码：`offerId` 不存在或已被处理 → 409 `OFFER_STALE`；`environment` 格式无效或不在 `offer.hosts` 内 → 400 `invalid-environment`；未归属插件的手动输入 → 400 `PLUGIN_UNKNOWN`；字段校验失败透传 `FIELD_*`（400，确认条保持挂起）。
 
 ### `GET /plugins/workset/round?sessionId=<id>[&turn=<n>][&since=<seq>]`
 
@@ -119,6 +148,7 @@
 - `name: 'plugin:workset'`、`order: 190`（靠后，避免压过 persona 与工具说明）。
 - 文本由生效方案计算，只在确认后出现；退出时带 `retirement` 文案。
 - 已确认方案不变时不改写，避免请求前缀变化导致 prompt 缓存失效。
+- 另有常驻薄段 `name: 'plugin:workset/guide'`、`order: 189`：无论是否已有方案都出现，提示模型需要外部环境/连接时直接发起对应工具调用，不要编造连接参数或凭证、不要反复追问环境；确认后遵守 `plugin:workset` 段。
 
 ## 4. 一致性 guard
 
@@ -151,6 +181,10 @@ const dispose = ctx.worksetEntries.register({
 })
 ```
 
-注册声明字段为 `plugin` / `group` / `label?` / `category?` / `order?` / `tools` / `groups?` / `fields?` / `validate?`。工作集不预设「目标 / 实例」维度：需要选连接、选库，插件就用业务字段（如树选择字段）表达，动态选项的范围由插件自己的字段值决定。
+注册声明字段为 `plugin` / `group` / `label?` / `category?` / `order?` / `tools` / `groups?` / `needsEnvironment?` / `fields?` / `validate?`。工作集不预设「目标 / 实例」维度：需要选连接、选库，插件就用业务字段（如树选择字段）表达，动态选项的范围由插件自己的字段值决定。
+
+`needsEnvironment: true` 表示该插件即使在本机执行也需要外部环境/连接；会话首次调用其工具时工作集会走环境确认条（见 §2 `env-offer`）。未声明的插件不猜，只在调用携带非本机执行宿主时触发。
+
+树节点支持 `selectable` / `disabled` / `promptLabel`：`selectable:false` 为分组节点，不进值但可整组切换；`promptLabel` 只覆盖提示词路径里的节点名称（空串跳过该层），不改变 UI `label`。`tree-multi-select` 的提示词值会带完整祖先路径并追加「已选 N 项」。
 
 同一 `plugin` 重复注册视为刷新声明（字段变化随之替换）；返回的 disposer 注销该条。未注册的插件不出现，功能照常。

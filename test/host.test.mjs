@@ -493,7 +493,54 @@ test('prompt renders tree-select as a single path and caps tree-multi-select at 
   const multiText = renderPlanPrompt(localPlan({
     entries: [{ plugin: 'p', fields: { tables: many.map(item => item.value) } }],
   }), () => multiFields)
-  assert.match(multiText, /共 25 项，此处只列前 20 项/)
+  assert.match(multiText, /数据表=库1\/表0、库1\/表1.*（已选 25 项，此处只列前 20 项）/)
+})
+
+test('plan prompt trims whole lines by priority: hints first, then non-arg fields, arg fields never cut', () => {
+  const fields = [
+    { key: 'limit', label: '行数上限', type: 'number', arg: 'limit' },
+    { key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema' },
+    { key: 'note', label: '说明', type: 'text' },
+  ]
+  const totalBudget = 2400
+  const plan = localPlan({
+    entries: [
+      { plugin: 'dsh-database', fields: { limit: 200, schema: 'order_sit', note: '说'.repeat(1700) }, hint: '只'.repeat(200) },
+      { plugin: 'p2', fields: { other: '其'.repeat(400) } },
+    ],
+  })
+  const text = renderPlanPrompt(plan, plugin => plugin === 'p2'
+    ? [{ key: 'other', label: '其它', type: 'text' }]
+    : fields)
+  assert.ok(text.length <= totalBudget, `方案提示词 ${text.length} 字符超过 ${totalBudget}`)
+  assert.match(text, /行数上限=200/)
+  assert.match(text, /默认 Schema=order_sit/)
+  assert.match(text, /另有 \d+ 项已确认内容未列出/)
+  assert.match(text, /PARAM_MISMATCH/)
+  // 被丢弃的是整行（hint 先被丢），留下的长字段必须整值保留、不出现半句或省略号
+  assert.equal(text.includes('只'.repeat(200)), false)
+  assert.equal(text.includes('说'.repeat(1700)), true)
+  assert.equal(text.includes('说'.repeat(1701)), false)
+  assert.equal(text.includes('…'), false)
+})
+
+test('plan prompt keeps every arg field and reports the dropped line count when over budget', () => {
+  const fields = [
+    { key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema' },
+    { key: 'limit', label: '行数上限', type: 'number', arg: 'limit' },
+  ]
+  const entries = Array.from({ length: 4 }, (_, index) => ({
+    plugin: `p${index}`,
+    fields: { schema: `schema_${index}`, limit: 100 + index },
+    hint: `提示 ${index} `.repeat(200),
+  }))
+  const text = renderPlanPrompt(localPlan({ entries }), () => fields)
+  assert.ok(text.length <= 2400, `方案提示词 ${text.length} 字符超过 2400`)
+  for (let index = 0; index < 4; index += 1) {
+    assert.match(text, new RegExp(`默认 Schema=schema_${index}`))
+    assert.match(text, new RegExp(`行数上限=${100 + index}`))
+  }
+  assert.match(text, /另有 \d+ 项已确认内容未列出/)
 })
 
 test('dynamic options fail fast on timeout and provider errors', async () => {
@@ -717,6 +764,81 @@ test('prompt renders tree selections as label paths', () => {
     entries: [{ plugin: 'dsh-database', fields: { tables: ['users'] } }],
   }), () => fields)
   assert.match(text, /数据表=库1\/users/)
+})
+
+test('prompt tree paths include group labels by default and prefer plugin promptLabel', () => {
+  const makeFields = (promptLabels = {}) => [{
+    key: 'scope',
+    label: '连接与库',
+    type: 'tree-multi-select',
+    options: [{
+      value: 'folder:sql',
+      label: 'sql · 9 个连接',
+      ...(('sql' in promptLabels) ? { promptLabel: promptLabels.sql } : {}),
+      selectable: false,
+      children: [{
+        value: 'folder:uat',
+        label: 'uat · 3 个连接',
+        ...(('uat' in promptLabels) ? { promptLabel: promptLabels.uat } : {}),
+        selectable: false,
+        children: [{
+          value: 'conn-1',
+          label: 'Oracle · 127.0.0.1:1521 · UAT',
+          ...(('conn' in promptLabels) ? { promptLabel: promptLabels.conn } : {}),
+          children: [{
+            value: 'conn-1/TEXT',
+            label: 'TEXT',
+            ...(('db' in promptLabels) ? { promptLabel: promptLabels.db } : {}),
+          }],
+        }],
+      }],
+    }],
+  }]
+  const render = (fields, value) => renderPlanPrompt(localPlan({
+    entries: [{ plugin: 'dsh-db-suite', fields: { scope: [value] } }],
+  }), () => fields)
+
+  const defaultFields = makeFields()
+  const defaultConnection = render(defaultFields, 'conn-1')
+  assert.match(defaultConnection, /连接与库=sql · 9 个连接\/uat · 3 个连接\/Oracle · 127\.0\.0\.1:1521 · UAT（已选 1 项）/)
+  assert.match(render(defaultFields, 'conn-1/TEXT'), /连接与库=sql · 9 个连接\/uat · 3 个连接\/Oracle · 127\.0\.0\.1:1521 · UAT\/TEXT（已选 1 项）/)
+
+  const customFields = makeFields({ sql: 'sql', uat: 'uat', conn: 'Oracle UAT', db: 'TEXT 库' })
+  const customConnection = render(customFields, 'conn-1')
+  assert.match(customConnection, /连接与库=sql\/uat\/Oracle UAT（已选 1 项）/)
+  assert.doesNotMatch(customConnection, /9 个连接|3 个连接/)
+  assert.match(render(customFields, 'conn-1/TEXT'), /连接与库=sql\/uat\/Oracle UAT\/TEXT 库（已选 1 项）/)
+
+  const omitFields = makeFields({ sql: '' })
+  const omitted = render(omitFields, 'conn-1')
+  assert.match(omitted, /连接与库=uat · 3 个连接\/Oracle · 127\.0\.0\.1:1521 · UAT（已选 1 项）/)
+  assert.doesNotMatch(omitted, /9 个连接/)
+
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p',
+    group: 'test',
+    tools: ['p_run'],
+    fields: [{
+      key: 'scope',
+      label: '连接与库',
+      type: 'tree-multi-select',
+      options: [{
+        value: 'folder:sql',
+        label: 'sql · 9 个连接',
+        promptLabel: 'sql',
+        selectable: false,
+        children: [{ value: 'conn-1', label: 'Oracle UAT', promptLabel: 'Oracle' }],
+      }],
+    }],
+  })
+  const normalized = entries.fieldOf('p', 'scope')
+  assert.equal(normalized.options[0].promptLabel, 'sql')
+  assert.equal(normalized.options[0].children[0].promptLabel, 'Oracle')
+  const normalizedPrompt = renderPlanPrompt(localPlan({
+    entries: [{ plugin: 'p', fields: { scope: ['conn-1'] } }],
+  }), plugin => entries.fieldsOf(plugin))
+  assert.match(normalizedPrompt, /连接与库=sql\/Oracle（已选 1 项）/)
 })
 
 test('parameter guard rejects an arg that differs from the confirmed field', () => {

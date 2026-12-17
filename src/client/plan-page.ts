@@ -9,11 +9,13 @@ import { createElement as h, useEffect, useMemo, useRef, useState, type CSSPrope
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
 import { worksetDestination } from '../action-card.ts'
 import type { WorksetView } from './view-tabs.ts'
+import { returnToConversation } from './workset-view.ts'
+import { notifyWorksetPlanChanged } from './plan-sync.ts'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
 import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
-import { HINT_LIMIT, type WorksetPlanFieldValue } from '../workset/types.ts'
+import { HINT_LIMIT, type WorksetEnvironment, type WorksetPlanFieldValue } from '../workset/types.ts'
 import { validateFieldValues } from '../workset/entries.ts'
 import {
   CanvasBlock,
@@ -31,10 +33,14 @@ import { TemplateDialog, type TemplatePanelMode } from './ui/template-dialog.ts'
 import {
   buildTemplateDraft,
   deleteTemplate,
+  downloadTemplateExport,
+  importTemplates,
   loadTemplates,
+  parseTemplateImport,
   saveTemplate,
   templateSummary,
   builtinTemplates,
+  type PortableTemplate,
   type TemplateIssue,
   type TemplateList,
   type TemplateSnapshot,
@@ -49,6 +55,7 @@ import {
   derivePlanState,
   footerStats,
   inspectorFrozen,
+  isDirty,
   nextHistoryOnCommit,
   nextHistoryOnUndo,
   type PlanState
@@ -77,7 +84,23 @@ interface DraftEntry {
   readonly recordVisible: boolean
 }
 
-const ENV = { id: 'local', displayName: '本机' }
+/** 环境接口不可用时的本机兜底；正常路径以 `GET /plugins/workset/environments` 为准。 */
+const FALLBACK_ENV: WorksetEnvironment = { id: 'local', displayName: '本机' }
+
+interface EnvironmentsPayload {
+  readonly current?: WorksetEnvironment
+  readonly options?: readonly WorksetEnvironment[]
+}
+
+function navigationParam(navigation: PluginPageContext['navigation'], key: string): unknown {
+  const params = navigation?.params
+  if (typeof params !== 'object' || params === null) return undefined
+  return (params as Record<string, unknown>)[key]
+}
+
+function environmentName(environment: WorksetEnvironment): string {
+  return environment.displayName ?? environment.id
+}
 
 /** 跳过链接锚点：画布 / 检查器容器 id。 */
 export const PLAN_CANVAS_ID = 'ws-plan-canvas'
@@ -208,7 +231,7 @@ function StateChip(props: { state: PlanState }): ReturnType<typeof h> {
 export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
   const detail = props.notice
     ?? (props.empty
-      ? '从左侧目录加入插件，或在画布上拖入'
+      ? '至少加入 1 个插件后可保存：从左侧目录加入，或在画布上拖入'
       : props.state === 'confirmed' ? `工具描述与提示已生效 · ${props.stats}` : props.stats)
   const alerting = props.noticeRole === 'alert' && props.notice !== null
   const confirmLabel = props.state === 'confirmed' ? '已确认' : props.state === 'revising' ? '保存修订' : '确认并开始'
@@ -316,14 +339,20 @@ function defaultFields(fields: CatalogEntry['fields']): Record<string, WorksetPl
 export type WorksetPlanPageProps = PluginPageContext & {
   readonly worksetView?: WorksetView
   readonly onViewChange?: (next: WorksetView) => void
+  /** 浮层形态（空白新会话的就地设置）：显示「返回对话」并把保存成功的落点交回调用方。 */
+  readonly onClose?: () => void
 }
 
 export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const sessionId = props.conversationId
+  const overlay = props.onClose !== undefined
+  const closeRef = useRef<() => void>(() => {})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [entries, setEntries] = useState<readonly CatalogEntry[]>([])
   const [record, setRecord] = useState<PlanPayload['plan']>(null)
+  const [environment, setEnvironment] = useState<WorksetEnvironment>(FALLBACK_ENV)
+  const [envOptions, setEnvOptions] = useState<readonly WorksetEnvironment[]>([FALLBACK_ENV])
   const [draft, setDraft] = useState<DraftEntry[]>([])
   // 画布选中（可编辑）与目录预览（只读）是两条独立状态，互不复用语义
   const [selected, setSelected] = useState<string | null>(null)
@@ -348,6 +377,16 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const [templateName, setTemplateName] = useState('')
   const [templateNote, setTemplateNote] = useState('')
   const [templateApplying, setTemplateApplying] = useState<{ readonly template: WorksetTemplate; readonly issues: readonly TemplateIssue[] } | null>(null)
+
+  // 浮层形态支持 Esc 返回；是否丢弃草稿由 requestClose（闭包读最新 dirty）决定。
+  useEffect(() => {
+    if (props.onClose === undefined) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') closeRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [props.onClose])
 
   useEffect(() => {
     const element = canvasRef.current
@@ -376,14 +415,48 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     let alive = true
     void (async () => {
       try {
-        const payload = await getJson<PlanPayload>(`/plugins/workset/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
+        const [payload, envPayload] = await Promise.all([
+          getJson<PlanPayload>(`/plugins/workset/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal),
+          getJson<EnvironmentsPayload>(`/plugins/workset/environments?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
+            .catch(() => null),
+        ])
         if (!alive) return
+        const currentEnv = envPayload?.current ?? payload.plan?.environment ?? FALLBACK_ENV
+        const offered = envPayload?.options ?? []
+        const options: WorksetEnvironment[] = []
+        const seen = new Set<string>()
+        for (const item of [currentEnv, ...offered]) {
+          if (seen.has(item.id)) continue
+          seen.add(item.id)
+          options.push(item)
+        }
+        setEnvironment(currentEnv)
+        setEnvOptions(options)
         setEntries(payload.entries.map(toCatalogEntry))
         setRecord(payload.plan)
         const known = new Set(payload.entries.map(entry => entry.plugin))
         const restored = draftFromPlan(payload.plan)
         const kept = restored.filter(entry => known.has(entry.plugin))
-        setDraft(kept)
+        let nextDraft = kept
+        const focusRaw = navigationParam(props.navigation, 'focusPlugin')
+        const focusPlugin = typeof focusRaw === 'string' ? focusRaw : undefined
+        if (focusPlugin !== undefined && known.has(focusPlugin)) {
+          if (!kept.some(entry => entry.plugin === focusPlugin)) {
+            const catalog = payload.entries.find(entry => entry.plugin === focusPlugin)
+            if (catalog !== undefined) {
+              const converted = toCatalogEntry(catalog)
+              nextDraft = [...kept, {
+                plugin: focusPlugin,
+                hint: '',
+                fields: defaultFields(converted.fields),
+                recordVisible: true,
+              }]
+            }
+          }
+          setSelected(focusPlugin)
+          setPreview(null)
+        }
+        setDraft(nextDraft)
         if (kept.length < restored.length) {
           setNotice(`有 ${restored.length - kept.length} 个插件已不在目录，已从草稿移除`)
         }
@@ -400,6 +473,14 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
 
   const committed = useMemo(() => draftFromPlan(record), [record])
   const planState: PlanState = derivePlanState(record, draft, committed)
+  const dirty = useMemo(() => isDirty(draft, committed), [draft, committed])
+  const requestClose = (): void => {
+    if (props.onClose === undefined) return
+    if (dirty && typeof window !== 'undefined'
+      && !window.confirm('有未保存的修改，返回对话将丢弃这些修改。继续返回？')) return
+    props.onClose()
+  }
+  closeRef.current = requestClose
   const mobile = width < 720
   const threeCol = width >= 1200
 
@@ -484,6 +565,11 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     setPreview(null)
   }
 
+  const fromOffer = (() => {
+    const raw = navigationParam(props.navigation, 'fromOffer')
+    return raw === true || raw === 'true'
+  })()
+
   const submit = async (): Promise<void> => {
     if (draft.length === 0 || saving) return
     for (const item of draft) {
@@ -508,7 +594,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           sessionId,
-          environment: ENV,
+          environment,
           entries: draft.map(item => ({
             plugin: item.plugin,
             ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
@@ -533,6 +619,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       setNotice(outcome.notice)
       setNoticeRole(outcome.noticeRole)
       confirmed = true
+      notifyWorksetPlanChanged()
     } catch (err) {
       const message = err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '保存失败'
       const outcome = confirmOutcome({ draft, committed, history }, { kind: 'error', message })
@@ -542,13 +629,26 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       setNoticeRole(outcome.noticeRole)
     } finally {
       setSaving(false)
-      if (confirmed) props.onViewChange?.('record')
+      if (confirmed) {
+        if (props.onClose !== undefined) {
+          // 空白新会话的就地浮层：保存成功后关闭浮层回到对话。
+          props.onClose()
+        } else if (fromOffer) {
+          // 从环境确认条跳来设置：保存后切回对话，等待中的工具调用已由 confirm 路由放行。
+          if (!returnToConversation()) {
+            setNotice('已确认 · 点顶部「对话」继续')
+            setNoticeRole('status')
+          }
+        } else {
+          props.onViewChange?.('record')
+        }
+      }
     }
   }
 
   const currentSnapshot = (): TemplateSnapshot => ({
     version: 1,
-    environment: ENV,
+    environment,
     entries: draft.map(item => ({
       plugin: item.plugin,
       ...(item.hint.trim() === '' ? {} : { hint: item.hint }),
@@ -613,7 +713,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   }
 
   const applyTemplate = (template: WorksetTemplate): void => {
-    const result = buildTemplateDraft(template, entries, ENV)
+    const result = buildTemplateDraft(template, entries, environment)
     setTemplateApplying({ template, issues: result.issues })
     setTemplateMode('apply')
     setTemplateError(null)
@@ -622,7 +722,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const confirmApplyTemplate = (): void => {
     const applying = templateApplying
     if (applying === null) return
-    const result = buildTemplateDraft(applying.template, entries, ENV)
+    const result = buildTemplateDraft(applying.template, entries, environment)
     commit([...result.entries])
     setSelected(null)
     setPreview(null)
@@ -650,7 +750,85 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     }
   }
 
-  // 第一行右侧：方案级操作（模板）→ 分隔 → 执行环境。环境只有一个且不可改，压成 160 宽。
+  const exportSelectedTemplates = (templates: readonly WorksetTemplate[]): void => {
+    if (templates.length === 0) return
+    try {
+      const filename = downloadTemplateExport(templates)
+      setTemplateError(null)
+      setNotice(`已导出 ${templates.length} 个模板：${filename}`)
+      setNoticeRole('status')
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '导出模板失败')
+    }
+  }
+
+  const importTemplateFiles = async (files: readonly File[]): Promise<void> => {
+    if (files.length === 0 || templateLoading) return
+    setTemplateLoading(true)
+    setTemplateError(null)
+    try {
+      const templates: PortableTemplate[] = []
+      for (const file of files) {
+        templates.push(...parseTemplateImport(await file.text(), file.name))
+      }
+      const next = await importTemplates(sessionId, templates)
+      setTemplateList(next)
+      setNotice(`已导入 ${next.imported} 个模板`)
+      setNoticeRole('status')
+    } catch (err) {
+      setTemplateError(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '导入模板失败')
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
+
+  // 第一行右侧：方案级操作（模板）→ 分隔 → 执行环境。
+  // 只有一个环境时给只读胶囊而不是禁用下拉：禁用控件看起来像「必填项没填」。
+  const envReadonly = envOptions.length <= 1
+  const envControl = mobile
+    ? null
+    : h(
+        'div',
+        { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' } },
+        h(Text, { size: 12, tone: 'secondary' }, '环境'),
+        envReadonly
+          ? h(
+              'span',
+              {
+                'aria-label': '执行环境',
+                title: '当前会话只有本机环境；AI 首次用到外部环境时会在工作集入口里出现可选环境',
+                style: {
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  height: 28,
+                  padding: '0 10px',
+                  boxSizing: 'border-box',
+                  borderRadius: 'var(--ws-radius-md, 8px)',
+                  border: `0.5px solid ${token.border}`,
+                  background: token.surfaceInset,
+                  color: token.textSecondary,
+                  fontSize: 12,
+                  whiteSpace: 'nowrap'
+                }
+              },
+              `${environmentName(environment)}（默认）`
+            )
+          : h('span', { style: { width: 160 }, title: '切换本次确认使用的执行环境' },
+              h(Select, {
+                label: '执行环境',
+                placeholder: '选择环境',
+                value: environment.id,
+                width: '100%',
+                disabled: saving,
+                options: envOptions.map(item => ({ value: item.id, label: environmentName(item) })),
+                onChange: (next: string) => {
+                  const found = envOptions.find(item => item.id === next)
+                  if (found !== undefined) setEnvironment(found)
+                }
+              })
+            )
+      )
+
   const headerActions = h(
     'div',
     { style: { display: 'flex', alignItems: 'center', gap: 4, flex: 'none' } },
@@ -670,29 +848,22 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       'aria-hidden': 'true',
       style: { width: METRICS.stroke, height: 20, background: token.border, margin: '0 8px', flex: 'none' }
     }),
-    mobile
-      ? null
-      : h(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' } },
-          h(Text, { size: 12, tone: 'secondary' }, '环境'),
-          h('span', { style: { width: 160 }, title: '宿主只提供本机环境' },
-            h(Select, {
-              label: '执行环境',
-              placeholder: '选择环境',
-              value: ENV.id,
-              width: '100%',
-              disabled: true,
-              options: [{ value: ENV.id, label: ENV.displayName }],
-              onChange: () => {}
-            })
-          )
-        )
+    envControl
   )
 
   const topbar = h(WorksetTopbar, {
     view: 'plan',
     onViewChange: next => props.onViewChange?.(next),
+    ...(overlay
+      ? {
+          leading: h(Button, {
+            variant: 'text',
+            onClick: requestClose,
+            style: { height: 28, padding: '0 8px', fontSize: 13 },
+            children: '← 返回对话'
+          })
+        }
+      : {}),
     mobile,
     revision: record?.revision ?? null,
     right: headerActions,
@@ -835,7 +1006,9 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
               icon: 'plugin-tool-search',
               text: '目录里还没有插件',
               sub: '宿主没有可用的工具，或者工具名不在已知前缀里。',
-              action: h(Button, { variant: 'secondary', onClick: () => props.onViewChange?.('record'), children: '先看执行记录' })
+              action: overlay
+                ? h(Button, { variant: 'secondary', onClick: requestClose, children: '返回对话' })
+                : h(Button, { variant: 'secondary', onClick: () => props.onViewChange?.('record'), children: '先看执行记录' })
             }))
         : h(
             'div',
@@ -851,7 +1024,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     { href: `#${PLAN_INSPECTOR_ID}`, label: '跳到检查器' }
   ])
 
-  return h(WorksetRoot, {},
+  return h(WorksetRoot, { overlay },
     ...planSkipLinks.map(link => h('a', skipLinkProps(link.href, link.label))),
     topbar,
     body,
@@ -862,7 +1035,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       ? h(TemplateDialog, {
           mode: templateMode,
           list: templateList,
-          builtins: builtinTemplates(ENV),
+          builtins: builtinTemplates(environment),
           loading: templateLoading,
           error: templateError,
           name: templateName,
@@ -879,6 +1052,8 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           onSave: () => { void saveCurrentTemplate() },
           onApply: applyTemplate,
           onDelete: template => { void removeTemplate(template) },
+          onExport: exportSelectedTemplates,
+          onImportFiles: files => { void importTemplateFiles(files) },
           onConfirmApply: confirmApplyTemplate,
         })
       : null

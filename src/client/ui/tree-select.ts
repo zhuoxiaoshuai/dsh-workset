@@ -3,7 +3,8 @@
  * 虚拟滚动、动态懒加载与刷新；差别只有值形状与勾选语义。
  *
  * 只渲染插件推过来的树：有几个节点、叫什么、能不能勾（selectable）、能不能点（disabled），
- * 全部以声明为准；工作集不补默认项、不猜分组语义。搜索/筛选/虚拟滚动是通用交互，不改数据。
+ * 全部以声明为准；工作集不补默认项、不猜分组语义（`selectable:false` 分组只作整组勾选开关，
+ * 自身永不进值）。搜索/筛选/虚拟滚动是通用交互，不改数据。
  *
  * 结构：一次建前序索引（含 parentId），勾选态一次自底向上算完，可见行按展开状态裁剪，
  * 最后只把窗口内的十几行交给 React。5000～10000 节点时重活都在 useMemo 里，滚动不重算。
@@ -14,7 +15,7 @@
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement, UIEvent } from 'react'
 import type { WorksetFieldDeclaration, WorksetFieldOption, OptionIndex, WorksetOptionNode } from '../../workset/entries.ts'
-import { indexFieldOptions, pathOfNode, staticFieldOptions, treeSelectionOf } from '../../workset/entries.ts'
+import { indexFieldOptions, pathOfNode, selectableRootsUnder, staticFieldOptions, treeSelectionOf } from '../../workset/entries.ts'
 import { HostRequestError, postJson } from '../host.ts'
 import { METRICS } from './metrics.ts'
 import { Text } from './controls.ts'
@@ -85,12 +86,15 @@ function optionIndex(options: readonly WorksetFieldOption[] | undefined): Option
 }
 
 /**
- * 勾选/取消一个节点：只改这个节点自己的成员资格，值不做任何收敛。
+ * 勾选/取消一个节点：
  *
- * - 自己在值里：只把自己拿掉；显式点过的子项保留（取消父项后子项还在）。
- * - 自己被祖先隐式勾住：把那个祖先摊开成它的可选后代，再去掉自己这一支，
- *   于是「勾父项后单独取消一个子项」得到「父 + 其余子项」。
- * - 没被勾：把自己加进值；已有子项不动。
+ * - 可选节点只改自己的成员资格，值不做任何收敛。
+ *   - 自己在值里：只把自己拿掉；显式点过的子项保留（取消父项后子项还在）。
+ *   - 自己被祖先隐式勾住：把那个祖先摊开成它的可选后代，再去掉自己这一支。
+ *   - 没被勾：把自己加进值；已有子项不动。
+ * - 分组节点（selectable:false）自身永不进值，点击等于整组开关：
+ *   - 未全选/半选：把组内最靠上的可选节点全部加进值（父项覆盖整棵子树）。
+ *   - 已全选：清空组内的显式值；若被可选祖先覆盖，先把祖先其它分支铺开再清空本分支。
  *
  * 结果按树的先序排列，和勾选顺序无关。
  */
@@ -101,8 +105,7 @@ export function toggleTreeValue(
 ): readonly string[] {
   const index = optionIndex(options)
   const node = index.byId.get(nodeValue)
-  // 分组节点（selectable:false）只是排版，永远不进值，点它等于没点。
-  if (node === undefined || node.selectable === false) return value
+  if (node === undefined) return value
   const next = new Set(value)
   const ordered = (): readonly string[] => index.list.filter(item => next.has(item.value)).map(item => item.value)
   const dropBranch = (root: string): void => {
@@ -113,6 +116,44 @@ export function toggleTreeValue(
       const cursor = index.byId.get(current)
       if (cursor !== undefined) stack.push(...cursor.children)
     }
+  }
+
+  if (node.selectable === false) {
+    const state = treeSelectionOf(index, next)
+    if (state.checked.has(nodeValue)) {
+      const covers: WorksetOptionNode[] = []
+      let cursor = node.parentId === null ? undefined : index.byId.get(node.parentId)
+      while (cursor !== undefined) {
+        if (next.has(cursor.value)) covers.push(cursor)
+        cursor = cursor.parentId === null ? undefined : index.byId.get(cursor.parentId)
+      }
+      if (covers.length > 0) {
+        const top = covers[covers.length - 1] as WorksetOptionNode
+        for (const cover of covers) next.delete(cover.value)
+        // 路径上的祖先不能作为值重新加回（否则又会盖住目标分支），只补入旁支的可选节点。
+        const blocked = new Set<string>([nodeValue])
+        let path = node.parentId === null ? undefined : index.byId.get(node.parentId)
+        while (path !== undefined && path.value !== top.value) {
+          blocked.add(path.value)
+          path = path.parentId === null ? undefined : index.byId.get(path.parentId)
+        }
+        const stack = [...top.children]
+        while (stack.length > 0) {
+          const current = stack.pop() as string
+          const child = index.byId.get(current)
+          if (child === undefined || child.value === nodeValue) continue
+          if (blocked.has(child.value) || child.selectable === false) {
+            for (let i = child.children.length - 1; i >= 0; i -= 1) stack.push(child.children[i] as string)
+            continue
+          }
+          next.add(child.value)
+        }
+      }
+      dropBranch(nodeValue)
+      return ordered()
+    }
+    for (const root of selectableRootsUnder(index, node)) next.add(root)
+    return ordered()
   }
 
   if (next.has(nodeValue)) {
@@ -151,6 +192,8 @@ export function toggleTreeValue(
 interface TreeCore {
   readonly options: readonly WorksetFieldOption[]
   readonly index: OptionIndex
+  /** 底下至少有一个可选后代的 `selectable:false` 分组；这些分组可作整组勾选开关。 */
+  readonly selectableGroups: ReadonlySet<string>
   /** 显式勾选（用户点过的节点）；值就是它，不做收敛。 */
   readonly checked: ReadonlySet<string>
   /** 隐式勾选：自己或祖先在值里 —— 勾选框显示用。 */
@@ -272,6 +315,18 @@ function useTreeCore(props: {
   const options = props.optionsOverride ?? (props.dynamic ? (remote ?? []) : (staticFieldOptions(props.field) ?? []))
 
   const index = useMemo(() => optionIndex(options), [options])
+  const selectableGroups = useMemo(() => {
+    const out = new Set<string>()
+    for (let cursor = index.list.length - 1; cursor >= 0; cursor -= 1) {
+      const node = index.list[cursor] as WorksetOptionNode
+      if (node.selectable !== false) continue
+      if (node.children.some(child => {
+        const childNode = index.byId.get(child)
+        return childNode !== undefined && (childNode.selectable !== false || out.has(child))
+      })) out.add(node.value)
+    }
+    return out
+  }, [index])
   const checked = props.selected
   const { checked: checkedDisplay, partial } = useMemo(() => treeSelectionOf(index, checked), [index, checked])
 
@@ -348,7 +403,7 @@ function useTreeCore(props: {
   }
 
   return {
-    options, index, checked, checkedDisplay, partial, rows, filtering,
+    options, index, selectableGroups, checked, checkedDisplay, partial, rows, filtering,
     keyword, setKeyword, filter, setFilter, expanded, toggleOpen, expand,
     loading, loadError, remote, load, scrollTop, setScrollTop
   }
@@ -374,7 +429,7 @@ function ExpandButton(props: { node: WorksetOptionNode; open: boolean; onToggle:
   }, h(Icon, { name: 'chevron', size: 12, style: { color: token.textSecondary, transform: props.open ? 'rotate(90deg)' : 'none' } }))
 }
 
-/** 多选行：三态勾选框；点哪一行就只切换那一行，不连带动子项。 */
+/** 多选行：三态勾选框；可选节点切换自己，分组节点切换整组可选后代。 */
 function MultiRow(props: {
   index: OptionIndex
   node: WorksetOptionNode
@@ -382,6 +437,7 @@ function MultiRow(props: {
   full: boolean
   partial: boolean
   locked: boolean
+  toggleable: boolean
   filtering: boolean
   onToggleOpen: () => void
   onSelect: () => void
@@ -390,13 +446,14 @@ function MultiRow(props: {
   const path = pathOfNode(index, node.value)
   const kids = node.children.length > 0
   const locked = props.locked
+  const disabled = locked || !props.toggleable
   const indent = node.depth * INDENT
   return h('div', {
     key: node.value,
     // 悬停看全：长 label 被省略号截掉时，这里是唯一能看全的地方。
     title: path.join(' / '),
     className: 'ws-tree-row',
-    'data-locked': locked ? 'true' : 'false',
+    'data-locked': disabled ? 'true' : 'false',
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -414,7 +471,7 @@ function MultiRow(props: {
     role: 'checkbox',
     'aria-checked': props.full ? 'true' : props.partial ? 'mixed' : 'false',
     'aria-label': path.join(' / '),
-    disabled: locked || !node.selectable,
+    disabled,
     onClick: props.onSelect,
     style: {
       display: 'flex',
@@ -428,7 +485,7 @@ function MultiRow(props: {
       borderRadius: 6,
       background: 'transparent',
       textAlign: 'left',
-      cursor: locked || !node.selectable ? 'default' : 'pointer'
+      cursor: disabled ? 'default' : 'pointer'
     }
   },
   h('span', {
@@ -441,17 +498,17 @@ function MultiRow(props: {
       placeItems: 'center',
       boxSizing: 'border-box',
       borderRadius: 4,
-      border: `${METRICS.stroke}px solid ${props.full || props.partial ? (locked ? token.textSecondary : token.textPrimary) : token.borderStrong}`,
-      background: props.full ? (locked ? token.textSecondary : token.textPrimary) : 'transparent'
+      border: `${METRICS.stroke}px solid ${props.full || props.partial ? (disabled ? token.textSecondary : token.textPrimary) : token.borderStrong}`,
+      background: props.full ? (disabled ? token.textSecondary : token.textPrimary) : 'transparent'
     }
   },
   props.full
     ? h(Icon, { name: 'check', size: 10, style: { color: token.surfacePage } })
     : props.partial
-      ? h('span', { style: { width: 7, height: 1.5, borderRadius: 1, background: locked ? token.textSecondary : token.textPrimary } })
+      ? h('span', { style: { width: 7, height: 1.5, borderRadius: 1, background: disabled ? token.textSecondary : token.textPrimary } })
       : null
   ),
-  h('span', { style: { ...rowLabelStyle, color: locked ? token.textSecondary : token.textPrimary } }, node.label)
+  h('span', { style: { ...rowLabelStyle, color: disabled ? token.textSecondary : token.textPrimary } }, node.label)
   )
   )
 }
@@ -750,10 +807,17 @@ export function TreeSelect(props: TreeSelectProps): ReactElement {
 
   const toggleValue = (node: WorksetOptionNode): void => {
     if (props.disabled || node.disabled) return
+    const isGroup = node.selectable === false
+    if (isGroup && !core.selectableGroups.has(node.value)) return
+    const wasGroupFull = isGroup && core.checkedDisplay.has(node.value)
     const next = toggleTreeValue(core.options, props.value, node.value)
     props.onChange(next)
-    // 唯一会自动展开的情形：刚把它勾上（方便顺手取消子项）。
-    if (next.includes(node.value)) core.expand(node.value)
+    // 唯一会自动展开的情形：刚把它（或整组）勾上，方便顺手取消子项。
+    if (isGroup) {
+      if (!wasGroupFull) core.expand(node.value)
+    } else if (next.includes(node.value)) {
+      core.expand(node.value)
+    }
   }
 
   const missing = dynamic && core.remote !== null
@@ -775,8 +839,9 @@ export function TreeSelect(props: TreeSelectProps): ReactElement {
     const full = core.checkedDisplay.has(node.value)
     const partial = !full && core.partial.has(node.value)
     const locked = props.disabled || node.disabled
+    const toggleable = node.selectable !== false || core.selectableGroups.has(node.value)
     return h(MultiRow, {
-      index: core.index, node, open, full, partial, locked,
+      index: core.index, node, open, full, partial, locked, toggleable,
       filtering: core.filtering,
       onToggleOpen: () => core.toggleOpen(node),
       onSelect: () => toggleValue(node)

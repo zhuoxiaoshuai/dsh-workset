@@ -5,7 +5,7 @@
  * 值来自同一份声明，重复写不会与宿主 `<style>` 冲突（都是 `--ws-*`）。
  */
 import { createElement as h, useEffect, useState } from 'react'
-import type { ReactElement, ReactNode } from 'react'
+import type { CSSProperties, ReactElement, ReactNode, Ref } from 'react'
 import { WS_ROOT_CLASS, isHostDark, subscribeHostTheme, themeCss, themeVars } from './ui/theme.ts'
 
 const STYLE_ID = 'workset-theme'
@@ -19,7 +19,44 @@ function ensureThemeStyle(): void {
   document.head.appendChild(style)
 }
 
-export function WorksetRoot(props: { readonly children?: ReactNode }): ReactElement {
+export function WorksetRoot(props: { readonly children?: ReactNode; readonly overlay?: boolean }): ReactElement {
+  const [dark, setDark] = useState<boolean>(() => isHostDark())
+  useEffect(() => {
+    ensureThemeStyle()
+    return subscribeHostTheme(() => { setDark(isHostDark()) })
+  }, [])
+  const overlay = props.overlay === true
+  return h(
+    'div',
+    {
+      className: WS_ROOT_CLASS,
+      // 宿主页签面板默认让内容把整页撑高、由宿主滚动，顶栏/统计会一起滚走。
+      // 声明全高视图（与宿主「轨迹」页同一约定）后，宿主把内容区锁成视口高度、
+      // 输入框改为悬浮在底部；底部按宿主发布的输入框高度留空，页面内部自己滚。
+      // 浮层形态（空白新会话的「工作集设置」）不在宿主滚动容器里，不吃这条约定。
+      ...(overlay ? {} : { 'data-conversation-composer-overlay': '' }),
+      style: {
+        ...themeVars(dark),
+        height: '100%',
+        width: '100%',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        boxSizing: 'border-box',
+        paddingBottom: overlay ? 0 : 'var(--dsh-composer-height, 0px)',
+        background: 'var(--ws-surface-page)',
+        color: 'var(--ws-text-primary)'
+      }
+    },
+    props.children
+  )
+}
+
+/**
+ * 只提供 `--ws-*` 主题变量与样式表，不强制铺满页面：
+ * 用于挂在宿主对话区里的内联卡片（环境确认条、环境芯片弹层），可随宿主深浅色切换。
+ */
+export function WorksetTheme(props: { readonly children?: ReactNode; readonly style?: CSSProperties; readonly rootRef?: Ref<HTMLDivElement> }): ReactElement {
   const [dark, setDark] = useState<boolean>(() => isHostDark())
   useEffect(() => {
     ensureThemeStyle()
@@ -29,16 +66,8 @@ export function WorksetRoot(props: { readonly children?: ReactNode }): ReactElem
     'div',
     {
       className: WS_ROOT_CLASS,
-      style: {
-        ...themeVars(dark),
-        height: '100%',
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        boxSizing: 'border-box',
-        background: 'var(--ws-surface-page)',
-        color: 'var(--ws-text-primary)'
-      }
+      ref: props.rootRef,
+      style: { ...themeVars(dark), ...props.style }
     },
     props.children
   )
