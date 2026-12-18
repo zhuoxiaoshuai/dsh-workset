@@ -978,3 +978,35 @@ test('workset root overlay variant drops the host page contract and composer pad
   assert.equal(html.includes('--dsh-composer-height'), false)
   assert.match(html, /padding-bottom:0/)
 })
+
+// —— 入口收口：一个侧栏页签 + 默认执行记录页 + 空态引导去预设 ——
+
+/** 记录页的宿主上下文：与上面冒烟用例同形，只多一个可观测的视图切换回调。 */
+const recordCtx = (over = {}) => ({
+  conversationId: 'session-1',
+  tabId: 'workbench',
+  visible: true,
+  signal: new AbortController().signal,
+  ...over
+})
+
+// 空态与「有调用不出现引导」两条没有进测试：
+// `renderToStaticMarkup` 不 flush useEffect，而记录页 ready 态只能由 effect 里的 getJson 写入，
+// 静态渲染永远停在骨架屏，空态分支（record-page.ts 的 L784–805）在测试里到不了。
+// 要覆盖得先把空态分支抽成导出的纯函数，或上 jsdom 做 client render —— 都会动实现或加依赖，本轮不做，记在排期说明里。
+
+test('入口收口：空态按钮切到预设页签', () => {
+  // renderToStaticMarkup 只出静态标记，事件回调一律丢掉，拿不到空态按钮的 onClick。
+  // 退一步断言可观测的 props 透传：Page 把 onViewChange 原样交给它渲染的执行记录页，
+  // 并且没传回调时不编造默认回调（否则空态按钮会"看起来能切"，实际没接线）。
+  // 局限：这只能证明「回调进了记录页」，证不到空态按钮的 onClick 真的调它 ——
+  // 空态在 ready 态才渲染，而 ready 态要靠 effect 取数，静态渲染停不到那里（见上一条）。
+  const views = []
+  const element = RecordPage(recordCtx({ onViewChange: next => { views.push(next) } }))
+  assert.equal(typeof element.props.onViewChange, 'function')
+  element.props.onViewChange('plan')
+  assert.deepEqual(views, ['plan'])
+  assert.equal('onViewChange' in RecordPage(recordCtx()).props, false)
+})
+
+
