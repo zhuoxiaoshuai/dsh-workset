@@ -29,7 +29,7 @@ export interface DeclaredCatalog {
   readonly auto?: boolean
 }
 
-function namespaceOf(toolName: string): string {
+export function namespaceOf(toolName: string): string {
   const cut = toolName.search(/[._]/)
   return (cut > 0 ? toolName.slice(0, cut) : toolName).toLowerCase()
 }

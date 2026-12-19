@@ -6,7 +6,7 @@ import { WorksetEntries, buildFieldArgs, resolveFieldOptions, validateFieldValue
 import { createWorksetGuard } from '../src/workset/guard.ts'
 import { PlanStore, latestPlan, planAt } from '../src/workset/plan-store.ts'
 import { createWorksetPlansService } from '../src/workset/plans-service.ts'
-import { renderPlanPrompt } from '../src/workset/prompt.ts'
+import { createPromptSection, renderPlanPrompt } from '../src/workset/prompt.ts'
 import { confirmPlan, registerWorksetRoutes } from '../src/workset/routes.ts'
 import { deriveRound, latestTurn, listRounds, attachDeclarations, declarationFrom, truncateArgs } from '../src/workset/round.ts'
 import { buildCallDetail } from '../src/workset/call-detail.ts'
@@ -859,6 +859,136 @@ test('parameter guard rejects an arg that differs from the confirmed field', () 
   assert.equal(guard(execution('database_execute_sql', { limit: 100 })).info.code, 'PARAM_MISMATCH')
 })
 
+test('collection arg fields are checked by subset by default and exact when declared', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'dsh-database',
+    group: '数据',
+    tools: ['database_query'],
+    fields: [
+      { key: 'tables', label: '数据表', type: 'multi-select', arg: 'tables', options: ['orders', 'users', 'logs'] },
+      { key: 'schemas', label: 'Schema 集', type: 'multi-select', arg: 'schemas', options: ['public', 'audit'], argMatch: 'exact' },
+      { key: 'payload', label: '附加', type: 'json', arg: 'payload' },
+    ],
+  })
+  assert.equal(entries.fieldOf('dsh-database', 'tables').argMatch, undefined)
+  assert.equal(entries.fieldOf('dsh-database', 'schemas').argMatch, 'exact')
+  const checks = entries.argChecksOf('dsh-database')
+  assert.equal(checks.find(check => check.key === 'tables').match, 'subset')
+  assert.equal(checks.find(check => check.key === 'schemas').match, 'exact')
+  assert.equal(checks.some(check => check.key === 'payload'), false)
+  const plan = localPlan({
+    injectedTools: ['database_query'],
+    entries: [{ plugin: 'dsh-database', fields: { tables: ['orders', 'users'], schemas: ['public', 'audit'] } }],
+  })
+  const guard = createWorksetGuard({ planOf: () => plan, entries })
+  // subset：子集放行、空数组合法（非 required）、越界拒绝并点出越界项与字段名
+  assert.equal(guard(execution('database_query', { tables: ['orders'] })), undefined)
+  assert.equal(guard(execution('database_query', { tables: [] })), undefined)
+  const outOfRange = guard(execution('database_query', { tables: ['orders', 'logs'] }))
+  assert.equal(outOfRange.info.code, 'PARAM_MISMATCH')
+  assert.match(outOfRange.reason, /logs/)
+  assert.match(outOfRange.reason, /数据表/)
+  assert.equal(guard(execution('database_query', { tables: 'orders' })).info.code, 'PARAM_MISMATCH')
+  // exact：集合全等（顺序无关），缺项 / 多项拒绝
+  assert.equal(guard(execution('database_query', { schemas: ['audit', 'public'] })), undefined)
+  assert.equal(guard(execution('database_query', { schemas: ['public'] })).info.code, 'PARAM_MISMATCH')
+  assert.equal(guard(execution('database_query', { schemas: ['public', 'audit', 'extra'] })).info.code, 'PARAM_MISMATCH')
+  // json 字段声明了 arg 也不参与核对
+  assert.equal(guard(execution('database_query', { payload: '{"x":1}' })), undefined)
+
+  // 非数组字段写 subset 视为无效，回退 exact；拆分到独立插件避免与上面重复 arg 冲突
+  const scalarEntries = new WorksetEntries()
+  scalarEntries.register({
+    plugin: 'p', group: 'test', tools: ['p_run'],
+    fields: [{ key: 'schema', label: 'Schema', type: 'text', arg: 'schema', argMatch: 'subset' }],
+  })
+  assert.equal(scalarEntries.fieldOf('p', 'schema').argMatch, undefined)
+  assert.equal(scalarEntries.argChecksOf('p')[0].match, 'exact')
+})
+
+test('argRequired rejects calls that omit the confirmed argument', () => {
+  const entries = new WorksetEntries()
+  entries.register({
+    plugin: 'p', group: 'test', tools: ['p_run'],
+    fields: [
+      { key: 'format', label: '输出格式', type: 'select', arg: 'format', options: ['csv', 'json'], argRequired: true },
+      { key: 'tables', label: '数据表', type: 'multi-select', arg: 'tables', options: ['orders', 'users'], argRequired: true },
+      { key: 'note', label: '备注', type: 'text', arg: 'note' },
+      { key: 'doc', label: '文档', type: 'json', arg: 'doc', argRequired: true },
+    ],
+  })
+  assert.equal(entries.fieldOf('p', 'doc').argRequired, undefined)
+  const plan = localPlan({
+    injectedTools: ['p_run'],
+    entries: [{ plugin: 'p', fields: { format: 'csv', tables: ['orders'], note: 'x' } }],
+  })
+  const guard = createWorksetGuard({ planOf: () => plan, entries })
+  assert.equal(guard(execution('p_run', { format: 'csv', tables: ['orders'] })), undefined)
+  const missing = guard(execution('p_run', { tables: ['orders'] }))
+  assert.equal(missing.info.code, 'PARAM_MISSING')
+  assert.match(missing.reason, /format/)
+  assert.equal(guard(execution('p_run', { format: null, tables: ['orders'] })).info.code, 'PARAM_MISSING')
+  assert.equal(guard(execution('p_run', { format: 'csv', tables: [] })).info.code, 'PARAM_MISSING')
+  assert.equal(guard(execution('p_run', { format: 'csv', tables: 'orders' })).info.code, 'PARAM_MISMATCH')
+  // 方案没确认值的字段不拦
+  const partial = localPlan({ injectedTools: ['p_run'], entries: [{ plugin: 'p', fields: { note: 'x' } }] })
+  const relaxed = createWorksetGuard({ planOf: () => partial, entries })
+  assert.equal(relaxed(execution('p_run', {})), undefined)
+})
+
+test('strict plans reject registered plugins outside the confirmed entries', () => {
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'dsh-database', group: '数据', label: '数据库', tools: ['database_query'] })
+  entries.register({ plugin: 'dsh-api', group: '接口', label: '接口调试', tools: ['api_call'] })
+  const strict = localPlan({
+    scope: 'strict',
+    injectedTools: ['database_query'],
+    entries: [{ plugin: 'dsh-database' }],
+  })
+  const guard = createWorksetGuard({ planOf: () => strict, entries })
+  assert.equal(guard(execution('database_query', {})), undefined)
+  const denial = guard(execution('api_call', {}))
+  assert.equal(denial.info.code, 'PLAN_SCOPE')
+  assert.match(denial.reason, /接口调试/)
+  assert.match(denial.reason, /修订 1/)
+  // 未登记工具不归工作集管
+  assert.equal(guard(execution('todo_write', {})), undefined)
+  // open 方案（环境确认条的最小方案）不拦方案外插件
+  const open = createWorksetGuard({ planOf: () => localPlan({ entries: [{ plugin: 'dsh-database' }] }), entries })
+  assert.equal(open(execution('api_call', {})), undefined)
+  // strict 但 entries 为空（旧记录）不拦
+  const empty = createWorksetGuard({ planOf: () => localPlan({ scope: 'strict', entries: [] }), entries })
+  assert.equal(empty(execution('api_call', {})), undefined)
+})
+
+test('plan scope survives parsing and comparison while old records stay open', () => {
+  const parsed = parsePlanData({ revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [], scope: 'strict' })
+  assert.equal(parsed.scope, 'strict')
+  assert.equal(parsePlanData({ revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [], scope: 'other' }).scope, undefined)
+  const base = { environment: { id: 'local' }, entries: [], injectedTools: ['a'] }
+  assert.equal(isSamePlan(parsed, base), false)
+  assert.equal(isSamePlan(parsed, { ...base, scope: 'strict' }), true)
+  assert.equal(isSamePlan({ revision: 1, ...base }, base), true)
+
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query'] })
+  const written = []
+  const store = { read: () => undefined, nextRevision: () => 1, write: (_session, plan) => { written.push(plan) } }
+  const confirmed = confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database' }],
+    injectedTools: [],
+    scope: 'strict',
+  })
+  assert.equal(confirmed.scope, 'strict')
+  const open = confirmPlan({ store, entries }, { id: SESSION }, {
+    environment: { id: 'local' },
+    entries: [{ plugin: 'dsh-database' }],
+    injectedTools: [],
+  })
+  assert.equal('scope' in open, false)
+})
 
 test('prompt section renders the confirmed scope and keeps away from empty plans', () => {
   const text = renderPlanPrompt(localPlan({
@@ -914,6 +1044,186 @@ test('latest plan wins by revision, not by log tail', () => {
     { seq: 2, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['b'], entries: [] } },
   ]
   assert.deepEqual(latestPlan({ id: SESSION, snapshotEvents: () => tieEvents }).injectedTools, ['b'])
+})
+
+test('retire archives the effective plan and re-confirm continues revision numbering', () => {
+  const events = [
+    { seq: 0, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [] } },
+  ]
+  const session = {
+    id: SESSION,
+    get seq() { return events.length },
+    snapshotEvents(from = 0, until = events.length) { return events.slice(from, until) },
+  }
+  const store = new PlanStore(() => session, {
+    appendRetire: (_session, data) => {
+      events.push({ seq: events.length, type: 'plugin:workset/retire', ignorable: true, data })
+      return events.length - 1
+    },
+  })
+  assert.equal(store.read(SESSION).revision, 1)
+  assert.deepEqual(store.retire(session), { retired: true, revision: 1 })
+  assert.equal(store.read(SESSION), undefined)
+  assert.equal(latestPlan(session), undefined)
+  // 归档前的调用仍能回看到当时生效的方案；归档之后的调用看不到
+  assert.equal(planAt(session, 0).plan.revision, 1)
+  assert.equal(planAt(session, 1), undefined)
+  // 重复归档幂等，不追加记录
+  assert.deepEqual(store.retire(session), { retired: false })
+  assert.equal(events.length, 2)
+  // 重新确认：修订号从上次的最大值继续，不回到 1
+  assert.equal(store.nextRevision(SESSION), 2)
+  events.push({ seq: events.length, type: 'plugin:workset/plan', ignorable: true, data: { revision: 2, environment: { id: 'local' }, injectedTools: ['a'], entries: [] } })
+  assert.equal(store.read(SESSION).revision, 2)
+  assert.equal(planAt(session, 1), undefined)
+  assert.equal(planAt(session, 2).plan.revision, 2)
+  assert.equal(store.nextRevision(SESSION), 3)
+  // payload 不合法的归档记录被跳过
+  const broken = [
+    { seq: 0, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] } },
+    { seq: 1, type: 'plugin:workset/retire', ignorable: true, data: { retiredRevision: 0 } },
+  ]
+  assert.equal(latestPlan({ id: SESSION, snapshotEvents: () => broken }).revision, 1)
+})
+
+test('retire makes the prompt section empty and the guard inactive', () => {
+  const events = [
+    { seq: 0, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['database_query'], entries: [{ plugin: 'p', fields: { limit: 200 } }] } },
+  ]
+  const session = {
+    id: SESSION,
+    get seq() { return events.length },
+    snapshotEvents(from = 0, until = events.length) { return events.slice(from, until) },
+  }
+  const store = new PlanStore(() => session, {
+    appendRetire: (_session, data) => {
+      events.push({ seq: events.length, type: 'plugin:workset/retire', ignorable: true, data })
+      return events.length - 1
+    },
+  })
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'p', group: 'test', tools: ['database_query'], fields: [{ key: 'limit', label: '上限', type: 'number', arg: 'limit' }] })
+  const planOf = id => (id === SESSION ? store.read(id) : undefined)
+  const guard = createWorksetGuard({ planOf, entries })
+  const section = createPromptSection(planOf, plugin => entries.fieldsOf(plugin))
+  const mismatched = execution('database_query', { limit: 100 }, 'client:remote')
+  assert.equal(guard(mismatched).info.code, 'ENV_MISMATCH')
+  assert.match(section.text({ session }), /修订 1/)
+  store.retire(session)
+  assert.equal(guard(mismatched), undefined)
+  assert.equal(section.text({ session }), '')
+})
+
+test('retire route archives the plan, is idempotent and validates the session', async () => {
+  const events = [
+    { seq: 0, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [{ plugin: 'p' }] } },
+  ]
+  const session = {
+    id: SESSION,
+    get seq() { return events.length },
+    snapshotEvents(from = 0, until = events.length) { return events.slice(from, until) },
+  }
+  const store = new PlanStore(id => (id === SESSION ? session : undefined), {
+    appendRetire: (_session, data) => {
+      events.push({ seq: events.length, type: 'plugin:workset/retire', ignorable: true, data })
+      return events.length - 1
+    },
+  })
+  const routes = new Map()
+  registerWorksetRoutes({
+    connection: { admit: () => ({ peer: {} }) },
+    effect: setup => { setup(); return () => {} },
+    webServer: { register: route => { routes.set(route.path, route.handler); return () => {} } },
+  }, {
+    entries: new WorksetEntries(),
+    store,
+    sessions: { get: id => (id === SESSION ? session : undefined) },
+    templates: {},
+    declarationOf: () => undefined,
+    toolOf: () => undefined,
+    toolNames: () => [],
+  })
+  const call = async body => {
+    const req = Readable.from([Buffer.from(JSON.stringify(body))])
+    req.method = 'POST'
+    req.url = '/plugins/workset/retire'
+    const res = { destroyed: false, writableEnded: false, status: 0, body: '', writeHead(status) { this.status = status } }
+    let finish
+    const done = new Promise(resolve => { finish = resolve })
+    res.end = function (payload) { this.body = payload; this.writableEnded = true; finish() }
+    routes.get('/plugins/workset/retire')(req, res)
+    await done
+    return { status: res.status, body: JSON.parse(res.body) }
+  }
+  const first = await call({ sessionId: SESSION })
+  assert.equal(first.status, 200)
+  assert.deepEqual(first.body, { retired: true, revision: 1 })
+  const again = await call({ sessionId: SESSION })
+  assert.equal(again.status, 200)
+  assert.deepEqual(again.body, { retired: false })
+  const missing = await call({})
+  assert.equal(missing.status, 400)
+  assert.equal(missing.body.error.code, 'session-id-required')
+  const unknown = await call({ sessionId: 'other' })
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.error.code, 'session-not-found')
+})
+
+test('report route returns a report for the latest or a chosen turn and validates the query', async () => {
+  const events = [
+    { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } },
+    { type: 'step/start', seq: 2, time: 1000, data: { turn: 1, step: 1 } },
+    { type: 'tool/call', seq: 3, time: 1010, data: { turn: 1, step: 1, callId: 'a', name: 'database_query', arguments: '{"sql":"select 1"}' } },
+    { type: 'tool/result', seq: 4, time: 1050, data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'a', isError: false } } },
+    { type: 'step/end', seq: 5, time: 1060, data: { turn: 1, step: 1 } },
+    { type: 'turn/end', seq: 6, time: 1100, data: { turn: 1 } },
+  ]
+  const session = { id: SESSION, snapshotEvents: () => events }
+  const entries = new WorksetEntries()
+  entries.register({ plugin: 'db', group: '数据', label: '数据库', tools: ['database_query'] })
+  const routes = new Map()
+  registerWorksetRoutes({
+    connection: { admit: () => ({ peer: {} }) },
+    effect: setup => { setup(); return () => {} },
+    webServer: { register: route => { routes.set(route.path, route.handler); return () => {} } },
+  }, {
+    entries,
+    store: {},
+    sessions: { get: id => (id === SESSION ? session : undefined) },
+    templates: {},
+    declarationOf: () => undefined,
+    toolOf: () => undefined,
+    toolNames: () => [],
+  })
+  const call = async url => {
+    const req = Readable.from([])
+    req.method = 'GET'
+    req.url = url
+    const res = { destroyed: false, writableEnded: false, status: 0, body: '', writeHead(status) { this.status = status } }
+    let finish
+    const done = new Promise(resolve => { finish = resolve })
+    res.end = function (payload) { this.body = payload; this.writableEnded = true; finish() }
+    routes.get('/plugins/workset/report')(req, res)
+    await done
+    return { status: res.status, body: JSON.parse(res.body) }
+  }
+  const latest = await call(`/plugins/workset/report?sessionId=${SESSION}`)
+  assert.equal(latest.status, 200)
+  assert.equal(latest.body.report.data.turn, 1)
+  assert.match(latest.body.report.markdown, /# 工作集执行报告/)
+  assert.equal(latest.body.report.data.steps[0].calls[0].plugin, 'db')
+  const chosen = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=1`)
+  assert.equal(chosen.status, 200)
+  assert.equal(chosen.body.report.data.turn, 1)
+  const badTurn = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=-1`)
+  assert.equal(badTurn.status, 400)
+  assert.equal(badTurn.body.error.code, 'invalid-turn')
+  const missing = await call('/plugins/workset/report')
+  assert.equal(missing.status, 400)
+  assert.equal(missing.body.error.code, 'session-id-required')
+  const noRound = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=9`)
+  assert.equal(noRound.status, 404)
+  assert.equal(noRound.body.error.code, 'round-not-found')
 })
 
 const ev = (type, data, seq, time) => ({ type, seq, time, data })

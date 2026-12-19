@@ -237,10 +237,17 @@ test('提交带按方案状态切换芯片与主按钮，已确认时主按钮�
   const confirmed = renderToStaticMarkup(h(PlanCommitBar, { ...base, state: 'confirmed' }))
   assert.match(confirmed, /已确认/)
   assert.match(confirmed, /工具描述与提示已生效/)
+  assert.doesNotMatch(confirmed, /归档方案/)
   // 已确认态的主按钮是状态位：带勾图标、禁用
   const primary = confirmed.slice(confirmed.lastIndexOf('<button'))
   assert.match(primary, /disabled=""/)
   assert.match(primary, /<svg/)
+
+  // 归档入口只在已确认且可归档时出现；草稿/修订中不渲染
+  const archivable = renderToStaticMarkup(h(PlanCommitBar, { ...base, state: 'confirmed', canRetire: true, onRetire: () => {} }))
+  assert.match(archivable, /归档方案/)
+  assert.doesNotMatch(draft, /归档方案/)
+  assert.doesNotMatch(revising, /归档方案/)
 })
 
 test('canvas note collapses to a focusable ? and keeps the hint as its accessible name', () => {

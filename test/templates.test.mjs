@@ -6,6 +6,8 @@ import {
   parseTemplateImport,
   serializeTemplateExport,
   templateExportFileName,
+  templateNameFromPlan,
+  templateSnapshotFromPlan,
   templateSummary,
 } from '../src/client/templates.ts'
 
@@ -132,4 +134,50 @@ test('模板导入解析：支持导出包和数组，坏文件给出可读错�
   assert.throws(() => parseTemplateImport('{"templates":[]}', 'empty.json'), /里没有模板/)
   assert.throws(() => parseTemplateImport('{"templates":[{"snapshot":{}}]}', 'noname.json'), /第 1 个模板缺少名称/)
   assert.throws(() => parseTemplateImport('{"templates":[{"name":"A"}]}', 'nosnap.json'), /第 1 个模板缺少快照/)
+})
+
+test('方案转模板快照：带入环境、提示、参数与记录开关，空值不落盘', () => {
+  const snapshot = templateSnapshotFromPlan({
+    environment: { id: 'local', displayName: '本机' },
+    entries: [
+      { plugin: 'dsh-database', hint: '先查小表', fields: { schema: 'public', tables: ['users'] }, recordVisible: false },
+      { plugin: 'dsh-remote-exec', hint: '   ', fields: {} },
+      { plugin: 'dsh-code-search', recordVisible: true },
+    ],
+  })
+  assert.deepEqual(snapshot, {
+    version: 1,
+    environment: { id: 'local', displayName: '本机' },
+    entries: [
+      { plugin: 'dsh-database', hint: '先查小表', fields: { schema: 'public', tables: ['users'] }, recordVisible: false },
+      { plugin: 'dsh-remote-exec' },
+      { plugin: 'dsh-code-search' },
+    ],
+  })
+  // 生成的快照可直接作为模板应用（与草稿重建口径兼容）
+  const catalog = [{
+    ...CATALOG[0],
+    fields: [
+      { key: 'schema', label: 'Schema', type: 'text' },
+      { key: 'tables', label: '数据表', type: 'multi-select', options: [{ value: 'users', label: 'users' }] },
+    ],
+  }]
+  const draft = buildTemplateDraft({ id: 'tpl_x', name: 'x', createdAt: 1, updatedAt: 1, snapshot }, catalog, ENV)
+  // 其余两个插件不在测试目录里，按既有口径记为缺失；命中的条目字段原样应用
+  assert.deepEqual(draft.issues.map(issue => issue.kind), ['plugin-missing', 'plugin-missing'])
+  assert.equal(draft.entries[0].plugin, 'dsh-database')
+  assert.equal(draft.entries[0].hint, '先查小表')
+  assert.deepEqual(draft.entries[0].fields, { schema: 'public', tables: ['users'] })
+  assert.equal(draft.entries[0].recordVisible, false)
+})
+
+test('模板命名：第 N 轮 + 最多两个插件，超长截断，无轮次用当前方案', () => {
+  assert.equal(templateNameFromPlan(['数据库', '远端执行'], 3), '第 3 轮 · 数据库+远端执行')
+  assert.equal(templateNameFromPlan(['数据库', '远端执行', '代码检索', '可视化'], 2), '第 2 轮 · 数据库+远端执行 等 4 个')
+  assert.equal(templateNameFromPlan(['数据库'], null), '当前方案 · 数据库')
+  assert.equal(templateNameFromPlan([], 4), '第 4 轮')
+  assert.equal(templateNameFromPlan(['  '], null), '当前方案')
+  const long = templateNameFromPlan(['很长的插件名称'.repeat(6), '另一个很长的插件'.repeat(6)], 12)
+  assert.equal(long.length, 60)
+  assert.ok(long.endsWith('…'))
 })

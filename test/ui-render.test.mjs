@@ -12,7 +12,7 @@ import { CollapsedRow, StepNode, canCollapse, Edge, selectCallFromPill } from '.
 import { LaneView, LaneRowHeader } from '../src/client/ui/record-timeline.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, HeaderPanel, navigateTab, CallResult } from '../src/client/record-inspector.ts'
-import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice } from '../src/client/record-page.ts'
+import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice, CoverageBar } from '../src/client/record-page.ts'
 import { HostRequestError, postNoContent, WorksetRoot } from '../src/client/host.ts'
 import { skipLinks } from '../src/client/ui/primitives.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
@@ -1009,4 +1009,44 @@ test('入口收口：空态按钮切到预设页签', () => {
   assert.equal('onViewChange' in RecordPage(recordCtx()).props, false)
 })
 
+test('record coverage bar shows plan coverage, off-plan calls and export actions', () => {
+  const noop = () => {}
+  const coverage = {
+    planned: [
+      { plugin: 'dsh-database', label: '数据库', calls: 2, used: true },
+      { plugin: 'dsh-remote-exec', label: '远端执行', calls: 0, used: false },
+    ],
+    offPlan: [{ plugin: 'auto:other', label: 'other', calls: 3 }],
+    usedCount: 1,
+    plannedCount: 2,
+  }
+  const base = {
+    coverage,
+    hasPlan: true,
+    notice: null,
+    busy: null,
+    canSaveTemplate: true,
+    onExportMarkdown: noop,
+    onExportJson: noop,
+    onSaveTemplate: noop,
+  }
+  const html = render(h(CoverageBar, base))
+  assert.match(html, /方案覆盖 1\/2 · 未调用：远端执行 · 方案外 1 个来源 \/ 3 次/)
+  assert.match(html, /导出 Markdown/)
+  assert.match(html, /导出 JSON/)
+  assert.match(html, /存为模板/)
 
+  const noPlan = render(h(CoverageBar, { ...base, hasPlan: false, canSaveTemplate: false }))
+  assert.match(noPlan, /未确认方案/)
+  assert.equal(noPlan.includes('存为模板'), false)
+
+  const notice = render(h(CoverageBar, { ...base, notice: { text: '导出失败：没有这一轮', role: 'alert' } }))
+  assert.match(notice, /role="alert"/)
+  assert.match(notice, /导出失败：没有这一轮/)
+  assert.equal(notice.includes('未调用：远端执行'), false)
+  assert.equal(/color:var\(--ws-state-error\)/.test(notice), false)
+
+  const busy = render(h(CoverageBar, { ...base, busy: 'export' }))
+  assert.match(busy, /disabled=""/)
+  assert.match(busy, /导出中…/)
+})

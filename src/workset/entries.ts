@@ -24,6 +24,14 @@ export type WorksetFieldType =
   | 'checkbox'
   | 'json'
 
+/** 字符串数组类字段：声明了 arg 时默认按子集核对（subset）。 */
+export function isStringArrayFieldType(type: WorksetFieldType): boolean {
+  return type === 'multi-select' || type === 'tree-multi-select' || type === 'checkbox'
+}
+
+/** arg 的核对语义：exact 全等；subset 实际传参必须是方案值的子集。 */
+export type WorksetArgMatch = 'exact' | 'subset'
+
 /** 一组字段的排版描述；只影响界面，不影响取值。 */
 export interface WorksetFieldGroup {
   readonly key: string
@@ -140,12 +148,28 @@ export interface WorksetFieldDeclaration {
   readonly span?: 1 | 2
   /** 绑定到工具参数名；执行前做 PARAM_MISMATCH 核对。 */
   readonly arg?: string
+  /**
+   * arg 的核对语义：标量缺省 exact；字符串数组类型（multi-select / tree-multi-select / checkbox）
+   * 缺省 subset（实际传参必须是方案值的子集），显式写 exact 则按集合全等。json 字段不参与核对。
+   */
+  readonly argMatch?: WorksetArgMatch
+  /** 为 true 时，调用没带该参数（数组字段含传空数组）报 PARAM_MISSING；缺省 false 不拦。 */
+  readonly argRequired?: boolean
   /** 该字段只对这些工具生效；缺省表示插件全部工具。 */
   readonly tools?: readonly string[]
   /** prompt 表示进入提示词；none 表示只留在方案里。 */
   readonly expose?: 'prompt' | 'none'
   /** 归到哪个组（groups[].key）；不写就排在所有组之后平铺。 */
   readonly group?: string
+}
+
+/** guard 用的参数核对描述：已解析出 match 与 required 的最终值。 */
+export interface WorksetArgCheck {
+  readonly key: string
+  readonly arg: string
+  readonly match: WorksetArgMatch
+  readonly required: boolean
+  readonly tools?: readonly string[]
 }
 
 export interface WorksetEntryDeclaration {
@@ -550,6 +574,14 @@ function normalizeField(field: WorksetFieldDeclaration): WorksetFieldDeclaration
   const tools = Array.isArray(field.tools)
     ? [...new Set(field.tools.filter((tool): tool is string => typeof tool === 'string' && Boolean(tool.trim())).map(tool => tool.trim()))]
     : undefined
+  const arg = typeof field.arg === 'string' && field.arg.trim() ? field.arg.trim() : undefined
+  // json 字段不参与自动核对，不落 argMatch/argRequired；数组字段缺省 subset，显式 exact 才落盘。
+  const argMatch: WorksetArgMatch | undefined = arg === undefined || type === 'json'
+    ? undefined
+    : isStringArrayFieldType(type)
+      ? (field.argMatch === 'exact' ? 'exact' : undefined)
+      : undefined
+  const argRequired = arg !== undefined && type !== 'json' && field.argRequired === true
   return {
     key,
     label,
@@ -568,7 +600,9 @@ function normalizeField(field: WorksetFieldDeclaration): WorksetFieldDeclaration
     ...(typeof field.group === 'string' && field.group.trim() ? { group: field.group.trim() } : {}),
     ...(order === undefined ? {} : { order }),
     ...(span === undefined ? {} : { span }),
-    ...(typeof field.arg === 'string' && field.arg.trim() ? { arg: field.arg.trim() } : {}),
+    ...(arg === undefined ? {} : { arg }),
+    ...(argMatch === undefined ? {} : { argMatch }),
+    ...(argRequired ? { argRequired: true as const } : {}),
     ...(tools === undefined || tools.length === 0 ? {} : { tools }),
     ...(field.expose === 'none' ? { expose: 'none' as const } : { expose: 'prompt' as const }),
   }
@@ -839,17 +873,15 @@ export class WorksetEntries {
     return this.fieldsOf(plugin).find(field => field.key === key)
   }
 
-  /** guard 用：只取声明了 arg 的标量字段；数组/JSON 不参与自动比对。 */
-  fieldArgsOf(plugin: string): readonly { readonly key: string; readonly arg: string; readonly tools?: readonly string[] }[] {
+  /** guard 用：声明了 arg 的非 json 字段；数组字段缺省按 subset 核对。 */
+  argChecksOf(plugin: string): readonly WorksetArgCheck[] {
     return this.fieldsOf(plugin)
-      .filter(field => field.arg !== undefined
-        && field.type !== 'multi-select'
-        && field.type !== 'tree-multi-select'
-        && field.type !== 'checkbox'
-        && field.type !== 'json')
+      .filter(field => field.arg !== undefined && field.type !== 'json')
       .map(field => ({
         key: field.key,
         arg: field.arg!,
+        match: field.argMatch ?? (isStringArrayFieldType(field.type) ? 'subset' : 'exact'),
+        required: field.argRequired === true,
         ...(field.tools === undefined ? {} : { tools: field.tools }),
       }))
   }

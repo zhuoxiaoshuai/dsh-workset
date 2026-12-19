@@ -11,18 +11,21 @@
  * - GET  /plugins/workset/call     一次调用的详情（按 seq 懒加载）
  * - GET  /plugins/workset/step     一个步骤的详情（按 turn + step 懒加载）
  * - GET  /plugins/workset/header   请求头摘要（只有字段名与字节数）
+ * - GET  /plugins/workset/report   执行报告（单轮 Markdown + JSON，用户主动下载）
  * - POST /plugins/workset/confirm  确认方案：写一条 plugin 记录，修订号 +1
+ * - POST /plugins/workset/retire   归档当前生效方案：写一条 retire 记录，提示词段与核对随即停用
  */
 import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
 import { buildCallDetail, type PresentationDefinition, type WorksetCallDetail } from './call-detail.ts'
 import { defaultsOf, LOCAL_ENV, type EnvOfferService, type EnvPolicyStore } from './env-offer.ts'
 import { buildStepDetail, type WorksetStepDetail } from './step-detail.ts'
+import { buildWorksetReport, type WorksetReport } from './report.ts'
 import { byScope, discoverGroups, mergeCatalog, type DeclaredCatalog } from './discover.ts'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { resolveFieldOptions, validateFieldValues, type WorksetFieldDeclaration, type WorksetFieldOption } from './entries.ts'
 import { summarizeHeader, type HeaderSummary } from './header.ts'
-import type { PlanStore } from './plan-store.ts'
+import type { PlanStore, RetireResult } from './plan-store.ts'
 import type { TemplateList, TemplateStore } from './template-store.ts'
 import { attachDeclarations, deriveRound, latestTurn, listRounds, sliceRound, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
 import { isSamePlan, normalizeHint, parseConfirmInput, parseEnvironment, type WorksetConfirmInput, type WorksetEnvironment, type WorksetPlanData, type WorksetPlanFieldValue } from './types.ts'
@@ -90,7 +93,8 @@ export function confirmPlan(
   if (existing !== undefined && isSamePlan(existing, {
     environment: checked.environment,
     entries: checked.entries,
-    injectedTools
+    injectedTools,
+    ...(checked.scope === undefined ? {} : { scope: checked.scope }),
   })) {
     return existing
   }
@@ -99,6 +103,7 @@ export function confirmPlan(
     environment: checked.environment,
     injectedTools,
     entries: checked.entries,
+    ...(checked.scope === undefined ? {} : { scope: checked.scope }),
   }
   deps.store.write(session, plan)
   return plan
@@ -556,5 +561,41 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
       deps.envOffer?.settle(authorized.sessionId)
       return { plan }
     },
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null }>(ctx, {
+    path: '/plugins/workset/report',
+    methods: ['GET'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ url }) => {
+      const session = sessionById(deps.sessions, url.searchParams.get('sessionId'))
+      const raw = url.searchParams.get('turn')
+      const turn = raw === null || raw.trim() === '' ? null : Number(raw)
+      if (turn !== null && (!Number.isInteger(turn) || turn < 0)) {
+        throw new RouteError(400, 'invalid-turn', 'turn 必须是非负整数轮次号。')
+      }
+      return { session, turn }
+    },
+    handle: ({ authorized }): { report: WorksetReport } => {
+      const report = buildWorksetReport(
+        authorized.session,
+        deps.entries,
+        authorized.turn === null ? {} : { turn: authorized.turn },
+      )
+      if (report === undefined) throw new RouteError(404, 'round-not-found', '还没有可导出的执行记录。')
+      return { report }
+    },
+  })
+
+  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {
+    path: '/plugins/workset/retire',
+    methods: ['POST'],
+    auth: 'required',
+    validate: (body): body is Record<string, unknown> => isObject(body),
+    authorize: ({ body }) => ({
+      session: sessionById(deps.sessions, typeof body.sessionId === 'string' ? body.sessionId : undefined),
+    }),
+    handle: ({ authorized }): RetireResult => deps.store.retire(authorized.session),
   })
 }

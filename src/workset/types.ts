@@ -35,6 +35,21 @@ export interface WorksetPlanData {
   /** 确认那一刻模型可见的工具名；guard 只对这些工具做核对。 */
   readonly injectedTools: readonly string[]
   readonly entries: readonly WorksetPlanEntry[]
+  /** strict：guard 额外拦下「已登记但不在方案 entries 里」的插件工具。预设页确认时带上；环境确认条的最小方案不带。 */
+  readonly scope?: 'strict'
+}
+
+/** 归档记录：任务结束后停用方案（历史保留，读取方按 seq 判定归档）。 */
+export interface WorksetRetireData {
+  /** 被归档的生效方案修订号。 */
+  readonly retiredRevision: number
+}
+
+export function parseRetireData(value: unknown): WorksetRetireData | undefined {
+  if (!isRecord(value)) return undefined
+  const retiredRevision = value.retiredRevision
+  if (typeof retiredRevision !== 'number' || !Number.isSafeInteger(retiredRevision) || retiredRevision < 1) return undefined
+  return { retiredRevision }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -123,7 +138,13 @@ export function parsePlanData(value: unknown): WorksetPlanData | undefined {
     if (entry === undefined) return undefined
     entries.push(entry)
   }
-  return { revision, environment, injectedTools, entries }
+  return {
+    revision,
+    environment,
+    injectedTools,
+    entries,
+    ...(value.scope === 'strict' ? { scope: 'strict' as const } : {}),
+  }
 }
 
 /** The plan a confirm route accepts before revision is assigned. */
@@ -131,6 +152,7 @@ export interface WorksetConfirmInput {
   readonly environment: WorksetEnvironment
   readonly entries: readonly WorksetPlanEntry[]
   readonly injectedTools: readonly string[]
+  readonly scope?: 'strict'
 }
 
 /** 待确认方案的形状（尚未分配修订号）。 */
@@ -138,6 +160,7 @@ export interface PlanInputShape {
   readonly environment: WorksetEnvironment
   readonly entries: readonly WorksetPlanEntry[]
   readonly injectedTools: readonly string[]
+  readonly scope?: 'strict'
 }
 
 interface NormalizedEntry {
@@ -172,6 +195,7 @@ function samePlanEntry(a: NormalizedEntry, b: NormalizedEntry): boolean {
 export function isSamePlan(a: WorksetPlanData | undefined, b: PlanInputShape): boolean {
   if (a === undefined) return false
   if (a.environment.id !== b.environment.id) return false
+  if ((a.scope ?? 'open') !== (b.scope ?? 'open')) return false
   const left = normalizePlanEntries(a.entries)
   const right = normalizePlanEntries(b.entries)
   if (left.length !== right.length) return false
@@ -203,5 +227,5 @@ export function parseConfirmInput(value: unknown): WorksetConfirmInput | undefin
     if (!Array.isArray(injected) || injected.some(item => !nonEmptyString(item))) return undefined
     injectedTools = injected.map(item => item.trim())
   }
-  return { environment, entries, injectedTools }
+  return { environment, entries, injectedTools, ...(value.scope === 'strict' ? { scope: 'strict' as const } : {}) }
 }

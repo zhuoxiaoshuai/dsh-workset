@@ -182,9 +182,12 @@ export interface PlanCommitBarProps {
   readonly empty: boolean
   readonly undoable: boolean
   readonly saving: boolean
+  /** 已确认状态且未在请求中：渲染「归档方案」。 */
+  readonly canRetire?: boolean
   readonly onUndo: () => void
   readonly onReset: () => void
   readonly onConfirm: () => void
+  readonly onRetire?: () => void
 }
 
 const STATE_CHIP = {
@@ -248,6 +251,15 @@ export function PlanCommitBar(props: PlanCommitBarProps): ReturnType<typeof h> {
         marginLeft: 'auto'
       }
     },
+    props.canRetire === true && props.onRetire !== undefined
+      ? h(Button, {
+          variant: 'text',
+          onClick: props.onRetire,
+          disabled: props.saving,
+          style: { height: 28, padding: '0 8px' },
+          children: '归档方案'
+        })
+      : null,
     h(Button, {
       variant: 'text',
       onClick: props.onUndo,
@@ -601,7 +613,8 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
             ...(Object.keys(item.fields).length === 0 ? {} : { fields: item.fields }),
             ...(item.recordVisible ? {} : { recordVisible: false }),
           })),
-          injectedTools: []
+          injectedTools: [],
+          scope: 'strict'
         })
       })
       if (!response.ok) {
@@ -643,6 +656,36 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
           props.onViewChange?.('record')
         }
       }
+    }
+  }
+
+  const retire = async (): Promise<void> => {
+    if (saving || record === null) return
+    if (typeof window !== 'undefined'
+      && !window.confirm('归档后本会话的方案约束立即停止，提示词段与核对不再生效；插件与参数会保留为草稿，可随时重新确认。继续？')) return
+    setSaving(true)
+    setNotice(null)
+    try {
+      const response = await fetch('/plugins/workset/retire', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sessionId })
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null
+        throw new HostRequestError(body?.error?.code ?? `http-${response.status}`, body?.error?.message ?? '归档失败')
+      }
+      // 只清掉已确认记录，草稿保留：状态回到未确认，主按钮变回「确认并开始」，可原样重新确认。
+      setRecord(null)
+      setNotice('方案已归档 · 可修改后重新确认')
+      setNoticeRole('status')
+      notifyWorksetPlanChanged()
+    } catch (err) {
+      setNotice(err instanceof HostRequestError ? err.message : err instanceof Error ? err.message : '归档失败')
+      setNoticeRole('alert')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -876,9 +919,11 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
       empty: draft.length === 0,
       undoable: canUndo(history),
       saving,
+      canRetire: record !== null && planState === 'confirmed',
       onUndo: undo,
       onReset: reset,
-      onConfirm: () => { void submit() }
+      onConfirm: () => { void submit() },
+      onRetire: () => { void retire() }
     })
   })
 

@@ -23,6 +23,7 @@ export { declarationFrom } from './declaration.ts'
  */
 export const BLOCK_CODES = [
   'ENV_MISMATCH',
+  'PLAN_SCOPE',
   'INSTANCE_MISMATCH',
   'INSTANCE_UNKNOWN',
   'PARAM_MISMATCH',

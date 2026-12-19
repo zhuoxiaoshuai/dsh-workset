@@ -22,7 +22,14 @@
 - `fields` 是插件自定义的业务参数；确认时按当前注册 schema 校验，未知键丢弃。连接、库等范围选择一律由插件用业务字段表达，工作集不设「目标 / 实例」维度。
 - `environment.id` 用保留值 `local` 表示本机；宿主侧对应 `execution.environment === undefined`。
 - `hint` 上限 200 字，超长截断（不是拒绝）。
-- `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只核对这批工具。
+- `injectedTools` 是确认那一刻模型可见的工具名集合，guard 只对这批工具做环境与参数核对。
+- `scope`（可选）：`'strict'` 时 guard 额外拦下「已登记但不在 `entries` 里」的插件工具（`PLAN_SCOPE`）；预设页确认携带，`env-offer` 最小方案不带；旧记录缺省按 open 处理，`isSamePlan` 把它算作方案差异。
+
+### 方案归档记录
+
+- 类型：`plugin:workset/retire`，`ignorable: true`，`{ "retiredRevision": number }`；每次归档写一条，payload 不合法的记录按没有处理。
+- 按 seq 判定：最后一条归档记录晚于最后一条方案记录时，该会话当前没有生效方案——`store.read` / `worksetPlans.read` 返回 `undefined`，`planAt(session, seq)` 对归档之后的调用返回 `undefined`、对之前的调用仍返回当时生效的方案。
+- 归档不清零修订号：再次确认得到 `lastRevision + 1`；重复归档不追加记录。
 
 ### 环境确认频控记录
 
@@ -83,12 +90,18 @@
 请求体：
 
 ```json
-{ "sessionId": "…", "environment": { "id": "…", "displayName": "…" }, "entries": [ … ], "injectedTools": ["…"] }
+{ "sessionId": "…", "environment": { "id": "…", "displayName": "…" }, "entries": [ … ], "injectedTools": ["…"], "scope": "strict" }
 ```
 
 `injectedTools` 省略或空数组时，从已登记入口的工具集合派生。返回 `{ "plan": WorksetPlanData }`，修订号为上一条 +1。保存成功会顺带放行该会话挂起的环境确认（若有）。
 
 业务错误码：`session-id-required`(400)、`invalid-plan`(400)、`session-not-found`(404)。
+
+### `POST /plugins/workset/retire`
+
+请求体 `{ "sessionId": "…" }`。存在生效方案时写一条 `plugin:workset/retire`，返回 `{ "retired": true, "revision": N }`；已归档或无方案时幂等返回 `{ "retired": false }`（不写记录）。归档后 `plugin:workset` 提示段退出、guard 停核，历史方案仍可按 seq 回看；预设页保留草稿，可原样重新确认。
+
+错误码：`session-id-required`(400)、`session-not-found`(404)。
 
 ### `GET /plugins/workset/environments?sessionId=<id>`
 
@@ -139,6 +152,14 @@
 
 一个步骤的详情：`{ "detail": WorksetStepDetail }`。`turn` / `step` 必须是整数，否则 400 `invalid-turn` / `invalid-step`；该轮次没有这个步骤时 404 `step-not-found`。详情包含步骤状态、耗时、用量、用户消息、前一步结果摘要、工具增删和每次调用的结果预览。
 
+### `GET /plugins/workset/report?sessionId=<id>[&turn=<n>]`
+
+执行报告，只读派生，按轮次（单轮粒度）返回 `{ "report": { "filenameBase", "markdown", "data" } }`（一次请求同时拿到 Markdown 与结构化 JSON）。`turn` 省略取日志最大轮次；非整数/负数 → 400 `invalid-turn`；无轮次或指定轮次不存在 → 404 `round-not-found`。
+
+`data`（`WorksetReportModel`，`version: 1`）：`generatedAt`（ISO）、`turn`、`roundOpen`、`endReason?`、`durationMs`、`plan`（当前生效方案，已归档为 `null`）、`archived`（最后一次归档的 `seq` / `time` / `revision`）、`revisions[]`（整会话方案修订史）、`summary`（`steps` / `calls` / `failed` / `blocked` / `offPlanCalls`）、`coverage`（`planned: [{ plugin, label, calls, status: 'used' | 'unused' }]` 按方案 entries 顺序；`offPlan: [{ plugin, label, calls }]` 按出现顺序；无方案时两者为空）、`steps[]`（每步 `index` / `status` / `durationMs` / `calls[]`；每条调用含 `seq` / `tool` / `plugin` / `pluginLabel` / `status` / `durationMs` / `blockCode?` / `blockKind?` / `failure?` / `args?` / `argsTruncated?`）、`truncated?`（`{ callsOmitted }`）。
+
+截断上限：每条调用的 `args` 在 JSON 里截到 500 字符并标 `argsTruncated: true`（Markdown 里再截到 160 字符）；单份报告最多收录 500 条调用，超出部分记入 `truncated.callsOmitted`，`summary` 与 `coverage` 仍按整轮统计。`filenameBase` 为 `workset-report-turn{N}-{yyyyMMdd-HHmm}`（本地时间）。报告不包含工作区文件改动与结果正文，也不进系统提示词。
+
 ### `GET /plugins/workset/header?sessionId=<id>[&seq=<n>]`
 
 请求头摘要，**只有字段名与字节数**，不含任何字段值：`{ "header": { "at": { "seq", "time" } | null, "fields": [{ "path", "bytes" }], "toolCount", "tools": [{ "name", "bytes" }], "totalBytes" } }`。取 `seq` 之前（含）最近一条 `request/header`；缺省取最后一条。`seq` 非整数 → 400 `invalid-seq`。
@@ -146,20 +167,22 @@
 ## 3. 系统提示词段
 
 - `name: 'plugin:workset'`、`order: 190`（靠后，避免压过 persona 与工具说明）。
-- 文本由生效方案计算，只在确认后出现；退出时带 `retirement` 文案。
+- 文本由生效方案计算，只在确认后出现；退出时带 `retirement` 文案（方案归档或会话结束时即退出）。
 - 已确认方案不变时不改写，避免请求前缀变化导致 prompt 缓存失效。
 - 另有常驻薄段 `name: 'plugin:workset/guide'`、`order: 189`：无论是否已有方案都出现，提示模型需要外部环境/连接时直接发起对应工具调用，不要编造连接参数或凭证、不要反复追问环境；确认后遵守 `plugin:workset` 段。
 
 ## 4. 一致性 guard
 
-`ctx.tools.guard()` 在 `pre-execute` 与审批之后、工具体之前单调拒绝；只核对 `injectedTools` 里的工具。
+`ctx.tools.guard()` 在 `pre-execute` 与审批之后、工具体之前单调拒绝。核对顺序：方案范围 → 环境 → 参数；其中环境与参数只对 `injectedTools` 里的工具生效。
 
 | 层 | 条件 | `info.code` |
 | --- | --- | --- |
+| 方案范围 | `scope === 'strict'` 且 `entries` 非空；工具属于已登记插件但不在 `entries` 里（不经 `injectedTools` 门禁） | `PLAN_SCOPE` |
 | 环境 | 方案 env 与实际执行环境不一致 | `ENV_MISMATCH` |
-| 业务参数 | 声明了 `arg` 的业务字段，方案确认值与调用参数不一致 | `PARAM_MISMATCH` |
+| 业务参数 | 声明了 `arg` 的非 `json` 字段，方案确认值与调用参数不一致；标量 `exact`，字符串数组缺省 `subset`（实际传参必须是方案值子集，可显式 `exact` 按集合全等） | `PARAM_MISMATCH` |
+| 缺参 | 字段 `argRequired: true`，调用没带该参数（`undefined` / `null`，数组字段含传空数组） | `PARAM_MISSING` |
 
-guard 不再设实例 / 目标核对层；调用方没带该参数时不拦。拒绝理由同时写进 `reason` 与 `info.reason`，视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
+guard 不再设实例 / 目标核对层；`argRequired` 缺省为 false（调用方没带该参数时不拦）；`json` 字段不参与自动比对。拒绝理由同时写进 `reason` 与 `info.reason`（超 300 字截断），视图靠 `info.code` 区分"被拦下"和"工具自己报错"。
 
 ## 5. 选项提供方接缝
 
@@ -182,6 +205,8 @@ const dispose = ctx.worksetEntries.register({
 ```
 
 注册声明字段为 `plugin` / `group` / `label?` / `category?` / `order?` / `tools` / `groups?` / `needsEnvironment?` / `fields?` / `validate?`。工作集不预设「目标 / 实例」维度：需要选连接、选库，插件就用业务字段（如树选择字段）表达，动态选项的范围由插件自己的字段值决定。
+
+字段对象支持 `arg` / `argMatch` / `argRequired`（`json` 字段不参与核对）：字符串数组字段（`multi-select` / `tree-multi-select` / `checkbox`）写了 `arg` 时缺省按 `subset` 核对（实际传参必须是方案值的子集），可显式 `argMatch: 'exact'` 按集合全等；`argRequired: true` 时调用缺参（`undefined` / `null`，数组字段含传空数组）报 `PARAM_MISSING`。详见 [接入说明文档](接入说明文档.md) §3 / §7。
 
 `needsEnvironment: true` 表示该插件即使在本机执行也需要外部环境/连接；会话首次调用其工具时工作集会走环境确认条（见 §2 `env-offer`）。未声明的插件不猜，只在调用携带非本机执行宿主时触发。
 

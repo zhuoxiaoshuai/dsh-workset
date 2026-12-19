@@ -97,6 +97,45 @@ export async function loadTemplates(sessionId: string, signal?: AbortSignal): Pr
   return await getJson<TemplateList>(`${BASE}?sessionId=${encodeURIComponent(sessionId)}`, signal)
 }
 
+/**
+ * 从生效方案生成模板快照（记录页「存为模板」用）：
+ * 环境、插件、决策提示、业务参数与记录开关原样带入；空提示 / 空参数不落。
+ */
+export function templateSnapshotFromPlan(plan: {
+  readonly environment: { readonly id: string; readonly displayName?: string }
+  readonly entries: readonly {
+    readonly plugin: string
+    readonly hint?: string
+    readonly fields?: Readonly<Record<string, WorksetPlanFieldValue>>
+    readonly recordVisible?: boolean
+  }[]
+}): TemplateSnapshot {
+  return {
+    version: 1,
+    environment: {
+      id: plan.environment.id,
+      ...(plan.environment.displayName === undefined ? {} : { displayName: plan.environment.displayName }),
+    },
+    entries: plan.entries.map(entry => ({
+      plugin: entry.plugin,
+      ...(entry.hint === undefined || entry.hint.trim() === '' ? {} : { hint: entry.hint }),
+      ...(entry.fields === undefined || Object.keys(entry.fields).length === 0 ? {} : { fields: { ...entry.fields } }),
+      ...(entry.recordVisible === false ? { recordVisible: false } : {}),
+    })),
+  }
+}
+
+/** 模板名：`第 N 轮 · 插件A+插件B`，最多列 2 个插件，总长超 60 字符截断；无轮次用「当前方案」。 */
+export function templateNameFromPlan(labels: readonly string[], turn: number | null): string {
+  const head = turn === null ? '当前方案' : `第 ${turn} 轮`
+  const names = labels.map(label => label.trim()).filter(label => label !== '')
+  const joined = names.length === 0
+    ? ''
+    : `${names.slice(0, 2).join('+')}${names.length > 2 ? ` 等 ${names.length} 个` : ''}`
+  const raw = joined === '' ? head : `${head} · ${joined}`
+  return raw.length > 60 ? `${raw.slice(0, 59)}…` : raw
+}
+
 export async function saveTemplate(
   sessionId: string,
   input: { readonly name: string; readonly note?: string; readonly snapshot: TemplateSnapshot },
