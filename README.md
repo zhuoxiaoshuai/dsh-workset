@@ -42,8 +42,8 @@ dsh plugin --profile web add ./dsh-workset-0.3.0.tgz
 ```
 src/index.ts            宿主装配：guard、提示词段、路由、状态工具
 src/workset/            方案形状与校验、记录读写、guard、提示词、路由、登记接缝
-src/client/index.ts     注册动作卡片 body 与对话主区「工作集」页签（conversation.view 插槽）
-src/client/pages/       两页占位组件
+src/client/index.ts     注册动作卡片 body 与对话主区「工作集」页签（conversation.view 插槽）；页面实现在同目录
+                        workset-view.ts、plan-page.ts、record-page.ts、action-cards.ts 等
 test/                   宿主单测 + 页面注册冒烟
 design-verify/          设计与验证材料归档（方案文档、设计稿、截图、验证证据；不参与 typecheck、构建与打包）
 ```
