@@ -4,9 +4,9 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CatalogPanel } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/catalog-panel.ts'
-import { groupCatalogByCategory, toCatalogEntry } from 'file:///G:/ai/DSH/dsh-workset/src/client/catalog.ts'
-import { themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+import { CatalogPanel } from 'file:///<repo root>/src/client/ui/catalog-panel.ts'
+import { groupCatalogByCategory, toCatalogEntry } from 'file:///<repo root>/src/client/catalog.ts'
+import { themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const variant = process.argv[2] ?? 'light'
@@ -96,9 +96,9 @@ const stage = h('div', {
 
 const markup = renderToStaticMarkup(h('div', { className: 'ws-root', style: themeVars(dark) }, stage))
 
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 const html = `<!doctype html><html style="color-scheme:${dark ? 'dark' : 'light'}"><head><meta charset="utf-8">
 <style>${hostBase}</style><style>${hostPlatform}</style><style>${hostFocus}</style>
@@ -107,7 +107,7 @@ const html = `<!doctype html><html style="color-scheme:${dark ? 'dark' : 'light'
 <style>body{height:max-content}</style>
 </head><body${dark ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/showcase-${variant}.html`
+const out = `<repo root>/design-verify/design/catalog-lab/showcase-${variant}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)
 

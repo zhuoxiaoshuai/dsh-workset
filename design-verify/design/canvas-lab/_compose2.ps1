@@ -1,7 +1,7 @@
 Add-Type -AssemblyName System.Drawing
-$srcBefore = "C:\Users\Administrator\AppData\Local\DoubaoWork\User Data\ClipboardTemp\a88537ee-1b61-42d1-a965-db05a4891ff8.png"
-$srcAfter  = "G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\after-match.png"
-$out       = "G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\compare-canvas.png"
+$srcBefore = "<clipboard image>.png"
+$srcAfter  = "<repo root>\design-verify\design\canvas-lab\after-match.png"
+$out       = "<repo root>\design-verify\design\canvas-lab\compare-canvas.png"
 $before = [System.Drawing.Bitmap]::FromFile($srcBefore)
 $after  = [System.Drawing.Bitmap]::FromFile($srcAfter)
 $cw = 306; $ch = 580

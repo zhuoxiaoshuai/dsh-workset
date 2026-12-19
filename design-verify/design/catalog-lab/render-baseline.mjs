@@ -4,9 +4,9 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CatalogRow } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-canvas.ts'
-import { Text } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/controls.ts'
-import { themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+import { CatalogRow } from 'file:///<repo root>/src/client/ui/plan-canvas.ts'
+import { Text } from 'file:///<repo root>/src/client/ui/controls.ts'
+import { themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 
 const theme = process.argv[2] === 'dark' ? 'dark' : 'light'
 const width = Number(process.argv[3] ?? 215)
@@ -113,9 +113,9 @@ const markup = renderToStaticMarkup(h('div', {
 }, stage))
 
 const { writeFileSync, readFileSync } = await import('node:fs')
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 const html = `<!doctype html><html style="color-scheme:${theme}"><head><meta charset="utf-8">
 <style>${hostBase}</style>
@@ -125,7 +125,7 @@ const html = `<!doctype html><html style="color-scheme:${theme}"><head><meta cha
 <style>${themeCss}</style>
 </head><body${theme === 'dark' ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/baseline-${theme}-${width}.html`
+const out = `<repo root>/design-verify/design/catalog-lab/baseline-${theme}-${width}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)
 

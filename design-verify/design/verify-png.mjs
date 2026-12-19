@@ -66,7 +66,7 @@ const FILES = [
   ['states-matrix-dark.png', 'dark', 1280, 2749]
 ]
 
-const dir = 'G:/ai/DSH/dsh-workset/design-verify/design/'
+const dir = '<repo root>/design-verify/design/'
 let bad = 0
 console.log('文件'.padEnd(36) + '尺寸'.padEnd(12) + '平均亮度'.padStart(9) + '唯一色'.padStart(8) + '暗像素%'.padStart(9) + '  判定')
 console.log('-'.repeat(96))

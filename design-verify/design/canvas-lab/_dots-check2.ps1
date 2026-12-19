@@ -1,5 +1,5 @@
 Add-Type -AssemblyName System.Drawing
-$img = [System.Drawing.Bitmap]::FromFile("C:\Users\Administrator\AppData\Local\DoubaoWork\User Data\ClipboardTemp\a88537ee-1b61-42d1-a965-db05a4891ff8.png")
+$img = [System.Drawing.Bitmap]::FromFile("<clipboard image>.png")
 $y0 = 300; $y1 = 480
 $byX = @{}; $byY = @{}; $count = 0
 for ($x = 30; $x -lt 340; $x++) {

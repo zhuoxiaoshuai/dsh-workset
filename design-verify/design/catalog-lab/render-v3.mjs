@@ -6,9 +6,9 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CatalogPanel } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/catalog-panel.ts'
-import { groupCatalogByCategory, toCatalogEntry } from 'file:///G:/ai/DSH/dsh-workset/src/client/catalog.ts'
-import { themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+import { CatalogPanel } from 'file:///<repo root>/src/client/ui/catalog-panel.ts'
+import { groupCatalogByCategory, toCatalogEntry } from 'file:///<repo root>/src/client/catalog.ts'
+import { themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 
 const view = process.argv[2] ?? 'states'
 const mode = process.argv[3] === 'dark' ? 'dark' : 'light'
@@ -127,9 +127,9 @@ const markup = view === 'hover'
   : rendered
 
 const { writeFileSync, readFileSync } = await import('node:fs')
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 // 快速对比底盘方案：PLATE=white（白底片 + 0.5px 描边）/ ring（hover 时补描边）
 const PLATE = process.env.PLATE ?? ''
@@ -154,6 +154,6 @@ ${plateCss}
 ${searchCss}
 </head><body${mode === 'dark' ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/v3-${view}-${mode}.html`
+const out = `<repo root>/design-verify/design/catalog-lab/v3-${view}-${mode}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)

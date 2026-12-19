@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const variant = process.argv[2] ?? 'light'
-const htmlPath = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/new-${variant}.html`
+const htmlPath = `<repo root>/design-verify/design/catalog-lab/new-${variant}.html`
 
 const script = `
 <script>
@@ -69,6 +69,6 @@ setTimeout(() => {
 </script>`
 
 const html = readFileSync(htmlPath, 'utf8').replace('</body>', script + '</body>')
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/measure-${variant}.html`
+const out = `<repo root>/design-verify/design/catalog-lab/measure-${variant}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)

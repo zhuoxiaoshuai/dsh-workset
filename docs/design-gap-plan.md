@@ -334,7 +334,7 @@
 
 ## 4. 实施顺序（C1–C10 逐 commit）
 
-> 每步独立可回退；commit message 用中文。每步完成后执行 `cd G:\ai\DSH\dsh-workset; npm run check`：typecheck 通过、`node --test` 全绿、build 成功、末尾 `DSH spec conformance OK`。
+> 每步独立可回退；commit message 用中文。每步完成后执行 `cd <repo root>; npm run check`：typecheck 通过、`node --test` 全绿、build 成功、末尾 `DSH spec conformance OK`。
 > 测试数从基线 33 起只增不减；下列新增条数为下限估算，允许同一 commit 内合并 / 拆分用例，但既有 33 条断言语义不得改动。
 
 | 步骤 | R 编号 | commit message 建议 | 本步改动 | 新增测试（下限） | 期望测试数 |
@@ -377,7 +377,7 @@
 
 ### 5.2 最终收口
 
-- `cd G:\ai\DSH\dsh-workset; npm run check` 全绿：typecheck 无错误、`node --test test/*.test.mjs` 全部通过、build 成功、末尾打印 `DSH spec conformance OK`。
+- `cd <repo root>; npm run check` 全绿：typecheck 无错误、`node --test test/*.test.mjs` 全部通过、build 成功、末尾打印 `DSH spec conformance OK`。
 - 既有 33 条断言无一条被改语义；新增用例只追加。
 - 文档更新：本文件 §1 各条完成后，回填 `conformance-frontend.md` / `conformance-host.md` 对应行状态（偏差 → 符合 / 缺失 → 已接线）；§3 中 blocked 项在装机验收后另行更新，不在本轮改表。
 - 不新增持久化字段、不改记录 schema、不改六条路由契约；回退不产生数据迁移。

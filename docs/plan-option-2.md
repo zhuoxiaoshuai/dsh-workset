@@ -472,7 +472,7 @@
 
 ## 6. 实施顺序与每步断言
 
-每步一个 commit；commit 前在 `G:\ai\DSH\dsh-workset` 执行 `npm run check`，必须全绿（typecheck + 33 既有测试 + build 末尾 `DSH spec conformance OK`）。新增测试只加不改既有断言。
+每步一个 commit；commit 前在仓库根（`<repo root>`）执行 `npm run check`，必须全绿（typecheck + 33 既有测试 + build 末尾 `DSH spec conformance OK`）。新增测试只加不改既有断言。
 
 | 步骤 | 编号 | commit message 建议 | 本步断言（测试名 + 期望） |
 |---|---|---|---|

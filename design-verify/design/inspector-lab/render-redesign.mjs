@@ -9,15 +9,15 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
-const require = createRequire('G:/ai/DSH/dsh-workset/package.json')
+const require = createRequire('<repo root>/package.json')
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 
 const h = React.createElement
 const mode = process.argv[2] === 'dark' ? 'dark' : 'light'
 
-const { Inspector } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-inspector.ts')
-const { themeCss, themeVars } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts')
+const { Inspector } = await import('file:///<repo root>/src/client/ui/plan-inspector.ts')
+const { themeCss, themeVars } = await import('file:///<repo root>/src/client/ui/theme.ts')
 
 /* ---------------- 与截图同构的数据：一个「连接与库」树字段 ---------------- */
 
@@ -170,7 +170,7 @@ const panes = {
 
 /* ---------------- 装配 ---------------- */
 
-const baseDir = 'G:/ai/DSH/dsh-workset/design-verify'
+const baseDir = '<repo root>/design-verify'
 const hostBase = readFileSync(`${baseDir}/host-base.css`, 'utf8')
 const hostPlatform = readFileSync(`${baseDir}/host-design-platform.css`, 'utf8')
 const hostFocus = readFileSync(`${baseDir}/host-focus.css`, 'utf8')

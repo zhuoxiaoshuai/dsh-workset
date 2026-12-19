@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Workset">
+  <rect x="3.5" y="3.5" width="41" height="41" rx="10" fill="#F4F5F7" stroke="#111317" stroke-width="1.6"/>
+  <rect x="11" y="11" width="11" height="11" rx="2.6" fill="#111317" opacity="0.16"/>
+  <rect x="26" y="11" width="11" height="11" rx="2.6" fill="#111317" opacity="0.16"/>
+  <rect x="11" y="26" width="11" height="11" rx="2.6" fill="#111317" opacity="0.16"/>
+  <path d="M25.6 31.6l3.6 3.6 7.2-7.8" fill="none" stroke="#111317" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

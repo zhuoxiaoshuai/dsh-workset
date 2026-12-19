@@ -1,7 +1,7 @@
 # 插件工作集 · 设计验证工作区
 
 整理日期：2026-12-09　覆盖：0.1.41 → 0.1.48 的方案、设计稿、整页截图与验证材料。
-2026-12-14 已并入主仓 `G:\ai\DSH\dsh-workset`，作为其归档子目录 `design-verify/`；原独立仓保留在 GitHub 作为历史。
+2026-12-14 已并入 dsh-workset 主仓（本仓库根），作为其归档子目录 `design-verify/`；原独立仓保留在 GitHub 作为历史。
 
 ## 目录
 
@@ -62,7 +62,7 @@
 - 整页截图：`node design/plan-shell-lab/render.mjs`、`node design/plan-shell-lab/render-record.mjs`。
 - 测量：在 `验证证据/` 下运行 `node extract.js && node report.js`；搜索用 `band.html`。
 
-注意：`design/*-lab/render*.mjs` 内是绝对路径（`…/design-verify/design/<lab>/…`），移动 `design/` 或其下 lab 会导致脚本失效。宿主 CSS 必须留在根目录。
+注意：`design/*-lab/render*.mjs` 里的路径前缀一律写成占位符 `<repo root>`，运行前需要替换成本机仓库根的绝对路径；移动 `design/` 或其下 lab 会让脚本里的相对段失效。宿主 CSS 必须留在根目录。这些脚本是当时的复现材料，本轮没有重跑。
 
 ## 已知边界
 

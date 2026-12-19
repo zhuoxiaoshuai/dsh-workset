@@ -6,9 +6,9 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   CanvasBlock, CanvasDots, CanvasNote, CanvasViewport, PlaceholderBlock, ZoomControls
-} from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-canvas.ts'
-import { layoutBlocks, nextSlot } from 'file:///G:/ai/DSH/dsh-workset/src/client/plan-page.ts'
-import { token, themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+} from 'file:///<repo root>/src/client/ui/plan-canvas.ts'
+import { layoutBlocks, nextSlot } from 'file:///<repo root>/src/client/plan-page.ts'
+import { token, themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 
 const scene = process.argv[2] ?? 'single'
 const theme = process.argv[3] === 'dark' ? 'dark' : 'light'
@@ -110,9 +110,9 @@ const markup = renderToStaticMarkup(h('div', { className: 'ws-root', style: them
     h('div', { style: { width: W } }, body))))
 
 const { writeFileSync, readFileSync } = await import('node:fs')
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 /* 悬停态截图上没法真的移鼠标：用同一组声明打到 .lab-hover 上，只为了出图 */
 const HOVER_FORCE =
@@ -128,6 +128,6 @@ const html = `<!doctype html><html style="color-scheme:${theme}"><head><meta cha
 <style>${HOVER_FORCE}</style>
 </head><body${theme === 'dark' ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/canvas-lab/v4-${scene}-${theme}.html`
+const out = `<repo root>/design-verify/design/canvas-lab/v4-${scene}-${theme}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)

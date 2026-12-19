@@ -23,10 +23,13 @@
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",
+    "README.md",
+    "README.en.md",
+    "icon.svg",
+    "locale",
     "lib",
     "src",
-    "cordis.patch.yml",
-    "README.md"
+    "cordis.patch.yml"
   ],
   "pluginKit": {
     "pluginId": "workset",

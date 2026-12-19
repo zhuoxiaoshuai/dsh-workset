@@ -433,7 +433,7 @@
 
 ## 6. 实施顺序（逐 commit，每步 `npm run check` 全绿）
 
-> 每步独立可回退；commit message 用中文。每步完成后执行 `cd G:\ai\DSH\dsh-workset; npm run check`，必须 typecheck 通过、`node --test` 全绿、build 成功、末尾 `DSH spec conformance OK`。
+> 每步独立可回退；commit message 用中文。每步完成后执行 `cd <repo root>; npm run check`，必须 typecheck 通过、`node --test` 全绿、build 成功、末尾 `DSH spec conformance OK`。
 
 ### C1 Host 契约正确性（P0-1、P0-2）
 - 改动：`plan-store.ts` `latestPlan` 取 revision 最大值；`round.ts` 截断不越界（抽 `truncateArgs`）。

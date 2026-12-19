@@ -1,5 +1,5 @@
 Add-Type -AssemblyName System.Drawing
-$img = [System.Drawing.Bitmap]::FromFile("C:\Users\Administrator\AppData\Local\DoubaoWork\User Data\ClipboardTemp\a88537ee-1b61-42d1-a965-db05a4891ff8.png")
+$img = [System.Drawing.Bitmap]::FromFile("<clipboard image>.png")
 $regions = @(
   @{ x0 = 250; y0 = 270; w = 60; h = 60; label = 'y270-330' },
   @{ x0 = 250; y0 = 340; w = 60; h = 60; label = 'y340-400' },

@@ -1,7 +1,7 @@
 Add-Type -AssemblyName System.Drawing
 $pairs = @(
-  @{ src = 'G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\after-match.png'; out = 'G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\zoom-facts-light.png'; x = 44; y = 68; w = 200; h = 130; scale = 3 },
-  @{ src = 'G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\after-dark.png'; out = 'G:\ai\DSH\dsh-workset\design-verify\design\canvas-lab\zoom-facts-dark.png'; x = 36; y = 68; w = 200; h = 130; scale = 3 }
+  @{ src = '<repo root>\design-verify\design\canvas-lab\after-match.png'; out = '<repo root>\design-verify\design\canvas-lab\zoom-facts-light.png'; x = 44; y = 68; w = 200; h = 130; scale = 3 },
+  @{ src = '<repo root>\design-verify\design\canvas-lab\after-dark.png'; out = '<repo root>\design-verify\design\canvas-lab\zoom-facts-dark.png'; x = 36; y = 68; w = 200; h = 130; scale = 3 }
 )
 foreach ($p in $pairs) {
   $img = [System.Drawing.Bitmap]::FromFile($p.src)

@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
-const require = createRequire('G:/ai/DSH/dsh-workset/package.json')
+const require = createRequire('<repo root>/package.json')
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const h = React.createElement
@@ -21,16 +21,16 @@ const draftState = variant === 'draft' || variant === 'empty'
 const revising = variant === 'revising'
 const emptyDraft = variant === 'empty'
 
-const { WorksetTopbar } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/workset-header.ts')
-const { PlanCommitBar, planGridStyle, layoutBlocks, nextSlot, PLAN_CANVAS_ID, PLAN_INSPECTOR_ID } = await import('file:///G:/ai/DSH/dsh-workset/src/client/plan-page.ts')
-const { CatalogPanel } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/catalog-panel.ts')
-const { groupCatalogByCategory, toCatalogEntry } = await import('file:///G:/ai/DSH/dsh-workset/src/client/catalog.ts')
-const { CanvasViewport, CanvasDots, CanvasBlock, PlaceholderBlock, CanvasNote, ZoomControls } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-canvas.ts')
-const { Inspector } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-inspector.ts')
-const { targetOptions } = await import('file:///G:/ai/DSH/dsh-workset/src/client/targets.ts')
-const { Button, Select, Text } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/controls.ts')
-const { themeCss, themeVars } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts')
-const { METRICS } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/metrics.ts')
+const { WorksetTopbar } = await import('file:///<repo root>/src/client/ui/workset-header.ts')
+const { PlanCommitBar, planGridStyle, layoutBlocks, nextSlot, PLAN_CANVAS_ID, PLAN_INSPECTOR_ID } = await import('file:///<repo root>/src/client/plan-page.ts')
+const { CatalogPanel } = await import('file:///<repo root>/src/client/ui/catalog-panel.ts')
+const { groupCatalogByCategory, toCatalogEntry } = await import('file:///<repo root>/src/client/catalog.ts')
+const { CanvasViewport, CanvasDots, CanvasBlock, PlaceholderBlock, CanvasNote, ZoomControls } = await import('file:///<repo root>/src/client/ui/plan-canvas.ts')
+const { Inspector } = await import('file:///<repo root>/src/client/ui/plan-inspector.ts')
+const { targetOptions } = await import('file:///<repo root>/src/client/targets.ts')
+const { Button, Select, Text } = await import('file:///<repo root>/src/client/ui/controls.ts')
+const { themeCss, themeVars } = await import('file:///<repo root>/src/client/ui/theme.ts')
+const { METRICS } = await import('file:///<repo root>/src/client/ui/metrics.ts')
 
 /* ---------------- 目录数据 ---------------- */
 
@@ -216,7 +216,7 @@ const stage = h('div', {
   }
 }, header, body, mobile ? h('div', { style: { padding: 16, borderTop: `${METRICS.stroke}px solid var(--ws-border)` } }, inspector) : null)
 
-const base = 'G:/ai/DSH/dsh-workset/design-verify'
+const base = '<repo root>/design-verify'
 const hostBase = readFileSync(`${base}/host-base.css`, 'utf8')
 const hostPlatform = readFileSync(`${base}/host-design-platform.css`, 'utf8')
 const hostFocus = readFileSync(`${base}/host-focus.css`, 'utf8')

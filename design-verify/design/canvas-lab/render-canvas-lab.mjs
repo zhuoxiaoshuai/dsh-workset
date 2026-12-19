@@ -6,11 +6,11 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   CanvasBlock, CanvasDots, CanvasNote, CanvasViewport, PlaceholderBlock, ZoomControls
-} from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/plan-canvas.ts'
-import { Text, Tooltip } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/controls.ts'
-import { Icon, ellipsisStyle, transitionStyle } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/primitives.ts'
-import { METRICS } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/metrics.ts'
-import { groupColor, token, themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+} from 'file:///<repo root>/src/client/ui/plan-canvas.ts'
+import { Text, Tooltip } from 'file:///<repo root>/src/client/ui/controls.ts'
+import { Icon, ellipsisStyle, transitionStyle } from 'file:///<repo root>/src/client/ui/primitives.ts'
+import { METRICS } from 'file:///<repo root>/src/client/ui/metrics.ts'
+import { groupColor, token, themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 
 const kind = process.argv[2] ?? 'before'
 const theme = process.argv[3] === 'dark' ? 'dark' : 'light'
@@ -299,9 +299,9 @@ const markup = renderToStaticMarkup(h('div', { className: 'ws-root', style: them
   h('div', { style: { padding: 24, background: token.surfacePage, boxSizing: 'border-box', minHeight: '100vh' } }, body)))
 
 const { writeFileSync, readFileSync } = await import('node:fs')
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 const html = `<!doctype html><html style="color-scheme:${theme}"><head><meta charset="utf-8">
 <style>${hostBase}</style>
@@ -311,6 +311,6 @@ const html = `<!doctype html><html style="color-scheme:${theme}"><head><meta cha
 <style>${themeCss}</style>
 </head><body${theme === 'dark' ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/canvas-lab/${kind}-${theme}.html`
+const out = `<repo root>/design-verify/design/canvas-lab/${kind}-${theme}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)

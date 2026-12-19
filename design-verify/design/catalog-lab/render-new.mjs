@@ -3,9 +3,9 @@
  */
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CatalogPanel } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/catalog-panel.ts'
-import { groupCatalogByCategory, toCatalogEntry } from 'file:///G:/ai/DSH/dsh-workset/src/client/catalog.ts'
-import { themeCss, themeVars } from 'file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts'
+import { CatalogPanel } from 'file:///<repo root>/src/client/ui/catalog-panel.ts'
+import { groupCatalogByCategory, toCatalogEntry } from 'file:///<repo root>/src/client/catalog.ts'
+import { themeCss, themeVars } from 'file:///<repo root>/src/client/ui/theme.ts'
 
 const mode = process.argv[2] === 'dark' ? 'dark' : 'light'
 const onlyAuto = process.argv[2] === 'auto'
@@ -91,9 +91,9 @@ const stage = h('div', {
 const markup = renderToStaticMarkup(h('div', { className: 'ws-root', style: themeVars(mode === 'dark') }, stage))
 
 const { writeFileSync, readFileSync } = await import('node:fs')
-const hostBase = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-base.css', 'utf8')
-const hostPlatform = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-design-platform.css', 'utf8')
-const hostFocus = readFileSync('G:/ai/DSH/dsh-workset/design-verify/host-focus.css', 'utf8')
+const hostBase = readFileSync('<repo root>/design-verify/host-base.css', 'utf8')
+const hostPlatform = readFileSync('<repo root>/design-verify/host-design-platform.css', 'utf8')
+const hostFocus = readFileSync('<repo root>/design-verify/host-focus.css', 'utf8')
 
 const html = `<!doctype html><html style="color-scheme:${mode}"><head><meta charset="utf-8">
 <style>${hostBase}</style>
@@ -104,7 +104,7 @@ const html = `<!doctype html><html style="color-scheme:${mode}"><head><meta char
 </head><body${mode === 'dark' ? ' data-ds-dark-theme' : ''}>${markup}</body></html>`
 
 const suffix = onlyAuto ? 'auto' : states ? 'states' : mobile ? 'mobile' : mode
-const out = `G:/ai/DSH/dsh-workset/design-verify/design/catalog-lab/new-${suffix}.html`
+const out = `<repo root>/design-verify/design/catalog-lab/new-${suffix}.html`
 writeFileSync(out, html, 'utf8')
 console.log(out)
 

@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
-const require = createRequire('G:/ai/DSH/dsh-workset/package.json')
+const require = createRequire('<repo root>/package.json')
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const h = React.createElement
@@ -16,8 +16,8 @@ const variant = process.argv[2] ?? 'light'
 const dark = variant === 'dark'
 const mobile = variant === 'mobile'
 
-const { Page: RecordPage } = await import('file:///G:/ai/DSH/dsh-workset/src/client/record-page.ts')
-const { themeCss, themeVars } = await import('file:///G:/ai/DSH/dsh-workset/src/client/ui/theme.ts')
+const { Page: RecordPage } = await import('file:///<repo root>/src/client/record-page.ts')
+const { themeCss, themeVars } = await import('file:///<repo root>/src/client/ui/theme.ts')
 
 const page = h(RecordPage, {
   conversationId: 'session-1',
@@ -36,7 +36,7 @@ const stage = h('div', {
   style: { ...themeVars(dark), width, minHeight: height, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }
 }, page)
 
-const base = 'G:/ai/DSH/dsh-workset/design-verify'
+const base = '<repo root>/design-verify'
 const hostBase = readFileSync(`${base}/host-base.css`, 'utf8')
 const hostPlatform = readFileSync(`${base}/host-design-platform.css`, 'utf8')
 const hostFocus = readFileSync(`${base}/host-focus.css`, 'utf8')
