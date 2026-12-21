@@ -4,7 +4,7 @@ DSH 的「工作集」插件：把一次任务要用的插件、环境、业务�
 
 由 `dsh-plugin-kit` 的 `full` 预设生成（宿主工具服务 + 客户端双面单包，`pluginKit.kind: custom`，主区页签挂宿主 `conversation.view` 插槽，页内两视图：`plan` / `record`）；当前以 vendored `dsh-plugin-kit 0.5.0` 构建，包清单按 `pluginKit.checks: "baseline"`、`pluginKit.dshLine: "0.3"` 校验。
 
-运行要求：Node `^24.22.3 || >=26.13.1`（与 kit 0.5.0 一致）。不声明 `engines.dsh`，不做宿主版本门禁（与其它插件一致，安装不再按 DSH 版本拦截）。实现上仍依赖 0.3.0-rc.2 起的 `dsh-session-store`：`appendPluginRecord` / `pluginRecordOf` 从 `dsh-session` 搬到这里，而 `Session.append` 的入参没有 `ignorable` 位——按老写法往日志里塞 `plugin:` 事件，会被 `dsh-session-persistence` 当成未知且必需的记录，整条会话拒读。在 0.3.0-rc.2 之前的宿主上运行会在写方案记录时报错。
+运行要求：Node `^24.22.3 || >=26.13.1`（与 kit 0.5.0 一致）。不声明 `engines.dsh`，不做宿主版本门禁、安装不再按 DSH 版本拦截；套件内其它插件口径不一（dsh-visualization / dsh-tool-search / dsh-code-search 声明了），待统一。实现上仍依赖 0.3.0-rc.2 起的 `dsh-session-store`：`appendPluginRecord` / `pluginRecordOf` 从 `dsh-session` 搬到这里，而 `Session.append` 的入参没有 `ignorable` 位——按老写法往日志里塞 `plugin:` 事件，会被 `dsh-session-persistence` 当成未知且必需的记录，整条会话拒读。在 0.3.0-rc.2 之前的宿主上运行会在写方案记录时报错。
 
 ## 当前进度
 
@@ -29,11 +29,11 @@ DSH 的「工作集」插件：把一次任务要用的插件、环境、业务�
 
 ```sh
 npm install
-npm run check          # 类型 + 测试 + 构建 + 产物契约
+npm run check          # 类型 + 测试 + 构建（build 内执行产物契约校验）
 npm run typecheck
 npm test
-npm pack               # 产出 dsh-workset-0.4.0.tgz
-dsh plugin --profile web add ./dsh-workset-0.4.0.tgz
+npm pack               # 产出 dsh-workset-0.4.1.tgz
+dsh plugin --profile web add ./dsh-workset-0.4.1.tgz
 ```
 
 ## 目录

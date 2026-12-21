@@ -1,6 +1,6 @@
 {
   "name": "dsh-workset",
-  "version": "0.3.6",
+  "version": "0.4.1",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -81,8 +81,8 @@
   "scripts": {
     "build": "node scripts/build.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit --pretty false",
-    "test": "node --experimental-strip-types --test test/*.test.mjs",
-    "check": "npm run typecheck && npm run test --if-present && npm run build",
+    "test": "node scripts/test.mjs",
+    "check": "npm run typecheck && npm run test && npm run build",
     "pack:prepare": "npm run build",
     "pack:prepare:full": "npm run check",
     "prepack": "npm run pack:prepare"
