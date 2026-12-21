@@ -4,6 +4,7 @@ import { WORKSET_TAB } from '../action-card.ts'
 import { registerWorksetCardBody } from './action-cards.ts'
 import { PLUGIN_ID } from '../identity.ts'
 import { EnvOfferBar } from './ui/env-offer-bar.ts'
+import { WorksetBlankEntry } from './ui/workset-blank-entry.ts'
 import { WORKSET_LABEL, WorksetView } from './workset-view.ts'
 
 export const name = PLUGIN_ID
@@ -42,10 +43,12 @@ export function apply(ctx: Context): void {
           order
         }, component)), `workset: ${id}`)
       } catch {
-        // 辅助入口（环境芯片 / 确认条）异常不影响主区页签与其它入口。
+        // 辅助入口（新会话入口 / 环境确认条）异常不影响主区页签与其它入口。
       }
     }
 
+    // 空白新会话没有顶部页签：在新会话选项行给一个入口，点开就地设置预设。
+    registerAux('conversation.hero.options', 'workset-blank-entry', 40, WorksetBlankEntry)
     // AI 首次真正使用外部环境时，在输入框上方挂内联确认条（非模态）。
     registerAux('conversation.input.dock', 'workset-env-offer', 40, EnvOfferBar)
   }

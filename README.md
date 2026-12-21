@@ -21,7 +21,7 @@ DSH 的「工作集」插件：把一次任务要用的插件、环境、业务�
 - **记录页数据派生**：一轮的步骤与调用从日志重算（`src/workset/round.ts`）；请求头只给字段名与字节数（`src/workset/header.ts`）
 - **选项提供方接缝**：`ctx.worksetEntries.register(...)`（可选 `needsEnvironment: true` 声明需要外部环境；树节点可选 `promptLabel` 提供提示词专用名称）
 
-页面侧：**执行记录页已按设计补齐**（`src/client/record-page.ts`）：顶栏视图切换 + 轮次下拉、常驻条三态与「回到当前」、>8 步折叠与提示、每步就地展开甘特、检查器四标签（调用：概览/参数/结果/上下文；步骤：概览/输入/结果/上下文）、>200 条虚拟列表、键盘与播报；结果区消费宿主 typed `ToolResultView` 并提供全文浮层；轮次改动条读宿主 `workspace/changes` 汇总；交付产物可经 `present.open` 打开；方案覆盖条支持导出 Markdown / JSON 报告与「存为模板」。顶部「工作集」页签直接切换预设页；输入框上方挂环境确认条（`conversation.input.dock`）；预设页环境读取 `/plugins/workset/environments`（失败降级本机）；模板列表支持勾选多个导出 JSON，也支持多文件导入（`/plugins/workset/templates/import`）。
+页面侧：**执行记录页已按设计补齐**（`src/client/record-page.ts`）：顶栏视图切换 + 轮次下拉、常驻条三态与「回到当前」、>8 步折叠与提示、每步就地展开甘特、检查器四标签（调用：概览/参数/结果/上下文；步骤：概览/输入/结果/上下文）、>200 条虚拟列表、键盘与播报；结果区消费宿主 typed `ToolResultView` 并提供全文浮层；轮次改动条读宿主 `workspace/changes` 汇总；交付产物可经 `present.open` 打开；方案覆盖条支持导出 Markdown / JSON 报告与「存为模板」。顶部「工作集」页签直接切换预设页（空白新会话在 `conversation.hero.options` 提供入口，点开就地设置预设）；输入框上方挂环境确认条（`conversation.input.dock`）；预设页环境读取 `/plugins/workset/environments`（失败降级本机）；模板列表支持勾选多个导出 JSON，也支持多文件导入（`/plugins/workset/templates/import`）。
 一致性对照与三处有意偏离见 [docs/ui-conformance.md](docs/ui-conformance.md)。
 
 接口契约见 [docs/host-contract.md](docs/host-contract.md)；插件接入只需看单文档 [docs/接入说明文档.md](docs/接入说明文档.md)。
@@ -42,7 +42,7 @@ dsh plugin --profile web add ./dsh-workset-0.3.0.tgz
 ```
 src/index.ts            宿主装配：guard、提示词段、路由、状态工具
 src/workset/            方案形状与校验、记录读写、guard、提示词、路由、登记接缝
-src/client/index.ts     注册动作卡片 body 与对话主区「工作集」页签（conversation.view 插槽）
+src/client/index.ts     注册动作卡片 body、对话主区「工作集」页签（conversation.view）与空白新会话入口（conversation.hero.options）
 src/client/pages/       两页占位组件
 test/                   宿主单测 + 页面注册冒烟
 design-verify/          设计与验证材料归档（方案文档、设计稿、截图、验证证据；不参与 typecheck、构建与打包）

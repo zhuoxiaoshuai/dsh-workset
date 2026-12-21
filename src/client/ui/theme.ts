@@ -222,6 +222,13 @@ const CANVAS_RULES =
   `.ws-canvas-help:hover{border-color:var(--ws-border-strong);color:var(--ws-text-primary)}`
 
 /**
+ * 空白新会话 hero 区右侧的轻量入口：文字按钮，悬停抬起；颜色只由 CSS 给。
+ */
+const HERO_ENTRY_RULES =
+  `.ws-hero-entry{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px;border:none;border-radius:var(--ws-radius-md);background:transparent;color:var(--ws-text-secondary);font-family:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap}` +
+  `.ws-hero-entry:hover{background:var(--ws-surface-inset);color:var(--ws-text-primary)}`
+
+/**
  * 页头页签：文字页签的选中 / 悬停只能由 CSS 给——inline 的 color 会盖掉 :hover。
  * 选中态靠字重 500 + 下划线（下划线由组件画），不叠底色。
  */
@@ -322,6 +329,7 @@ export const themeCss =
   `.${ROOT_CLASS}{${block('light')}}` +
   `body[${DARK_ATTR}] .${ROOT_CLASS}{${block('dark')}}` +
   SKIP_LINK_FOCUS_RULE +
+  HERO_ENTRY_RULES +
   CATALOG_RULES +
   CANVAS_RULES +
   TOPBAR_RULES +

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { requestWorksetOpen, returnToConversation, worksetNavigationFor, WORKSET_LABEL, WorksetView } from '../src/client/workset-view.ts'
+import { WorksetBlankEntry } from '../src/client/ui/workset-blank-entry.ts'
 
 test('requestWorksetOpen records destination and clicks the workset tab', () => {
   const clicked = []
@@ -79,6 +80,15 @@ test('requestWorksetOpen opens the more-views menu when the tab is folded into i
 test('WorksetView mounts the workbench page shell from the slot sessionId', () => {
   const html = renderToStaticMarkup(h(WorksetView, { sessionId: 'sess-view-3' }))
   assert.match(html, /class="ws-root"/)
+})
+
+test('WorksetBlankEntry renders a compact hero entry only with a session', () => {
+  const html = renderToStaticMarkup(h(WorksetBlankEntry, { sessionId: 'sess-blank-1' }))
+  assert.match(html, /class="ws-hero-entry"/)
+  assert.match(html, /工作集/)
+  assert.match(html, /aria-label="打开工作集预设"/)
+  assert.equal(html.includes('role="dialog"'), false)
+  assert.equal(renderToStaticMarkup(h(WorksetBlankEntry, {})), '')
 })
 
 test('requestWorksetOpen carries focusPlugin and fromOffer, and returnToConversation clicks the 对话 tab', () => {
