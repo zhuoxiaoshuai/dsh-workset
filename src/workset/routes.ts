@@ -11,16 +11,13 @@
  * - GET  /plugins/workset/call     一次调用的详情（按 seq 懒加载）
  * - GET  /plugins/workset/step     一个步骤的详情（按 turn + step 懒加载）
  * - GET  /plugins/workset/header   请求头摘要（只有字段名与字节数）
- * - GET  /plugins/workset/report   执行报告（单轮 Markdown + JSON，用户主动下载）
  * - POST /plugins/workset/confirm  确认方案：写一条 plugin 记录，修订号 +1
- * - POST /plugins/workset/retire   归档当前生效方案：写一条 retire 记录，提示词段与核对随即停用
+ * - POST /plugins/workset/retire   归档当前生效方案：写一条 retire 记录，提示词段随即停用
  */
 import type { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import { registerAuthorizedJsonRoute, RouteError } from 'dsh-plugin-kit/host'
 import { buildCallDetail, type PresentationDefinition, type WorksetCallDetail } from './call-detail.ts'
-import { defaultsOf, LOCAL_ENV, type EnvOfferService, type EnvPolicyStore } from './env-offer.ts'
 import { buildStepDetail, type WorksetStepDetail } from './step-detail.ts'
-import { buildWorksetReport, type WorksetReport } from './report.ts'
 import { byScope, discoverGroups, mergeCatalog, type DeclaredCatalog } from './discover.ts'
 import type { WorksetEntries, WorksetEntryDeclaration } from './entries.ts'
 import { resolveFieldOptions, validateFieldValues, type WorksetFieldDeclaration, type WorksetFieldOption } from './entries.ts'
@@ -28,7 +25,7 @@ import { summarizeHeader, type HeaderSummary } from './header.ts'
 import type { PlanStore, RetireResult } from './plan-store.ts'
 import type { TemplateList, TemplateStore } from './template-store.ts'
 import { attachDeclarations, deriveRound, latestTurn, listRounds, sliceRound, type RoundIndexEntry, type RoundView, type ToolDeclaration } from './round.ts'
-import { isSamePlan, normalizeHint, parseConfirmInput, parseEnvironment, type WorksetConfirmInput, type WorksetEnvironment, type WorksetPlanData, type WorksetPlanFieldValue } from './types.ts'
+import { isSamePlan, parseConfirmInput, type WorksetConfirmInput, type WorksetPlanData } from './types.ts'
 
 interface RouteDeps {
   readonly store: PlanStore
@@ -44,10 +41,6 @@ interface RouteDeps {
   /** 已注册的工具名，用于目录自动发现。 */
   readonly toolNames: () => readonly string[]
   readonly scopedToolNames?: (id: SessionId) => ReadonlySet<string> | undefined
-  /** 环境按需确认：pre-execute 挂起 gate 与 watcher 表；缺省时相关路由降级为空。 */
-  readonly envOffer?: EnvOfferService
-  /** 环境确认频控记录（跳过/已提示）；手工输入/确认动作会写入会话日志。 */
-  readonly envPolicy?: EnvPolicyStore
 }
 
 interface Confirmed {
@@ -94,7 +87,6 @@ export function confirmPlan(
     environment: checked.environment,
     entries: checked.entries,
     injectedTools,
-    ...(checked.scope === undefined ? {} : { scope: checked.scope }),
   })) {
     return existing
   }
@@ -103,7 +95,6 @@ export function confirmPlan(
     environment: checked.environment,
     injectedTools,
     entries: checked.entries,
-    ...(checked.scope === undefined ? {} : { scope: checked.scope }),
   }
   deps.store.write(session, plan)
   return plan
@@ -115,22 +106,6 @@ function sessionById(sessions: SessionStore, sessionId: unknown): Session {
   if (session === undefined) throw new RouteError(404, 'session-not-found', '该会话不在本进程中，无法读写工作集方案。')
   return session
 }
-
-/** 手工输入只接受 JSON 标量/字符串数组，避免把嵌套对象写进方案记录。 */
-function manualFieldsOf(value: unknown): Record<string, WorksetPlanFieldValue> | undefined {
-  if (!isObject(value)) return undefined
-  const fields: Record<string, WorksetPlanFieldValue> = {}
-  for (const [key, raw] of Object.entries(value)) {
-    if (typeof raw === 'string' || typeof raw === 'boolean' || (typeof raw === 'number' && Number.isFinite(raw))) {
-      fields[key] = raw
-    } else if (Array.isArray(raw) && raw.every(item => typeof item === 'string')) {
-      fields[key] = [...raw]
-    }
-  }
-  return Object.keys(fields).length > 0 ? fields : undefined
-}
-
-const ENV_OFFER_ACTIONS = new Set(['continue', 'skip', 'jump', 'manual'])
 
 export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
   registerAuthorizedJsonRoute<Record<string, unknown>, { entries: readonly DeclaredCatalog[] }>(ctx, {
@@ -237,119 +212,6 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
         deps.scopedToolNames?.(authorized.session.id),
       ),
     }),
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {
-    path: '/plugins/workset/environments',
-    methods: ['GET'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ url }) => ({ session: sessionById(deps.sessions, url.searchParams.get('sessionId')) }),
-    handle: ({ authorized }) => deps.envOffer?.environments(String(authorized.session.id)) ?? {
-      current: LOCAL_ENV,
-      options: [LOCAL_ENV],
-    },
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; wait: number }>(ctx, {
-    path: '/plugins/workset/env-offer',
-    methods: ['GET'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ url }) => {
-      const session = sessionById(deps.sessions, url.searchParams.get('sessionId'))
-      const rawWait = url.searchParams.get('wait')
-      const wait = rawWait === null || rawWait.trim() === '' ? 0 : Number(rawWait)
-      if (!Number.isFinite(wait) || wait < 0) throw new RouteError(400, 'invalid-wait', 'wait 必须是非负毫秒数。')
-      return { session, wait }
-    },
-    handle: async ({ authorized }) => ({
-      offer: deps.envOffer === undefined
-        ? null
-        : await deps.envOffer.watch(String(authorized.session.id), authorized.wait),
-    }),
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, {
-    session: Session
-    offerId: string
-    action: 'continue' | 'skip' | 'jump' | 'manual'
-    environment?: WorksetEnvironment
-    fields?: Record<string, WorksetPlanFieldValue>
-    hint?: string
-  }>(ctx, {
-    path: '/plugins/workset/env-offer/decision',
-    methods: ['POST'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ body }) => {
-      if (deps.envOffer === undefined) throw new RouteError(503, 'offer-unavailable', '环境确认服务不可用。')
-      const session = sessionById(deps.sessions, typeof body.sessionId === 'string' ? body.sessionId : undefined)
-      const offerId = typeof body.offerId === 'string' ? body.offerId.trim() : ''
-      const action = typeof body.action === 'string' ? body.action : ''
-      if (offerId === '' || !ENV_OFFER_ACTIONS.has(action)) {
-        throw new RouteError(400, 'invalid-input', '缺少 offerId 或 action。')
-      }
-      const current = deps.envOffer.snapshot(String(session.id))
-      if (current === undefined || current.id !== offerId) {
-        throw new RouteError(409, 'OFFER_STALE', '该环境确认已处理或已超时。')
-      }
-      let environment: WorksetEnvironment | undefined
-      if (body.environment !== undefined) {
-        const parsed = parseEnvironment(body.environment)
-        if (parsed === undefined) throw new RouteError(400, 'invalid-environment', '环境格式无效。')
-        if (!current.hosts.some(host => host.id === parsed.id)) {
-          throw new RouteError(400, 'invalid-environment', '所选环境不在本会话可用环境中。')
-        }
-        environment = parsed
-      }
-      return {
-        session,
-        offerId,
-        action: action as 'continue' | 'skip' | 'jump' | 'manual',
-        ...(environment === undefined ? {} : { environment }),
-        ...(body.fields === undefined ? {} : { fields: manualFieldsOf(body.fields) }),
-        ...(typeof body.hint === 'string' ? { hint: body.hint } : {}),
-      }
-    },
-    handle: ({ authorized }): { status: string; plan?: WorksetPlanData } => {
-      const sessionId = String(authorized.session.id)
-      const service = deps.envOffer!
-      if (authorized.action === 'jump') {
-        service.engage(sessionId)
-        return { status: 'pending' }
-      }
-      if (authorized.action === 'skip') {
-        if (deps.envPolicy === undefined) throw new RouteError(503, 'policy-unavailable', '工作集环境记录不可用。')
-        deps.envPolicy.markSkipped(authorized.session)
-        service.settle(sessionId, authorized.offerId)
-        return { status: 'skipped' }
-      }
-      const view = service.snapshot(sessionId)
-      if (view === undefined || view.id !== authorized.offerId) {
-        throw new RouteError(409, 'OFFER_STALE', '该环境确认已处理或已超时。')
-      }
-      const environment = authorized.environment ?? view.environment
-      if (authorized.action === 'continue') {
-        const defaults = defaultsOf(view.fields)
-        const entries = view.plugin === null
-          ? []
-          : [{ plugin: view.plugin, ...(defaults === undefined ? {} : { fields: defaults }) }]
-        const plan = confirmPlan(deps, authorized.session, { environment, entries, injectedTools: [] })
-        service.settle(sessionId, authorized.offerId)
-        return { status: 'confirmed', plan }
-      }
-      if (view.plugin === null) throw new RouteError(400, 'PLUGIN_UNKNOWN', '这次调用没有可归属的插件，请点「去设置」。')
-      const hint = normalizeHint(authorized.hint)
-      const entry = {
-        plugin: view.plugin,
-        ...(hint === undefined ? {} : { hint }),
-        ...(authorized.fields === undefined ? {} : { fields: authorized.fields }),
-      }
-      const plan = confirmPlan(deps, authorized.session, { environment, entries: [entry], injectedTools: [] })
-      service.settle(sessionId, authorized.offerId)
-      return { status: 'confirmed', plan }
-    },
   })
 
   registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null; since: number | null }>(ctx, {
@@ -555,37 +417,7 @@ export function registerWorksetRoutes(ctx: unknown, deps: RouteDeps): void {
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
       return { sessionId, session: sessionById(deps.sessions, sessionId), input }
     },
-    handle: ({ authorized }): { plan: WorksetPlanData } => {
-      const plan = confirmPlan(deps, authorized.session, authorized.input)
-      // 用户在预设页保存方案时，若这次保存是在回应挂起的环境确认，立刻放行该调用。
-      deps.envOffer?.settle(authorized.sessionId)
-      return { plan }
-    },
-  })
-
-  registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session; turn: number | null }>(ctx, {
-    path: '/plugins/workset/report',
-    methods: ['GET'],
-    auth: 'required',
-    validate: (body): body is Record<string, unknown> => isObject(body),
-    authorize: ({ url }) => {
-      const session = sessionById(deps.sessions, url.searchParams.get('sessionId'))
-      const raw = url.searchParams.get('turn')
-      const turn = raw === null || raw.trim() === '' ? null : Number(raw)
-      if (turn !== null && (!Number.isInteger(turn) || turn < 0)) {
-        throw new RouteError(400, 'invalid-turn', 'turn 必须是非负整数轮次号。')
-      }
-      return { session, turn }
-    },
-    handle: ({ authorized }): { report: WorksetReport } => {
-      const report = buildWorksetReport(
-        authorized.session,
-        deps.entries,
-        authorized.turn === null ? {} : { turn: authorized.turn },
-      )
-      if (report === undefined) throw new RouteError(404, 'round-not-found', '还没有可导出的执行记录。')
-      return { report }
-    },
+    handle: ({ authorized }): { plan: WorksetPlanData } => ({ plan: confirmPlan(deps, authorized.session, authorized.input) }),
   })
 
   registerAuthorizedJsonRoute<Record<string, unknown>, { session: Session }>(ctx, {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fitPxPerMs, pluginTotals, hiddenPluginsOf, filterSteps, hidesAllCalls, hiddenChoiceOf, rememberHiddenChoice, planCoverageOf } from '../src/client/record-page.ts'
+import { fitPxPerMs, pluginTotals, hiddenPluginsOf, filterSteps, hidesAllCalls, hiddenChoiceOf, rememberHiddenChoice, usedPluginsOf } from '../src/client/record-page.ts'
 
 const ref = (plugin, displayName, group = 'code') => ({ plugin, displayName, group, icon: 'plugin-tool-search' })
 const resolve = tool => tool.startsWith('database') ? ref('dsh-database', '数据库', 'data') : ref('dsh-remote-exec', '远程执行')
@@ -104,7 +104,7 @@ test('hidden choice is remembered per session across remounts', () => {
   assert.equal(hiddenChoiceOf('session-a'), 'hide')
 })
 
-test('plan coverage marks planned plugins used or unused and counts off-plan calls', () => {
+test('used plugins count calls across the whole round, sorted by call count', () => {
   const source = [
     step(1, [
       { seq: 1, tool: 'database_query', status: 'success' },
@@ -112,52 +112,25 @@ test('plan coverage marks planned plugins used or unused and counts off-plan cal
       { seq: 3, tool: 'database_query', status: 'success' },
     ]),
   ]
-  const plan = {
-    revision: 1,
-    environment: { id: 'local' },
-    injectedTools: ['database_query', 'remote_exec', 'odd_tool'],
-    entries: [{ plugin: 'dsh-database' }, { plugin: 'dsh-remote-exec' }, { plugin: 'dsh-odd' }],
-  }
-  const coverage = planCoverageOf(source, plan, resolve)
-  assert.deepEqual(coverage.planned, [
-    { plugin: 'dsh-database', label: '数据库', calls: 2, used: true },
-    { plugin: 'dsh-remote-exec', label: '远程执行', calls: 1, used: true },
-    { plugin: 'dsh-odd', label: 'dsh-odd', calls: 0, used: false },
+  assert.deepEqual(usedPluginsOf(source, resolve), [
+    { plugin: 'dsh-database', label: '数据库', calls: 2 },
+    { plugin: 'dsh-remote-exec', label: '远程执行', calls: 1 },
   ])
-  assert.equal(coverage.usedCount, 2)
-  assert.equal(coverage.plannedCount, 3)
-  assert.deepEqual(coverage.offPlan, [])
 })
 
-test('plan coverage lists off-plan sources and ignores calls of unused plan entries', () => {
+test('used plugins keep unknown sources and fall back to labelOf', () => {
   const source = [
     step(1, [{ seq: 1, tool: 'database_query', status: 'success' }]),
     step(2, [{ seq: 2, tool: 'mystery_tool', status: 'success' }]),
   ]
-  const plan = {
-    revision: 2,
-    environment: { id: 'local' },
-    injectedTools: ['database_query', 'remote_exec'],
-    entries: [{ plugin: 'dsh-database' }, { plugin: 'dsh-remote-exec' }],
-  }
   const mixedResolve = tool => tool.startsWith('database')
     ? ref('dsh-database', '数据库', 'data')
     : tool === 'mystery_tool'
       ? { plugin: 'auto:mystery', displayName: 'mystery', group: 'tool', icon: 'plugin-tool-search' }
       : ref('dsh-remote-exec', '远程执行')
-  const coverage = planCoverageOf(source, plan, mixedResolve, plugin => plugin === 'dsh-remote-exec' ? '远程执行' : undefined)
-  assert.equal(coverage.usedCount, 1)
-  assert.equal(coverage.plannedCount, 2)
-  assert.deepEqual(coverage.planned[1], { plugin: 'dsh-remote-exec', label: '远程执行', calls: 0, used: false })
-  assert.deepEqual(coverage.offPlan.map(item => [item.plugin, item.label, item.calls]), [
-    ['auto:mystery', 'mystery', 1],
+  assert.deepEqual(usedPluginsOf(source, mixedResolve, plugin => plugin === 'dsh-remote-exec' ? '远程执行' : undefined), [
+    { plugin: 'dsh-database', label: '数据库', calls: 1 },
+    { plugin: 'auto:mystery', label: 'mystery', calls: 1 },
   ])
-})
-
-test('plan coverage is empty without a plan or with an empty plan', () => {
-  const source = [step(1, [{ seq: 1, tool: 'database_query', status: 'success' }])]
-  const empty = { planned: [], offPlan: [], usedCount: 0, plannedCount: 0 }
-  assert.deepEqual(planCoverageOf(source, null, resolve), empty)
-  assert.deepEqual(planCoverageOf(source, { revision: 1, environment: { id: 'local' }, injectedTools: [], entries: [] }, resolve), empty)
 })
 

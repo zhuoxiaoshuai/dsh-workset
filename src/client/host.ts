@@ -54,7 +54,7 @@ export function WorksetRoot(props: { readonly children?: ReactNode; readonly ove
 
 /**
  * 只提供 `--ws-*` 主题变量与样式表，不强制铺满页面：
- * 用于挂在宿主对话区里的内联卡片（环境确认条、环境芯片弹层），可随宿主深浅色切换。
+ * 用于挂在宿主对话区里的内联卡片（空白新会话入口的环境芯片弹层），可随宿主深浅色切换。
  */
 export function WorksetTheme(props: { readonly children?: ReactNode; readonly style?: CSSProperties; readonly rootRef?: Ref<HTMLDivElement> }): ReactElement {
   const [dark, setDark] = useState<boolean>(() => isHostDark())

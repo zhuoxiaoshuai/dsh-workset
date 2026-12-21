@@ -1,7 +1,7 @@
 /**
  * 方案的唯一事实来源是会话日志里的 `plugin:workset/plan` 记录；`plugin:workset/retire` 记录归档动作。
  *
- * 按会话读取追加日志并缓存生效方案。归档按 seq 判定：最后一条归档记录晚于最后一条方案记录时，
+ * 按会话读取追加日志并缓存单一事件时间线（方案与归档按 seq 交错）：最后一条事件是归档时，
  * 当前没有生效方案（历史方案记录与修订号保留，重新确认继续递增）。历史记录仍随会话持久化，
  * 重启后按原有版本选择规则重建。
  */
@@ -9,7 +9,13 @@ import { SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh
 import { PLAN_RECORD_TYPE, RETIRE_RECORD_TYPE, appendPlanRecord, appendRetireRecord, readPluginRecord } from './plugin-record.ts'
 import { parsePlanData, parseRetireData, type WorksetPlanData, type WorksetRetireData } from './types.ts'
 
-interface PlanRecord {
+/** 时间线上的一条事件：`plan` 有值是方案记录，缺省是归档记录。 */
+interface TimelineEvent {
+  readonly seq: number
+  readonly plan?: WorksetPlanData
+}
+
+export interface PlanRecord {
   readonly plan: WorksetPlanData
   readonly seq: number
 }
@@ -17,9 +23,9 @@ interface PlanRecord {
 interface PlanIndex {
   /** Exclusive end of the log prefix already visited. */
   next: number
-  readonly timeline: PlanRecord[]
-  /** 归档记录的事件序号，升序；payload 不合法的归档记录不记。 */
-  readonly retires: number[]
+  readonly timeline: TimelineEvent[]
+  /** 日志里出现过的最大修订号（不受归档影响，供下一次确认续号）。 */
+  maxRevision: number
 }
 
 const indexes = new WeakMap<Session, PlanIndex>()
@@ -30,7 +36,7 @@ function indexFor(session: Session): PlanIndex {
   const previous = tracked ? indexes.get(session) : undefined
   const index: PlanIndex = previous !== undefined && previous.next <= end
     ? previous
-    : { next: 0, timeline: [], retires: [] }
+    : { next: 0, timeline: [], maxRevision: 0 }
   if (tracked && index.next === end) return index
 
   const from = SessionLogOffset(index.next)
@@ -39,16 +45,14 @@ function indexFor(session: Session): PlanIndex {
     const record = readPluginRecord(event)
     if (record === undefined) continue
     if (record.type === RETIRE_RECORD_TYPE) {
-      if (parseRetireData(record.data) !== undefined) index.retires.push(event.seq)
+      if (parseRetireData(record.data) !== undefined) index.timeline.push({ seq: event.seq })
       continue
     }
     if (record.type !== PLAN_RECORD_TYPE) continue
     const plan = parsePlanData(record.data)
-    if (plan === undefined) continue
-    const current = index.timeline.at(-1)
-    if (current === undefined || plan.revision >= current.plan.revision) {
-      index.timeline.push({ plan, seq: event.seq })
-    }
+    if (plan === undefined || plan.revision < index.maxRevision) continue
+    index.maxRevision = plan.revision
+    index.timeline.push({ seq: event.seq, plan })
   }
   if (tracked) {
     index.next = end
@@ -57,21 +61,8 @@ function indexFor(session: Session): PlanIndex {
   return index
 }
 
-/** 升序 seq 列表中最后一个 ≤ seq 的项。 */
-function lastSeqAtOrBefore(seqs: readonly number[], seq: number): number | undefined {
-  let lo = 0
-  let hi = seqs.length
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1
-    if (seqs[mid]! <= seq) lo = mid + 1
-    else hi = mid
-  }
-  return seqs[lo - 1]
-}
-
-/** Get the most recent effective plan at or before the call's sequence (undefined once archived). */
-export function planAt(session: Session, seq: number): PlanRecord | undefined {
-  const { timeline, retires } = indexFor(session)
+/** 时间线上最后一条 ≤ seq 的事件。 */
+function eventAt(timeline: readonly TimelineEvent[], seq: number): TimelineEvent | undefined {
   let lo = 0
   let hi = timeline.length
   while (lo < hi) {
@@ -79,25 +70,23 @@ export function planAt(session: Session, seq: number): PlanRecord | undefined {
     if (timeline[mid]!.seq <= seq) lo = mid + 1
     else hi = mid
   }
-  const record = timeline[lo - 1]
-  if (record === undefined) return undefined
-  const retiredSeq = lastSeqAtOrBefore(retires, seq)
-  if (retiredSeq !== undefined && retiredSeq > record.seq) return undefined
-  return record
+  return timeline[lo - 1]
+}
+
+/** Get the most recent effective plan at or before the call's sequence (undefined once archived). */
+export function planAt(session: Session, seq: number): PlanRecord | undefined {
+  const event = eventAt(indexFor(session).timeline, seq)
+  if (event?.plan === undefined) return undefined
+  return { plan: event.plan, seq: event.seq }
 }
 
 export function latestPlan(session: Session): WorksetPlanData | undefined {
-  const index = indexFor(session)
-  const record = index.timeline.at(-1)
-  if (record === undefined) return undefined
-  const retiredSeq = index.retires.at(-1)
-  if (retiredSeq !== undefined && retiredSeq > record.seq) return undefined
-  return record.plan
+  return indexFor(session).timeline.at(-1)?.plan
 }
 
 /** 日志里出现过的最大修订号（不受归档影响，供下一次确认续号）。 */
 export function latestRevision(session: Session): number {
-  return indexFor(session).timeline.at(-1)?.plan.revision ?? 0
+  return indexFor(session).maxRevision
 }
 
 export interface RetireResult {

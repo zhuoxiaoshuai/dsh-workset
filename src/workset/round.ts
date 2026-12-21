@@ -16,10 +16,10 @@ export type { ToolDeclaration, ToolParam, ToolDeclarationSource } from './declar
 export { declarationFrom } from './declaration.ts'
 
 /**
- * 被工作集/审批拦下的错误码。`APPROVAL_DENIED` 是旧日志兼容；alpha.2 的真实码是
+ * 被拦下的错误码。`APPROVAL_DENIED` 是旧日志兼容；alpha.2 的真实码是
  * APPROVAL_REJECTED / APPROVAL_CANCELLED / APPROVAL_UNAVAILABLE。
- * `INSTANCE_MISMATCH` / `INSTANCE_UNKNOWN` 同样只用于读旧日志（目标/实例概念已删除，
- * 核对层不再产生这两个码），保留是为了让历史会话里的方块仍能识别成 guard 拦截。
+ * 工作集只做建议，不再产生 guard 拦截码；ENV_MISMATCH / PLAN_SCOPE / PARAM_MISMATCH /
+ * PARAM_MISSING / INSTANCE_* 保留只为读旧日志时仍能把方块识别成历史 guard 拦截。
  */
 export const BLOCK_CODES = [
   'ENV_MISMATCH',

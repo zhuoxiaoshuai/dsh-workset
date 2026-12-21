@@ -9,11 +9,10 @@ import { createElement as h, useEffect, useMemo, useRef, useState, type CSSPrope
 import type { PluginPageContext } from 'dsh-plugin-kit/client'
 import { worksetDestination } from '../action-card.ts'
 import type { WorksetView } from './view-tabs.ts'
-import { returnToConversation } from './workset-view.ts'
 import { notifyWorksetPlanChanged } from './plan-sync.ts'
 import { getJson, HostRequestError, WorksetRoot } from './host.ts'
 import { groupCatalogByCategory, toCatalogEntry, type HostEntry } from './catalog.ts'
-import { Button, EmptyState, Select, Skeleton, Text } from './ui/controls.ts'
+import { Button, EmptyState, Skeleton, Text } from './ui/controls.ts'
 import { METRICS } from './ui/metrics.ts'
 import { HINT_LIMIT, type WorksetEnvironment, type WorksetPlanFieldValue } from '../workset/types.ts'
 import { validateFieldValues } from '../workset/entries.ts'
@@ -84,19 +83,8 @@ interface DraftEntry {
   readonly recordVisible: boolean
 }
 
-/** 环境接口不可用时的本机兜底；正常路径以 `GET /plugins/workset/environments` 为准。 */
+/** 执行环境固定为本机：「工作集」只做建议，不感知外部环境注册表。 */
 const FALLBACK_ENV: WorksetEnvironment = { id: 'local', displayName: '本机' }
-
-interface EnvironmentsPayload {
-  readonly current?: WorksetEnvironment
-  readonly options?: readonly WorksetEnvironment[]
-}
-
-function navigationParam(navigation: PluginPageContext['navigation'], key: string): unknown {
-  const params = navigation?.params
-  if (typeof params !== 'object' || params === null) return undefined
-  return (params as Record<string, unknown>)[key]
-}
 
 function environmentName(environment: WorksetEnvironment): string {
   return environment.displayName ?? environment.id
@@ -363,8 +351,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const [error, setError] = useState<string | null>(null)
   const [entries, setEntries] = useState<readonly CatalogEntry[]>([])
   const [record, setRecord] = useState<PlanPayload['plan']>(null)
-  const [environment, setEnvironment] = useState<WorksetEnvironment>(FALLBACK_ENV)
-  const [envOptions, setEnvOptions] = useState<readonly WorksetEnvironment[]>([FALLBACK_ENV])
+  const environment = FALLBACK_ENV
   const [draft, setDraft] = useState<DraftEntry[]>([])
   // 画布选中（可编辑）与目录预览（只读）是两条独立状态，互不复用语义
   const [selected, setSelected] = useState<string | null>(null)
@@ -427,48 +414,14 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     let alive = true
     void (async () => {
       try {
-        const [payload, envPayload] = await Promise.all([
-          getJson<PlanPayload>(`/plugins/workset/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal),
-          getJson<EnvironmentsPayload>(`/plugins/workset/environments?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
-            .catch(() => null),
-        ])
+        const payload = await getJson<PlanPayload>(`/plugins/workset/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
         if (!alive) return
-        const currentEnv = envPayload?.current ?? payload.plan?.environment ?? FALLBACK_ENV
-        const offered = envPayload?.options ?? []
-        const options: WorksetEnvironment[] = []
-        const seen = new Set<string>()
-        for (const item of [currentEnv, ...offered]) {
-          if (seen.has(item.id)) continue
-          seen.add(item.id)
-          options.push(item)
-        }
-        setEnvironment(currentEnv)
-        setEnvOptions(options)
         setEntries(payload.entries.map(toCatalogEntry))
         setRecord(payload.plan)
         const known = new Set(payload.entries.map(entry => entry.plugin))
         const restored = draftFromPlan(payload.plan)
         const kept = restored.filter(entry => known.has(entry.plugin))
-        let nextDraft = kept
-        const focusRaw = navigationParam(props.navigation, 'focusPlugin')
-        const focusPlugin = typeof focusRaw === 'string' ? focusRaw : undefined
-        if (focusPlugin !== undefined && known.has(focusPlugin)) {
-          if (!kept.some(entry => entry.plugin === focusPlugin)) {
-            const catalog = payload.entries.find(entry => entry.plugin === focusPlugin)
-            if (catalog !== undefined) {
-              const converted = toCatalogEntry(catalog)
-              nextDraft = [...kept, {
-                plugin: focusPlugin,
-                hint: '',
-                fields: defaultFields(converted.fields),
-                recordVisible: true,
-              }]
-            }
-          }
-          setSelected(focusPlugin)
-          setPreview(null)
-        }
-        setDraft(nextDraft)
+        setDraft(kept)
         if (kept.length < restored.length) {
           setNotice(`有 ${restored.length - kept.length} 个插件已不在目录，已从草稿移除`)
         }
@@ -577,11 +530,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     setPreview(null)
   }
 
-  const fromOffer = (() => {
-    const raw = navigationParam(props.navigation, 'fromOffer')
-    return raw === true || raw === 'true'
-  })()
-
   const submit = async (): Promise<void> => {
     if (draft.length === 0 || saving) return
     for (const item of draft) {
@@ -613,8 +561,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
             ...(Object.keys(item.fields).length === 0 ? {} : { fields: item.fields }),
             ...(item.recordVisible ? {} : { recordVisible: false }),
           })),
-          injectedTools: [],
-          scope: 'strict'
+          injectedTools: []
         })
       })
       if (!response.ok) {
@@ -646,12 +593,6 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
         if (props.onClose !== undefined) {
           // 空白新会话的就地浮层：保存成功后关闭浮层回到对话。
           props.onClose()
-        } else if (fromOffer) {
-          // 从环境确认条跳来设置：保存后切回对话，等待中的工具调用已由 confirm 路由放行。
-          if (!returnToConversation()) {
-            setNotice('已确认 · 点顶部「对话」继续')
-            setNoticeRole('status')
-          }
         } else {
           props.onViewChange?.('record')
         }
@@ -662,7 +603,7 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
   const retire = async (): Promise<void> => {
     if (saving || record === null) return
     if (typeof window !== 'undefined'
-      && !window.confirm('归档后本会话的方案约束立即停止，提示词段与核对不再生效；插件与参数会保留为草稿，可随时重新确认。继续？')) return
+      && !window.confirm('归档后本会话的方案提示将停用；插件与参数会保留为草稿，可随时重新确认。继续？')) return
     setSaving(true)
     setNotice(null)
     try {
@@ -825,51 +766,34 @@ export function Page(props: WorksetPlanPageProps): ReturnType<typeof h> {
     }
   }
 
-  // 第一行右侧：方案级操作（模板）→ 分隔 → 执行环境。
-  // 只有一个环境时给只读胶囊而不是禁用下拉：禁用控件看起来像「必填项没填」。
-  const envReadonly = envOptions.length <= 1
+  // 第一行右侧：方案级操作（模板）→ 分隔 → 执行环境（固定本机，只读胶囊）。
   const envControl = mobile
     ? null
     : h(
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: 8, flex: 'none' } },
         h(Text, { size: 12, tone: 'secondary' }, '环境'),
-        envReadonly
-          ? h(
-              'span',
-              {
-                'aria-label': '执行环境',
-                title: '当前会话只有本机环境；AI 首次用到外部环境时会在工作集入口里出现可选环境',
-                style: {
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  height: 28,
-                  padding: '0 10px',
-                  boxSizing: 'border-box',
-                  borderRadius: 'var(--ws-radius-md, 8px)',
-                  border: `0.5px solid ${token.border}`,
-                  background: token.surfaceInset,
-                  color: token.textSecondary,
-                  fontSize: 12,
-                  whiteSpace: 'nowrap'
-                }
-              },
-              `${environmentName(environment)}（默认）`
-            )
-          : h('span', { style: { width: 160 }, title: '切换本次确认使用的执行环境' },
-              h(Select, {
-                label: '执行环境',
-                placeholder: '选择环境',
-                value: environment.id,
-                width: '100%',
-                disabled: saving,
-                options: envOptions.map(item => ({ value: item.id, label: environmentName(item) })),
-                onChange: (next: string) => {
-                  const found = envOptions.find(item => item.id === next)
-                  if (found !== undefined) setEnvironment(found)
-                }
-              })
-            )
+        h(
+          'span',
+          {
+            'aria-label': '执行环境',
+            title: '工作集只做建议，执行环境固定为本机',
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              height: 28,
+              padding: '0 10px',
+              boxSizing: 'border-box',
+              borderRadius: 'var(--ws-radius-md, 8px)',
+              border: `0.5px solid ${token.border}`,
+              background: token.surfaceInset,
+              color: token.textSecondary,
+              fontSize: 12,
+              whiteSpace: 'nowrap'
+            }
+          },
+          `${environmentName(environment)}（默认）`
+        )
       )
 
   const headerActions = h(

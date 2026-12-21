@@ -5,9 +5,7 @@ import { pluginVersion } from 'dsh-plugin-kit/host'
 import { PLUGIN_ID } from './identity.ts'
 import { registerWorksetCards } from './workset/action-cards.ts'
 import { WorksetEntries } from './workset/entries.ts'
-import { EnvOfferService, EnvPolicyStore } from './workset/env-offer.ts'
 import { scopedToolNames } from './workset/discover.ts'
-import { createWorksetGuard } from './workset/guard.ts'
 import { PlanStore } from './workset/plan-store.ts'
 import { createWorksetPlansService } from './workset/plans-service.ts'
 import { createGuideSection, createPromptSection } from './workset/prompt.ts'
@@ -34,32 +32,17 @@ function visibleToolNames(ctx: Context): readonly string[] {
 }
 
 /**
- * 工作集的宿主侧：方案记录（事实来源）、系统提示词段、一致性 guard、页面读写路由，
- * 外加一条给选项提供方用的登记接缝。页面侧只读这些接口，不改工具定义。
+ * 工作集的宿主侧：方案记录（事实来源）、系统提示词段、页面读写路由，
+ * 外加一条给选项提供方用的登记接缝。工作集只提供建议，不拦截、不挂起工具调用。
  */
 export function apply(ctx: Context): void {
   const entries = new WorksetEntries()
   const store = new PlanStore(id => ctx.sessions.get(id))
   const templates = new TemplateStore()
-  const envPolicy = new EnvPolicyStore(id => ctx.sessions.get(id))
-  const envOffer = new EnvOfferService({
-    planOf: id => store.read(id),
-    entries,
-    sessionOf: id => ctx.sessions.get(id as SessionId),
-    policy: envPolicy,
-  })
 
   ctx.provide('worksetEntries', entries)
   ctx.provide('worksetPlans', createWorksetPlansService(store))
   registerWorksetCards(ctx)
-
-  ctx.effect(() => ctx.tools.guard(createWorksetGuard({
-    planOf: sessionId => store.read(sessionId),
-    entries,
-  })), PLUGIN_ID + ': guard')
-
-  // 首次需要外部环境时在 pre-execute 挂起，等用户确认后再 next() 交还其余策略与审批。
-  ctx.effect(() => ctx.on('tools/pre-execute', (execution, next) => envOffer.handlePreExecute(execution, next)), PLUGIN_ID + ': env-offer')
 
   ctx.effect(() => ctx.systemPrompt.section(createGuideSection()), PLUGIN_ID + ': guide')
 
@@ -76,8 +59,6 @@ export function apply(ctx: Context): void {
     entries,
     sessions: ctx.sessions,
     templates,
-    envOffer,
-    envPolicy,
     declarationOf: toolName => {
       const definition = ctx.tools.get(toolName) as { description?: unknown; parameters?: unknown } | undefined
       return declarationFrom(definition)

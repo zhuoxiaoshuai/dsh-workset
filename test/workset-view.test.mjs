@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { requestWorksetOpen, returnToConversation, worksetNavigationFor, WORKSET_LABEL, WorksetView } from '../src/client/workset-view.ts'
+import { requestWorksetOpen, worksetNavigationFor, WORKSET_LABEL, WorksetView } from '../src/client/workset-view.ts'
 import { WorksetBlankEntry } from '../src/client/ui/workset-blank-entry.ts'
 
 test('requestWorksetOpen records destination and clicks the workset tab', () => {
@@ -89,30 +89,4 @@ test('WorksetBlankEntry renders a compact hero entry only with a session', () =>
   assert.match(html, /aria-label="打开工作集预设"/)
   assert.equal(html.includes('role="dialog"'), false)
   assert.equal(renderToStaticMarkup(h(WorksetBlankEntry, {})), '')
-})
-
-test('requestWorksetOpen carries focusPlugin and fromOffer, and returnToConversation clicks the 对话 tab', () => {
-  const clicked = []
-  const buttons = [
-    { textContent: '对话', click() { clicked.push('对话') } },
-    { textContent: WORKSET_LABEL, click() { clicked.push(WORKSET_LABEL) } },
-  ]
-  const previous = globalThis.document
-  globalThis.document = {
-    querySelector(selector) {
-      return selector === '[data-conversation-tabs]' ? { querySelectorAll: () => buttons } : null
-    }
-  }
-  try {
-    assert.equal(requestWorksetOpen('sess-view-4', 'confirm', { focusPlugin: 'dsh-db', fromOffer: true }), true)
-    assert.deepEqual(worksetNavigationFor('sess-view-4'), {
-      params: { destination: 'confirm', focusPlugin: 'dsh-db', fromOffer: true },
-      revision: 1,
-    })
-    assert.equal(returnToConversation(), true)
-    assert.deepEqual(clicked, [WORKSET_LABEL, '对话'])
-  } finally {
-    if (previous === undefined) delete globalThis.document
-    else globalThis.document = previous
-  }
 })

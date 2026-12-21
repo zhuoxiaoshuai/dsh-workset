@@ -1009,44 +1009,40 @@ test('入口收口：空态按钮切到预设页签', () => {
   assert.equal('onViewChange' in RecordPage(recordCtx()).props, false)
 })
 
-test('record coverage bar shows plan coverage, off-plan calls and export actions', () => {
+test('record action bar shows used plugins and template action only', () => {
   const noop = () => {}
-  const coverage = {
-    planned: [
-      { plugin: 'dsh-database', label: '数据库', calls: 2, used: true },
-      { plugin: 'dsh-remote-exec', label: '远端执行', calls: 0, used: false },
-    ],
-    offPlan: [{ plugin: 'auto:other', label: 'other', calls: 3 }],
-    usedCount: 1,
-    plannedCount: 2,
-  }
   const base = {
-    coverage,
+    used: [
+      { plugin: 'dsh-database', label: '数据库', calls: 2 },
+      { plugin: 'auto:other', label: 'other', calls: 1 },
+    ],
     hasPlan: true,
     notice: null,
     busy: null,
     canSaveTemplate: true,
-    onExportMarkdown: noop,
-    onExportJson: noop,
     onSaveTemplate: noop,
   }
   const html = render(h(CoverageBar, base))
-  assert.match(html, /方案覆盖 1\/2 · 未调用：远端执行 · 方案外 1 个来源 \/ 3 次/)
-  assert.match(html, /导出 Markdown/)
-  assert.match(html, /导出 JSON/)
+  assert.match(html, /本轮用到：数据库 2 次、other 1 次/)
+  assert.equal(html.includes('导出'), false)
+  assert.equal(html.includes('未调用'), false)
+  assert.equal(html.includes('方案外'), false)
   assert.match(html, /存为模板/)
 
   const noPlan = render(h(CoverageBar, { ...base, hasPlan: false, canSaveTemplate: false }))
   assert.match(noPlan, /未确认方案/)
   assert.equal(noPlan.includes('存为模板'), false)
 
-  const notice = render(h(CoverageBar, { ...base, notice: { text: '导出失败：没有这一轮', role: 'alert' } }))
+  const noCalls = render(h(CoverageBar, { ...base, used: [] }))
+  assert.match(noCalls, /本轮尚未调用工具/)
+
+  const notice = render(h(CoverageBar, { ...base, notice: { text: '存为模板失败：名字重复', role: 'alert' } }))
   assert.match(notice, /role="alert"/)
-  assert.match(notice, /导出失败：没有这一轮/)
-  assert.equal(notice.includes('未调用：远端执行'), false)
+  assert.match(notice, /存为模板失败：名字重复/)
+  assert.equal(notice.includes('本轮用到'), false)
   assert.equal(/color:var\(--ws-state-error\)/.test(notice), false)
 
-  const busy = render(h(CoverageBar, { ...base, busy: 'export' }))
+  const busy = render(h(CoverageBar, { ...base, busy: 'template' }))
   assert.match(busy, /disabled=""/)
-  assert.match(busy, /导出中…/)
+  assert.match(busy, /保存中…/)
 })

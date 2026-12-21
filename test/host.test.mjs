@@ -2,8 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { byScope, scopedToolNames, discoverGroups, mergeCatalog } from '../src/workset/discover.ts'
-import { WorksetEntries, buildFieldArgs, resolveFieldOptions, validateFieldValues } from '../src/workset/entries.ts'
-import { createWorksetGuard } from '../src/workset/guard.ts'
+import { WorksetEntries, resolveFieldOptions, validateFieldValues } from '../src/workset/entries.ts'
 import { PlanStore, latestPlan, planAt } from '../src/workset/plan-store.ts'
 import { createWorksetPlansService } from '../src/workset/plans-service.ts'
 import { createPromptSection, renderPlanPrompt } from '../src/workset/prompt.ts'
@@ -15,14 +14,6 @@ import { scopeHeaderTools, summarizeHeader } from '../src/workset/header.ts'
 import { isSamePlan, normalizeHint, parsePlanData } from '../src/workset/types.ts'
 
 const SESSION = 'session-1'
-
-/** 只实现 guard 读到的字段；宿主真实执行对象由 pipeline 构造。 */
-const execution = (name, args, environment) => ({
-  name,
-  arguments: args,
-  agent: { session: { id: SESSION } },
-  ...(environment === undefined ? {} : { environment: { id: environment } }),
-})
 
 const localPlan = (over = {}) => ({
   revision: 1,
@@ -59,21 +50,6 @@ test('decision hints are trimmed to the documented limit', () => {
   assert.equal(normalizeHint('x'.repeat(201)).length, 200)
 })
 
-test('environment guard denies a call that leaves the confirmed environment', () => {
-  const guard = createWorksetGuard({ planOf: () => localPlan(), entries: new WorksetEntries() })
-  assert.equal(guard(execution('database_query', {}, undefined)), undefined)
-  const denial = guard(execution('database_query', {}, 'client:remote'))
-  assert.equal(denial.info.code, 'ENV_MISMATCH')
-  assert.match(denial.reason, /本机/)
-})
-
-test('environment guard denies a remote plan executed locally', () => {
-  const guard = createWorksetGuard({ planOf: () => localPlan({ environment: { id: 'client:1044603:1', displayName: '测试环境' } }), entries: new WorksetEntries() })
-  const denial = guard(execution('database_query', {}, undefined))
-  assert.equal(denial.info.code, 'ENV_MISMATCH')
-  assert.match(denial.reason, /测试环境/)
-})
-
 test('catalog merge drops legacy target sources and keeps the rest of the declaration', () => {
   const entries = new WorksetEntries()
   entries.register({
@@ -98,7 +74,7 @@ test('declared business fields survive catalog merge and keep their option value
     category: 'database',
     tools: ['database_execute_sql', 'database_catalog'],
     fields: [
-      { key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema', tools: ['database_execute_sql'] },
+      { key: 'schema', label: '默认 Schema', type: 'text', tools: ['database_execute_sql'] },
       { key: 'limit', label: '行数上限', type: 'number', default: 200, min: 1, max: 10000 },
       { key: 'publish', label: '结果发布', type: 'select', default: 'workbench', options: ['workbench', { value: 'model', label: '仅模型' }] },
       { key: 'brief', label: '表结构摘要', type: 'switch', default: true },
@@ -364,34 +340,6 @@ test('groups are normalized, sorted, dirty groups skipped, and passed through th
   assert.equal(autoEntry.groups, undefined)
 })
 
-test('duplicate args are rejected and buildFieldArgs maps values by arg or key', () => {
-  const entries = new WorksetEntries()
-  assert.throws(() => entries.register({
-    plugin: 'p',
-    group: 'test',
-    tools: ['p_run'],
-    fields: [
-      { key: 'schema', label: 'Schema', type: 'text', arg: 'schema' },
-      { key: 'schema2', label: 'Schema2', type: 'text', arg: 'schema' },
-    ],
-  }), /workset field arg duplicated: schema/)
-
-  const fields = [
-    { key: 'schema', label: 'Schema', type: 'text', arg: 'schemaName' },
-    { key: 'limit', label: '上限', type: 'number' },
-    { key: 'brief', label: '摘要', type: 'switch' },
-    { key: 'tables', label: '表', type: 'tree-multi-select' },
-    { key: 'note', label: '备注', type: 'text' },
-  ]
-  const args = buildFieldArgs(fields, {
-    schema: 'public', limit: 200, brief: true, tables: ['orders'], note: '',
-  })
-  assert.deepEqual(args, { schemaName: 'public', limit: 200, brief: true, tables: ['orders'] })
-  // 空串 / 空数组不写；number / boolean / string[] 原样透传。
-  assert.deepEqual(buildFieldArgs(fields, { tables: [] }), {})
-})
-
-/** 批量选项路由的最小 mock：照现有 field-options 用例的 routes.get(path) + 假 req/res 写法。 */
 function batchRouteHarness(entries) {
   const routes = new Map()
   registerWorksetRoutes({
@@ -496,10 +444,10 @@ test('prompt renders tree-select as a single path and caps tree-multi-select at 
   assert.match(multiText, /数据表=库1\/表0、库1\/表1.*（已选 25 项，此处只列前 20 项）/)
 })
 
-test('plan prompt trims whole lines by priority: hints first, then non-arg fields, arg fields never cut', () => {
+test('plan prompt trims whole lines by priority: hints first, then field lines', () => {
   const fields = [
-    { key: 'limit', label: '行数上限', type: 'number', arg: 'limit' },
-    { key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema' },
+    { key: 'limit', label: '行数上限', type: 'number' },
+    { key: 'schema', label: '默认 Schema', type: 'text' },
     { key: 'note', label: '说明', type: 'text' },
   ]
   const totalBudget = 2400
@@ -516,7 +464,7 @@ test('plan prompt trims whole lines by priority: hints first, then non-arg field
   assert.match(text, /行数上限=200/)
   assert.match(text, /默认 Schema=order_sit/)
   assert.match(text, /另有 \d+ 项已确认内容未列出/)
-  assert.match(text, /PARAM_MISMATCH/)
+  assert.doesNotMatch(text, /PARAM_MISMATCH/)
   // 被丢弃的是整行（hint 先被丢），留下的长字段必须整值保留、不出现半句或省略号
   assert.equal(text.includes('只'.repeat(200)), false)
   assert.equal(text.includes('说'.repeat(1700)), true)
@@ -524,10 +472,10 @@ test('plan prompt trims whole lines by priority: hints first, then non-arg field
   assert.equal(text.includes('…'), false)
 })
 
-test('plan prompt keeps every arg field and reports the dropped line count when over budget', () => {
+test('plan prompt reports the dropped line count when over budget', () => {
   const fields = [
-    { key: 'schema', label: '默认 Schema', type: 'text', arg: 'schema' },
-    { key: 'limit', label: '行数上限', type: 'number', arg: 'limit' },
+    { key: 'schema', label: '默认 Schema', type: 'text' },
+    { key: 'limit', label: '行数上限', type: 'number' },
   ]
   const entries = Array.from({ length: 4 }, (_, index) => ({
     plugin: `p${index}`,
@@ -841,156 +789,7 @@ test('prompt tree paths include group labels by default and prefer plugin prompt
   assert.match(normalizedPrompt, /连接与库=sql\/Oracle（已选 1 项）/)
 })
 
-test('parameter guard rejects an arg that differs from the confirmed field', () => {
-  const entries = new WorksetEntries()
-  entries.register({
-    plugin: 'dsh-database',
-    group: '数据',
-    tools: ['database_execute_sql'],
-    fields: [{ key: 'limit', label: '行数上限', type: 'number', arg: 'limit', tools: ['database_execute_sql'] }],
-  })
-  const plan = localPlan({
-    injectedTools: ['database_execute_sql'],
-    entries: [{ plugin: 'dsh-database', fields: { limit: 200 } }],
-  })
-  const guard = createWorksetGuard({ planOf: () => plan, entries })
-  assert.equal(guard(execution('database_execute_sql', { limit: 200 })), undefined)
-  assert.equal(guard(execution('database_execute_sql', {})), undefined)
-  assert.equal(guard(execution('database_execute_sql', { limit: 100 })).info.code, 'PARAM_MISMATCH')
-})
-
-test('collection arg fields are checked by subset by default and exact when declared', () => {
-  const entries = new WorksetEntries()
-  entries.register({
-    plugin: 'dsh-database',
-    group: '数据',
-    tools: ['database_query'],
-    fields: [
-      { key: 'tables', label: '数据表', type: 'multi-select', arg: 'tables', options: ['orders', 'users', 'logs'] },
-      { key: 'schemas', label: 'Schema 集', type: 'multi-select', arg: 'schemas', options: ['public', 'audit'], argMatch: 'exact' },
-      { key: 'payload', label: '附加', type: 'json', arg: 'payload' },
-    ],
-  })
-  assert.equal(entries.fieldOf('dsh-database', 'tables').argMatch, undefined)
-  assert.equal(entries.fieldOf('dsh-database', 'schemas').argMatch, 'exact')
-  const checks = entries.argChecksOf('dsh-database')
-  assert.equal(checks.find(check => check.key === 'tables').match, 'subset')
-  assert.equal(checks.find(check => check.key === 'schemas').match, 'exact')
-  assert.equal(checks.some(check => check.key === 'payload'), false)
-  const plan = localPlan({
-    injectedTools: ['database_query'],
-    entries: [{ plugin: 'dsh-database', fields: { tables: ['orders', 'users'], schemas: ['public', 'audit'] } }],
-  })
-  const guard = createWorksetGuard({ planOf: () => plan, entries })
-  // subset：子集放行、空数组合法（非 required）、越界拒绝并点出越界项与字段名
-  assert.equal(guard(execution('database_query', { tables: ['orders'] })), undefined)
-  assert.equal(guard(execution('database_query', { tables: [] })), undefined)
-  const outOfRange = guard(execution('database_query', { tables: ['orders', 'logs'] }))
-  assert.equal(outOfRange.info.code, 'PARAM_MISMATCH')
-  assert.match(outOfRange.reason, /logs/)
-  assert.match(outOfRange.reason, /数据表/)
-  assert.equal(guard(execution('database_query', { tables: 'orders' })).info.code, 'PARAM_MISMATCH')
-  // exact：集合全等（顺序无关），缺项 / 多项拒绝
-  assert.equal(guard(execution('database_query', { schemas: ['audit', 'public'] })), undefined)
-  assert.equal(guard(execution('database_query', { schemas: ['public'] })).info.code, 'PARAM_MISMATCH')
-  assert.equal(guard(execution('database_query', { schemas: ['public', 'audit', 'extra'] })).info.code, 'PARAM_MISMATCH')
-  // json 字段声明了 arg 也不参与核对
-  assert.equal(guard(execution('database_query', { payload: '{"x":1}' })), undefined)
-
-  // 非数组字段写 subset 视为无效，回退 exact；拆分到独立插件避免与上面重复 arg 冲突
-  const scalarEntries = new WorksetEntries()
-  scalarEntries.register({
-    plugin: 'p', group: 'test', tools: ['p_run'],
-    fields: [{ key: 'schema', label: 'Schema', type: 'text', arg: 'schema', argMatch: 'subset' }],
-  })
-  assert.equal(scalarEntries.fieldOf('p', 'schema').argMatch, undefined)
-  assert.equal(scalarEntries.argChecksOf('p')[0].match, 'exact')
-})
-
-test('argRequired rejects calls that omit the confirmed argument', () => {
-  const entries = new WorksetEntries()
-  entries.register({
-    plugin: 'p', group: 'test', tools: ['p_run'],
-    fields: [
-      { key: 'format', label: '输出格式', type: 'select', arg: 'format', options: ['csv', 'json'], argRequired: true },
-      { key: 'tables', label: '数据表', type: 'multi-select', arg: 'tables', options: ['orders', 'users'], argRequired: true },
-      { key: 'note', label: '备注', type: 'text', arg: 'note' },
-      { key: 'doc', label: '文档', type: 'json', arg: 'doc', argRequired: true },
-    ],
-  })
-  assert.equal(entries.fieldOf('p', 'doc').argRequired, undefined)
-  const plan = localPlan({
-    injectedTools: ['p_run'],
-    entries: [{ plugin: 'p', fields: { format: 'csv', tables: ['orders'], note: 'x' } }],
-  })
-  const guard = createWorksetGuard({ planOf: () => plan, entries })
-  assert.equal(guard(execution('p_run', { format: 'csv', tables: ['orders'] })), undefined)
-  const missing = guard(execution('p_run', { tables: ['orders'] }))
-  assert.equal(missing.info.code, 'PARAM_MISSING')
-  assert.match(missing.reason, /format/)
-  assert.equal(guard(execution('p_run', { format: null, tables: ['orders'] })).info.code, 'PARAM_MISSING')
-  assert.equal(guard(execution('p_run', { format: 'csv', tables: [] })).info.code, 'PARAM_MISSING')
-  assert.equal(guard(execution('p_run', { format: 'csv', tables: 'orders' })).info.code, 'PARAM_MISMATCH')
-  // 方案没确认值的字段不拦
-  const partial = localPlan({ injectedTools: ['p_run'], entries: [{ plugin: 'p', fields: { note: 'x' } }] })
-  const relaxed = createWorksetGuard({ planOf: () => partial, entries })
-  assert.equal(relaxed(execution('p_run', {})), undefined)
-})
-
-test('strict plans reject registered plugins outside the confirmed entries', () => {
-  const entries = new WorksetEntries()
-  entries.register({ plugin: 'dsh-database', group: '数据', label: '数据库', tools: ['database_query'] })
-  entries.register({ plugin: 'dsh-api', group: '接口', label: '接口调试', tools: ['api_call'] })
-  const strict = localPlan({
-    scope: 'strict',
-    injectedTools: ['database_query'],
-    entries: [{ plugin: 'dsh-database' }],
-  })
-  const guard = createWorksetGuard({ planOf: () => strict, entries })
-  assert.equal(guard(execution('database_query', {})), undefined)
-  const denial = guard(execution('api_call', {}))
-  assert.equal(denial.info.code, 'PLAN_SCOPE')
-  assert.match(denial.reason, /接口调试/)
-  assert.match(denial.reason, /修订 1/)
-  // 未登记工具不归工作集管
-  assert.equal(guard(execution('todo_write', {})), undefined)
-  // open 方案（环境确认条的最小方案）不拦方案外插件
-  const open = createWorksetGuard({ planOf: () => localPlan({ entries: [{ plugin: 'dsh-database' }] }), entries })
-  assert.equal(open(execution('api_call', {})), undefined)
-  // strict 但 entries 为空（旧记录）不拦
-  const empty = createWorksetGuard({ planOf: () => localPlan({ scope: 'strict', entries: [] }), entries })
-  assert.equal(empty(execution('api_call', {})), undefined)
-})
-
-test('plan scope survives parsing and comparison while old records stay open', () => {
-  const parsed = parsePlanData({ revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [], scope: 'strict' })
-  assert.equal(parsed.scope, 'strict')
-  assert.equal(parsePlanData({ revision: 1, environment: { id: 'local' }, injectedTools: ['a'], entries: [], scope: 'other' }).scope, undefined)
-  const base = { environment: { id: 'local' }, entries: [], injectedTools: ['a'] }
-  assert.equal(isSamePlan(parsed, base), false)
-  assert.equal(isSamePlan(parsed, { ...base, scope: 'strict' }), true)
-  assert.equal(isSamePlan({ revision: 1, ...base }, base), true)
-
-  const entries = new WorksetEntries()
-  entries.register({ plugin: 'dsh-database', group: '数据', tools: ['database_query'] })
-  const written = []
-  const store = { read: () => undefined, nextRevision: () => 1, write: (_session, plan) => { written.push(plan) } }
-  const confirmed = confirmPlan({ store, entries }, { id: SESSION }, {
-    environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database' }],
-    injectedTools: [],
-    scope: 'strict',
-  })
-  assert.equal(confirmed.scope, 'strict')
-  const open = confirmPlan({ store, entries }, { id: SESSION }, {
-    environment: { id: 'local' },
-    entries: [{ plugin: 'dsh-database' }],
-    injectedTools: [],
-  })
-  assert.equal('scope' in open, false)
-})
-
-test('prompt section renders the confirmed scope and keeps away from empty plans', () => {
+test('prompt section renders the confirmed plan and keeps away from empty plans', () => {
   const text = renderPlanPrompt(localPlan({
     revision: 3,
     entries: [{ plugin: 'dsh-database', hint: '只在订单库查询' }],
@@ -1086,7 +885,7 @@ test('retire archives the effective plan and re-confirm continues revision numbe
   assert.equal(latestPlan({ id: SESSION, snapshotEvents: () => broken }).revision, 1)
 })
 
-test('retire makes the prompt section empty and the guard inactive', () => {
+test('retire makes the prompt section empty and worksetPlans.read undefined', () => {
   const events = [
     { seq: 0, type: 'plugin:workset/plan', ignorable: true, data: { revision: 1, environment: { id: 'local' }, injectedTools: ['database_query'], entries: [{ plugin: 'p', fields: { limit: 200 } }] } },
   ]
@@ -1102,15 +901,12 @@ test('retire makes the prompt section empty and the guard inactive', () => {
     },
   })
   const entries = new WorksetEntries()
-  entries.register({ plugin: 'p', group: 'test', tools: ['database_query'], fields: [{ key: 'limit', label: '上限', type: 'number', arg: 'limit' }] })
+  entries.register({ plugin: 'p', group: 'test', tools: ['database_query'], fields: [{ key: 'limit', label: '上限', type: 'number' }] })
   const planOf = id => (id === SESSION ? store.read(id) : undefined)
-  const guard = createWorksetGuard({ planOf, entries })
   const section = createPromptSection(planOf, plugin => entries.fieldsOf(plugin))
-  const mismatched = execution('database_query', { limit: 100 }, 'client:remote')
-  assert.equal(guard(mismatched).info.code, 'ENV_MISMATCH')
   assert.match(section.text({ session }), /修订 1/)
   store.retire(session)
-  assert.equal(guard(mismatched), undefined)
+  assert.equal(planOf(SESSION), undefined)
   assert.equal(section.text({ session }), '')
 })
 
@@ -1167,63 +963,6 @@ test('retire route archives the plan, is idempotent and validates the session', 
   const unknown = await call({ sessionId: 'other' })
   assert.equal(unknown.status, 404)
   assert.equal(unknown.body.error.code, 'session-not-found')
-})
-
-test('report route returns a report for the latest or a chosen turn and validates the query', async () => {
-  const events = [
-    { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } },
-    { type: 'step/start', seq: 2, time: 1000, data: { turn: 1, step: 1 } },
-    { type: 'tool/call', seq: 3, time: 1010, data: { turn: 1, step: 1, callId: 'a', name: 'database_query', arguments: '{"sql":"select 1"}' } },
-    { type: 'tool/result', seq: 4, time: 1050, data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'a', isError: false } } },
-    { type: 'step/end', seq: 5, time: 1060, data: { turn: 1, step: 1 } },
-    { type: 'turn/end', seq: 6, time: 1100, data: { turn: 1 } },
-  ]
-  const session = { id: SESSION, snapshotEvents: () => events }
-  const entries = new WorksetEntries()
-  entries.register({ plugin: 'db', group: '数据', label: '数据库', tools: ['database_query'] })
-  const routes = new Map()
-  registerWorksetRoutes({
-    connection: { admit: () => ({ peer: {} }) },
-    effect: setup => { setup(); return () => {} },
-    webServer: { register: route => { routes.set(route.path, route.handler); return () => {} } },
-  }, {
-    entries,
-    store: {},
-    sessions: { get: id => (id === SESSION ? session : undefined) },
-    templates: {},
-    declarationOf: () => undefined,
-    toolOf: () => undefined,
-    toolNames: () => [],
-  })
-  const call = async url => {
-    const req = Readable.from([])
-    req.method = 'GET'
-    req.url = url
-    const res = { destroyed: false, writableEnded: false, status: 0, body: '', writeHead(status) { this.status = status } }
-    let finish
-    const done = new Promise(resolve => { finish = resolve })
-    res.end = function (payload) { this.body = payload; this.writableEnded = true; finish() }
-    routes.get('/plugins/workset/report')(req, res)
-    await done
-    return { status: res.status, body: JSON.parse(res.body) }
-  }
-  const latest = await call(`/plugins/workset/report?sessionId=${SESSION}`)
-  assert.equal(latest.status, 200)
-  assert.equal(latest.body.report.data.turn, 1)
-  assert.match(latest.body.report.markdown, /# 工作集执行报告/)
-  assert.equal(latest.body.report.data.steps[0].calls[0].plugin, 'db')
-  const chosen = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=1`)
-  assert.equal(chosen.status, 200)
-  assert.equal(chosen.body.report.data.turn, 1)
-  const badTurn = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=-1`)
-  assert.equal(badTurn.status, 400)
-  assert.equal(badTurn.body.error.code, 'invalid-turn')
-  const missing = await call('/plugins/workset/report')
-  assert.equal(missing.status, 400)
-  assert.equal(missing.body.error.code, 'session-id-required')
-  const noRound = await call(`/plugins/workset/report?sessionId=${SESSION}&turn=9`)
-  assert.equal(noRound.status, 404)
-  assert.equal(noRound.body.error.code, 'round-not-found')
 })
 
 const ev = (type, data, seq, time) => ({ type, seq, time, data })
@@ -1705,18 +1444,6 @@ test('argsRaw stays within 4096 characters', () => {
   assert.equal(out.at(-1), '…')
   assert.equal(truncateArgs('{}', 4096), '{}')
   assert.equal(truncateArgs('x'.repeat(4096), 4096).length, 4096)
-})
-
-test('current host target takes precedence over the legacy execution field', () => {
-  const entries = new WorksetEntries()
-  const local = createWorksetGuard({ planOf: () => localPlan(), entries })
-  const remote = createWorksetGuard({ planOf: () => localPlan({ environment: { id: 'remote-a' } }), entries })
-  const execution = { name: 'db_query', agent: { session: { id: 'session-1' } }, arguments: {} }
-  const withPlan = guard => target => guard({ ...execution, name: localPlan().injectedTools[0], ...target })
-  assert.equal(withPlan(local)({ host: { id: 'remote-a' } })?.info.code, 'ENV_MISMATCH')
-  assert.equal(withPlan(remote)({ host: { id: 'remote-a' } }), undefined)
-  assert.equal(withPlan(remote)({ host: { id: 'remote-b' } })?.info.code, 'ENV_MISMATCH')
-  assert.equal(withPlan(local)({ host: undefined, environment: { id: 'legacy' } }), undefined)
 })
 
 test('historical plan index visits only appended log events and isolates reopened sessions', () => {

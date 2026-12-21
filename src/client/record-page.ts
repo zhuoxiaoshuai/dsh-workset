@@ -17,7 +17,6 @@ import type { RoundStepView, RoundView as HostRound, RoundCallView as HostCall }
 import type { WorksetCallDetail } from '../workset/call-detail.ts'
 import type { WorksetStepDetail } from '../workset/step-detail.ts'
 import { getJson, HostRequestError, postNoContent, WorksetRoot } from './host.ts'
-import { downloadText, fetchReport, reportFileName } from './report.ts'
 import { saveTemplate, templateNameFromPlan, templateSnapshotFromPlan } from './templates.ts'
 import { pluginResolver, toCatalogEntry, type HostEntry, type PluginRef } from './catalog.ts'
 import type { CatalogEntry } from './ui/plan-canvas.ts'
@@ -399,32 +398,21 @@ export function offPlanPluginsOf(present: readonly string[], preset: ReadonlySet
   return present.filter(plugin => !preset.has(plugin))
 }
 
-export interface PlanCoverageItem {
+export interface UsedPlugin {
   readonly plugin: string
   readonly label: string
   readonly calls: number
-  readonly used: boolean
-}
-
-export interface PlanCoverage {
-  readonly planned: readonly PlanCoverageItem[]
-  readonly offPlan: readonly { readonly plugin: string; readonly label: string; readonly calls: number }[]
-  readonly usedCount: number
-  readonly plannedCount: number
 }
 
 /**
- * 方案覆盖度：按**整轮未过滤**的调用统计「方案里的插件用没用上」与「方案外调用了哪些插件」。
- * 无方案（或方案没选插件）时不比对，全部为空（与 `presetPluginsOf` 的 null 口径一致）。
+ * 本轮用到的插件：按**整轮未过滤**的调用计数，调用多的在前（同数保持出现顺序）。
+ * 只陈述实际发生的事实，不拿方案当清单去核对「未调用 / 方案外」。
  */
-export function planCoverageOf(
+export function usedPluginsOf(
   rawSteps: readonly RoundStepView[],
-  plan: WorksetPlanData | null,
   resolve: (tool: string) => PluginRef,
   labelOf?: (plugin: string) => string | undefined,
-): PlanCoverage {
-  const empty: PlanCoverage = { planned: [], offPlan: [], usedCount: 0, plannedCount: 0 }
-  if (plan === null || plan.entries.length === 0) return empty
+): readonly UsedPlugin[] {
   const counts = new Map<string, number>()
   const labels = new Map<string, string>()
   for (const step of rawSteps) {
@@ -434,25 +422,13 @@ export function planCoverageOf(
       if (!labels.has(ref.plugin)) labels.set(ref.plugin, ref.displayName)
     }
   }
-  const labelFor = (plugin: string): string => {
-    const known = labels.get(plugin) ?? labelOf?.(plugin)
-    if (known !== undefined && known !== '') return known
-    return plugin.startsWith('auto:') ? plugin.slice('auto:'.length) : plugin
-  }
-  const plannedSet = new Set(plan.entries.map(entry => entry.plugin))
-  const planned: PlanCoverageItem[] = plan.entries.map(entry => {
-    const calls = counts.get(entry.plugin) ?? 0
-    return { plugin: entry.plugin, label: labelFor(entry.plugin), calls, used: calls > 0 }
-  })
-  const offPlan = [...counts.entries()]
-    .filter(([plugin]) => !plannedSet.has(plugin))
-    .map(([plugin, calls]) => ({ plugin, label: labelFor(plugin), calls }))
-  return {
-    planned,
-    offPlan,
-    usedCount: planned.filter(item => item.used).length,
-    plannedCount: planned.length,
-  }
+  return [...counts.entries()]
+    .map(([plugin, calls]) => {
+      const known = labels.get(plugin) ?? labelOf?.(plugin)
+      const label = known !== undefined && known !== '' ? known : plugin.startsWith('auto:') ? plugin.slice('auto:'.length) : plugin
+      return { plugin, label, calls }
+    })
+    .sort((a, b) => b.calls - a.calls)
 }
 
 /**
@@ -640,39 +616,34 @@ export interface CoverageNotice {
 }
 
 export interface CoverageBarProps {
-  readonly coverage: PlanCoverage
+  readonly used: readonly UsedPlugin[]
   readonly hasPlan: boolean
   readonly notice: CoverageNotice | null
-  readonly busy: 'export' | 'template' | null
+  readonly busy: 'template' | null
   readonly canSaveTemplate: boolean
-  readonly onExportMarkdown: () => void
-  readonly onExportJson: () => void
   readonly onSaveTemplate: () => void
 }
 
 /**
- * 方案覆盖条：左文案（方案覆盖 / 未调用 / 方案外），右操作（导出 Markdown / JSON、存为模板）。
- * 临时提示（导出成功 / 存模板成功 / 失败原因）临时顶替左文案，不另起一行挤压流程区。
+ * 记录操作条：左文案陈述「本轮用到哪些插件」，右操作只有「存为模板」。
+ * 临时提示（存模板成功 / 失败原因）临时顶替左文案，不另起一行挤压流程区。
  */
 export function CoverageBar(props: CoverageBarProps): ReturnType<typeof h> {
-  const c = props.coverage
-  const unused = c.planned.filter(item => !item.used).map(item => item.label)
-  const offCalls = c.offPlan.reduce((sum, item) => sum + item.calls, 0)
   let summary: string
   if (!props.hasPlan) {
     summary = '未确认方案'
+  } else if (props.used.length === 0) {
+    summary = '本轮尚未调用工具'
   } else {
-    const parts = [`方案覆盖 ${c.usedCount}/${c.plannedCount}`]
-    if (unused.length > 0) parts.push(`未调用：${unused.slice(0, 4).join('、')}${unused.length > 4 ? ` 等 ${unused.length} 个` : ''}`)
-    if (c.offPlan.length > 0) parts.push(`方案外 ${c.offPlan.length} 个来源 / ${offCalls} 次`)
-    summary = parts.join(' · ')
+    const shown = props.used.slice(0, 4).map(item => `${item.label} ${item.calls} 次`).join('、')
+    summary = `本轮用到：${shown}${props.used.length > 4 ? ` 等 ${props.used.length} 个` : ''}`
   }
   const busy = props.busy !== null
   return h(
     'div',
     {
       role: 'group',
-      'aria-label': '方案覆盖与导出',
+      'aria-label': '记录操作',
       style: {
         display: 'flex',
         alignItems: 'center',
@@ -697,18 +668,6 @@ export function CoverageBar(props: CoverageBarProps): ReturnType<typeof h> {
           }
         }, props.notice.text),
     h('span', { style: { flex: 1 } }),
-    h(Button, {
-      variant: 'text',
-      disabled: busy,
-      onClick: props.onExportMarkdown,
-      children: props.busy === 'export' ? '导出中…' : '导出 Markdown'
-    }),
-    h(Button, {
-      variant: 'text',
-      disabled: busy,
-      onClick: props.onExportJson,
-      children: props.busy === 'export' ? '导出中…' : '导出 JSON'
-    }),
     props.canSaveTemplate
       ? h(Button, {
           variant: 'text',
@@ -746,7 +705,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
   const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null)
   const [hiddenChoice, setHiddenChoice] = useState<HiddenChoice>(() => hiddenChoiceOf(sessionId) ?? 'auto')
   const [changes, setChanges] = useState<ChangesState | null>(null)
-  const [actionBusy, setActionBusy] = useState<'export' | 'template' | null>(null)
+  const [actionBusy, setActionBusy] = useState<'template' | null>(null)
   const [actionNotice, setActionNotice] = useState<CoverageNotice | null>(null)
 
   const flowRef = useRef<HTMLDivElement | null>(null)
@@ -992,10 +951,10 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
   const pluginAggregates = useMemo(() => pluginTotals(steps, resolve), [steps, resolve])
 
-  /** 方案覆盖度按整轮原始步骤算：不受「隐藏预设外来源」与「按插件筛选」影响。 */
-  const coverage = useMemo(
-    () => planCoverageOf(rawSteps, plan, resolve, plugin => catalog.find(item => item.plugin === plugin)?.displayName),
-    [rawSteps, plan, resolve, catalog]
+  /** 使用统计按整轮原始步骤算：不受「隐藏预设外来源」与「按插件筛选」影响。 */
+  const used = useMemo(
+    () => usedPluginsOf(rawSteps, resolve, plugin => catalog.find(item => item.plugin === plugin)?.displayName),
+    [rawSteps, resolve, catalog]
   )
 
   useEffect(() => {
@@ -1004,33 +963,14 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     return () => window.clearTimeout(timer)
   }, [actionNotice])
 
-  const exportReport = async (format: 'md' | 'json'): Promise<void> => {
-    if (round === null || actionBusy !== null) return
-    setActionBusy('export')
-    setActionNotice(null)
-    try {
-      const report = await fetchReport(sessionId, turn)
-      const filename = reportFileName(report.filenameBase, format)
-      if (format === 'md') downloadText(filename, report.markdown, 'text/markdown;charset=utf-8')
-      else downloadText(filename, JSON.stringify(report.data, null, 2), 'application/json;charset=utf-8')
-      setActionNotice({ text: `已导出 ${filename}`, role: 'status' })
-    } catch (error) {
-      setActionNotice({
-        text: error instanceof HostRequestError ? error.message : error instanceof Error ? error.message : '导出失败',
-        role: 'alert'
-      })
-    } finally {
-      setActionBusy(null)
-    }
-  }
-
   const savePlanAsTemplate = async (): Promise<void> => {
     if (plan === null || actionBusy !== null) return
     setActionBusy('template')
     setActionNotice(null)
     try {
       const turnNo = round?.turn ?? turn
-      const name = templateNameFromPlan(coverage.planned.map(item => item.label), turnNo)
+      const labels = plan.entries.map(entry => catalog.find(item => item.plugin === entry.plugin)?.displayName ?? entry.plugin)
+      const name = templateNameFromPlan(labels, turnNo)
       const note = turnNo === null
         ? `来自执行记录 · 修订 r${plan.revision}`
         : `来自执行记录第 ${turnNo} 轮 · 修订 r${plan.revision}`
@@ -1385,7 +1325,7 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
         h(EmptyState, {
           icon: 'plugin-tool-search',
           text: allHidden ? '这一轮的调用都被预设隐藏了' : '这一轮还没有工具调用',
-          sub: allHidden ? '预设只显示已选插件，可切到「查看全部」。' : '先在预设页确认一次工作集，模型才会按方案去选工具。',
+          sub: allHidden ? '预设只显示已选插件，可切到「查看全部」。' : '先在预设页确认一次工作集，把方案里的提示和建议带给模型。',
           action: h(Button, {
             variant: 'secondary',
             onClick: () => allHidden ? revealAll() : props.onViewChange?.('plan'),
@@ -1745,13 +1685,11 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     round === null
       ? null
       : h(CoverageBar, {
-          coverage,
+          used,
           hasPlan: plan !== null && plan.entries.length > 0,
           notice: actionNotice,
           busy: actionBusy,
           canSaveTemplate: plan !== null,
-          onExportMarkdown: () => { void exportReport('md') },
-          onExportJson: () => { void exportReport('json') },
           onSaveTemplate: () => { void savePlanAsTemplate() }
         }),
     hiddenPlugins.length === 0

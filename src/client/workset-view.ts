@@ -18,17 +18,8 @@ import { Page } from './workbench-page.ts'
 
 /** 宿主页签条里的页签文案，也是 action-card 点击匹配的依据。 */
 export const WORKSET_LABEL = '工作集'
-/** 对话主区固定第一个页签的文案；从环境确认跳去预设页保存后用它切回对话。 */
-export const CONVERSATION_LABEL = '对话'
 
-export interface WorksetOpenOptions {
-  /** 预设页打开后直接选中该插件（环境确认里已知触发工具归属）。 */
-  readonly focusPlugin?: string
-  /** 这次跳转来自环境确认条：预设页保存后切回「对话」而不是停留在记录页。 */
-  readonly fromOffer?: boolean
-}
-
-interface PendingOpen extends WorksetOpenOptions {
+interface PendingOpen {
   readonly destination: WorksetDestination
 }
 
@@ -75,19 +66,9 @@ function clickConversationTabByLabel(label: string): boolean {
  * 记下动作卡片要落到的内部视图并尝试切到「工作集」页签。
  * @returns 是否已点到宿主页签（直接页签或「…」菜单项）；false 表示用户需要自己点顶部页签（目标仍会生效）。
  */
-export function requestWorksetOpen(sessionId: string, destination: WorksetDestination, options?: WorksetOpenOptions): boolean {
-  const entry: PendingOpen = {
-    destination,
-    ...(options?.focusPlugin === undefined ? {} : { focusPlugin: options.focusPlugin }),
-    ...(options?.fromOffer === true ? { fromOffer: true } : {}),
-  }
-  pending.set(sessionId, entry)
+export function requestWorksetOpen(sessionId: string, destination: WorksetDestination): boolean {
+  pending.set(sessionId, { destination })
   return clickConversationTabByLabel(WORKSET_LABEL)
-}
-
-/** 切回「对话」页签（从环境确认跳去预设页保存成功后继续对话）。 */
-export function returnToConversation(): boolean {
-  return clickConversationTabByLabel(CONVERSATION_LABEL)
 }
 
 /**
@@ -98,8 +79,6 @@ export function worksetNavigationFor(sessionId: string): PluginPageContext['navi
   const open = pending.get(sessionId)
   if (open === undefined) return undefined
   const params: Record<string, unknown> = { destination: open.destination }
-  if (open.focusPlugin !== undefined) params.focusPlugin = open.focusPlugin
-  if (open.fromOffer === true) params.fromOffer = true
   return { params, revision: 1 }
 }
 

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSidebarFixture } from 'dsh-plugin-kit/testing'
 import { apply } from '../src/client/index.ts'
+import { notifyWorksetPlanChanged, subscribeWorksetPlan } from '../src/client/plan-sync.ts'
 import { PLUGIN_ID } from '../src/identity.ts'
 test('client registers the workset conversation view and releases it on unload', async () => {
   const fixture = createSidebarFixture()
@@ -21,7 +22,16 @@ test('client registers the workset conversation view and releases it on unload',
   assert.ok(blankEntry, 'blank session workset entry')
   assert.equal(blankEntry.options.order, 40)
   assert.equal(typeof blankEntry.render, 'function')
-  assert.ok(fixture.registrations.get('conversation.input.dock:workset-env-offer'), 'env offer bar')
+  assert.equal(fixture.registrations.has('conversation.input.dock:workset-env-offer'), false)
   fixture.dispose()
   assert.equal(fixture.registrations.size, 0)
+})
+
+test('plan change notifications reach subscribed entries once, and unsubscribe stops them', () => {
+  let calls = 0
+  const off = subscribeWorksetPlan(() => { calls += 1 })
+  notifyWorksetPlanChanged()
+  off()
+  notifyWorksetPlanChanged()
+  assert.equal(calls, 1)
 })

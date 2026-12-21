@@ -14,8 +14,8 @@ import { indexFieldOptions, isDynamicField, isSelectableNode, staticFieldOptions
 /**
  * 检查器：固定分段（声明摘要 / 业务参数 / 执行记录 / 决策提示）。
  *
- * 条目级「权限 / 只读」段已删除：它只把 readOnly 写进记录与提示段，
- * guard 的两层核对（环境 / 未声明）从不读它；写操作限制归插件与审批策略。
+ * 条目级「权限 / 只读」段已删除：它只把 readOnly 写进记录与提示段；
+ * 工作集只做建议，写操作限制归插件与审批策略。
  *
  * 版式（0.1.72 改版）：
  *   - 三级层级：面板标题 14/500 → 段标题 12/500 secondary → 字段标签 12/500 primary。

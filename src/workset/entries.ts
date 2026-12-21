@@ -24,14 +24,6 @@ export type WorksetFieldType =
   | 'checkbox'
   | 'json'
 
-/** 字符串数组类字段：声明了 arg 时默认按子集核对（subset）。 */
-export function isStringArrayFieldType(type: WorksetFieldType): boolean {
-  return type === 'multi-select' || type === 'tree-multi-select' || type === 'checkbox'
-}
-
-/** arg 的核对语义：exact 全等；subset 实际传参必须是方案值的子集。 */
-export type WorksetArgMatch = 'exact' | 'subset'
-
 /** 一组字段的排版描述；只影响界面，不影响取值。 */
 export interface WorksetFieldGroup {
   readonly key: string
@@ -146,30 +138,12 @@ export interface WorksetFieldDeclaration {
   readonly section?: string
   readonly order?: number
   readonly span?: 1 | 2
-  /** 绑定到工具参数名；执行前做 PARAM_MISMATCH 核对。 */
-  readonly arg?: string
-  /**
-   * arg 的核对语义：标量缺省 exact；字符串数组类型（multi-select / tree-multi-select / checkbox）
-   * 缺省 subset（实际传参必须是方案值的子集），显式写 exact 则按集合全等。json 字段不参与核对。
-   */
-  readonly argMatch?: WorksetArgMatch
-  /** 为 true 时，调用没带该参数（数组字段含传空数组）报 PARAM_MISSING；缺省 false 不拦。 */
-  readonly argRequired?: boolean
   /** 该字段只对这些工具生效；缺省表示插件全部工具。 */
   readonly tools?: readonly string[]
   /** prompt 表示进入提示词；none 表示只留在方案里。 */
   readonly expose?: 'prompt' | 'none'
   /** 归到哪个组（groups[].key）；不写就排在所有组之后平铺。 */
   readonly group?: string
-}
-
-/** guard 用的参数核对描述：已解析出 match 与 required 的最终值。 */
-export interface WorksetArgCheck {
-  readonly key: string
-  readonly arg: string
-  readonly match: WorksetArgMatch
-  readonly required: boolean
-  readonly tools?: readonly string[]
 }
 
 export interface WorksetEntryDeclaration {
@@ -185,11 +159,6 @@ export interface WorksetEntryDeclaration {
   readonly order?: number
   /** 本插件贡献的工具名。 */
   readonly tools: readonly string[]
-  /**
-   * 本插件只在需要外部环境/连接时才有意义：即使调用没有携带非本机 host/environment，
-   * 工作集也会在首次调用前请用户确认环境（如数据库、接口调试类插件）。
-   */
-  readonly needsEnvironment?: boolean
   /** 字段分组（只影响排版）：字段用 group 引用，没引用的字段排在所有组之后。 */
   readonly groups?: readonly WorksetFieldGroup[]
   /** 插件自定义的业务字段；工作集只按声明渲染，不写死任何插件。 */
@@ -574,14 +543,6 @@ function normalizeField(field: WorksetFieldDeclaration): WorksetFieldDeclaration
   const tools = Array.isArray(field.tools)
     ? [...new Set(field.tools.filter((tool): tool is string => typeof tool === 'string' && Boolean(tool.trim())).map(tool => tool.trim()))]
     : undefined
-  const arg = typeof field.arg === 'string' && field.arg.trim() ? field.arg.trim() : undefined
-  // json 字段不参与自动核对，不落 argMatch/argRequired；数组字段缺省 subset，显式 exact 才落盘。
-  const argMatch: WorksetArgMatch | undefined = arg === undefined || type === 'json'
-    ? undefined
-    : isStringArrayFieldType(type)
-      ? (field.argMatch === 'exact' ? 'exact' : undefined)
-      : undefined
-  const argRequired = arg !== undefined && type !== 'json' && field.argRequired === true
   return {
     key,
     label,
@@ -600,9 +561,6 @@ function normalizeField(field: WorksetFieldDeclaration): WorksetFieldDeclaration
     ...(typeof field.group === 'string' && field.group.trim() ? { group: field.group.trim() } : {}),
     ...(order === undefined ? {} : { order }),
     ...(span === undefined ? {} : { span }),
-    ...(arg === undefined ? {} : { arg }),
-    ...(argMatch === undefined ? {} : { argMatch }),
-    ...(argRequired ? { argRequired: true as const } : {}),
     ...(tools === undefined || tools.length === 0 ? {} : { tools }),
     ...(field.expose === 'none' ? { expose: 'none' as const } : { expose: 'prompt' as const }),
   }
@@ -647,40 +605,11 @@ export function normalizeFields(fields: unknown): readonly WorksetFieldDeclarati
     }
   }
   const seen = new Set<string>()
-  const filtered = out
-    .filter(field => {
-      if (seen.has(field.key)) return false
-      seen.add(field.key)
-      return true
-    })
-  // 参数名是装配工具参数时的键，同插件内重复会互相覆盖，直接拒。
-  const args = new Set<string>()
-  for (const field of filtered) {
-    if (field.arg === undefined) continue
-    if (args.has(field.arg)) throw new TypeError(`workset field arg duplicated: ${field.arg}`)
-    args.add(field.arg)
-  }
-  return filtered
-}
-
-/**
- * 把方案里的字段值装配成工具参数：声明了 arg 就用 arg，否则用字段 key。
- * 值原样透传，不做字符串化；空值（null/空串/空数组）不写。
- */
-export function buildFieldArgs(
-  fields: readonly WorksetFieldDeclaration[],
-  values: Readonly<Record<string, WorksetFieldValue>>,
-): Readonly<Record<string, WorksetFieldValue>> {
-  const out: Record<string, WorksetFieldValue> = {}
-  for (const field of fields) {
-    const value = values[field.key]
-    if (value === undefined) continue
-    if ((value as unknown) === null) continue
-    if (typeof value === 'string' && value.length === 0) continue
-    if (Array.isArray(value) && value.length === 0) continue
-    out[field.arg ?? field.key] = value
-  }
-  return out
+  return out.filter(field => {
+    if (seen.has(field.key)) return false
+    seen.add(field.key)
+    return true
+  })
 }
 
 export interface FieldIssue {
@@ -841,7 +770,6 @@ export class WorksetEntries {
       ...(typeof declaration.category === 'string' && declaration.category.trim() ? { category: declaration.category.trim() } : {}),
       ...(typeof declaration.order === 'number' && Number.isFinite(declaration.order) ? { order: declaration.order } : {}),
       tools: declaration.tools.map(tool => tool.trim()),
-      ...(declaration.needsEnvironment === true ? { needsEnvironment: true } : {}),
       ...(groups === undefined ? {} : { groups }),
       fields: normalizeFields(declaration.fields),
       ...(typeof declaration.validate === 'function' ? { validate: declaration.validate } : {}),
@@ -871,19 +799,6 @@ export class WorksetEntries {
 
   fieldOf(plugin: string, key: string): WorksetFieldDeclaration | undefined {
     return this.fieldsOf(plugin).find(field => field.key === key)
-  }
-
-  /** guard 用：声明了 arg 的非 json 字段；数组字段缺省按 subset 核对。 */
-  argChecksOf(plugin: string): readonly WorksetArgCheck[] {
-    return this.fieldsOf(plugin)
-      .filter(field => field.arg !== undefined && field.type !== 'json')
-      .map(field => ({
-        key: field.key,
-        arg: field.arg!,
-        match: field.argMatch ?? (isStringArrayFieldType(field.type) ? 'subset' : 'exact'),
-        required: field.argRequired === true,
-        ...(field.tools === undefined ? {} : { tools: field.tools }),
-      }))
   }
 
   /** 反查：某个工具名属于哪个已登记的插件。 */
