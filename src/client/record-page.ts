@@ -388,6 +388,90 @@ export function hidesAllCalls(
   return calls > 0
 }
 
+/** 轮次索引里空态要用的字段（`/rounds` 的 turns 条目子集）。 */
+export interface RoundTurnBrief {
+  readonly turn: number
+  readonly calls: number
+}
+
+export interface EmptyRoundAction {
+  readonly kind: 'reveal-all' | 'open-plan' | 'switch-turn'
+  readonly label: string
+  /** 仅 `switch-turn`：要切到的轮次。 */
+  readonly turn?: number
+}
+
+export interface EmptyRoundView {
+  readonly icon: 'plugin-tool-search'
+  readonly text: string
+  readonly sub: string
+  readonly action: EmptyRoundAction | null
+}
+
+/**
+ * 「这一轮没有调用」的空态口径（体验规范 §7.1 / §7.3）。
+ *
+ * 三种情况分开，不拿「去配置预设」当通用空态：
+ * - 整轮调用都被预设隐藏 → 复位「查看全部」；
+ * - 本会话还没有确认过工作集 → 只有这一种才引导去预设；
+ * - 已确认工作集、这一轮没有调用 → 陈述事实（预设已确认），
+ *   并从轮次索引里找出最近一轮有调用的轮次给切换动作。
+ */
+export function emptyRoundView(input: {
+  readonly round: HostRound | null
+  readonly plan: WorksetPlanData | null
+  readonly turns: readonly RoundTurnBrief[]
+  readonly allHidden: boolean
+  readonly presetLabels: readonly string[]
+}): EmptyRoundView {
+  const icon = 'plugin-tool-search' as const
+  if (input.allHidden) {
+    return {
+      icon,
+      text: '这一轮的调用都被预设隐藏了',
+      sub: '预设只显示已选插件，可切到「查看全部」。',
+      action: { kind: 'reveal-all', label: '查看全部' }
+    }
+  }
+  const hasPlan = input.plan !== null && input.plan.entries.length > 0
+  if (!hasPlan) {
+    return {
+      icon,
+      text: '本会话还没有确认过工作集',
+      sub: '先在预设页确认一次工作集，把方案里的提示和建议带给模型。',
+      action: { kind: 'open-plan', label: '去预设' }
+    }
+  }
+  const names = input.presetLabels.slice(0, 4)
+  const preset = names.length === 0
+    ? '预设已确认'
+    : `预设已确认：${names.join('、')}${input.presetLabels.length > names.length ? ` 等 ${input.presetLabels.length} 个` : ''}`
+  const current = input.round?.turn ?? null
+  if (current === null) {
+    return {
+      icon,
+      text: '还没有工具调用',
+      sub: `${preset}。在对话里调用工具后会出现在这里。`,
+      action: null
+    }
+  }
+  const text = input.round?.open === true ? `第 ${current} 轮还没有工具调用` : `第 ${current} 轮没有工具调用`
+  let target: RoundTurnBrief | null = null
+  for (const item of input.turns) {
+    if (item.turn === current || item.calls <= 0) continue
+    if (target === null || item.turn > target.turn) target = item
+  }
+  if (target === null) {
+    return { icon, text, sub: `${preset}。`, action: null }
+  }
+  return {
+    icon,
+    text,
+    sub: `${preset}；第 ${target.turn} 轮有 ${target.calls} 次调用。`,
+    action: { kind: 'switch-turn', label: `查看第 ${target.turn} 轮`, turn: target.turn }
+  }
+}
+
 /**
  * 预设之外的插件：本轮出现过、但不在预设里的来源。
  * 记录页默认只显示预设里的插件——模型顺带调了别的工具时，摘要行不该冒出预设之外的来源。
@@ -679,6 +763,14 @@ export function CoverageBar(props: CoverageBarProps): ReturnType<typeof h> {
   )
 }
 
+/** 插件键 → 可读名：目录里有登记用显示名；未归类桶、自动发现项退回去掉内部前缀的键名。 */
+function pluginLabel(plugin: string, catalog: readonly CatalogEntry[]): string {
+  if (plugin === 'other') return '未归类工具'
+  const entry = catalog.find(item => item.plugin === plugin)
+  if (entry !== undefined) return entry.displayName
+  return plugin.startsWith('auto:') ? plugin.slice('auto:'.length) : plugin
+}
+
 function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewChange?: (next: WorksetView) => void }): ReturnType<typeof h> {
   const sessionId = props.ctx.conversationId
   const [turn, setTurn] = useState<number | null>(null)
@@ -922,15 +1014,15 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
 
   /** 隐藏插件的可读名：目录里没登记的（含未归类桶、自动发现项）退回插件键本身，不展示内部前缀。 */
   const hiddenNames = useMemo(() => {
-    const labelOf = (plugin: string): string => {
-      if (plugin === 'other') return '未归类工具'
-      const entry = catalog.find(item => item.plugin === plugin)
-      if (entry !== undefined) return entry.displayName
-      return plugin.startsWith('auto:') ? plugin.slice('auto:'.length) : plugin
-    }
-    const names = hiddenPlugins.map(labelOf)
+    const names = hiddenPlugins.map(plugin => pluginLabel(plugin, catalog))
     return names.length <= 4 ? names.join('、') : `${names.slice(0, 4).join('、')} 等`
   }, [catalog, hiddenPlugins])
+
+  /** 已确认预设里的插件可读名：空态里告诉用户「预设已确认」，而不是继续让人去配置。 */
+  const presetLabels = useMemo(() => {
+    if (plan === null) return []
+    return [...new Set(plan.entries.map(entry => pluginLabel(entry.plugin, catalog)))]
+  }, [plan, catalog])
 
   /** 插件聚合：只从当前轮已加载的列表、目录与方案派生，不再额外打宿主接口。 */
   const pluginDetail = useMemo((): PluginDetailView | null => {
@@ -1321,16 +1413,31 @@ function RecordBody(props: { readonly ctx: PluginPageContext; readonly onViewCha
     }
     if (steps.length === 0) {
       const allHidden = hiddenPlugins.length > 0 && !showHidden && (round?.totals.calls ?? 0) > 0
+      const empty = emptyRoundView({ round, plan, turns, allHidden, presetLabels })
+      const action = empty.action
+      const onAction = (): void => {
+        if (action === null) return
+        if (action.kind === 'reveal-all') {
+          revealAll()
+          return
+        }
+        if (action.kind === 'open-plan') {
+          props.onViewChange?.('plan')
+          return
+        }
+        if (action.turn === undefined) return
+        setTurn(action.turn)
+        setPluginFilter(null)
+        setSelectedCallSeqReset()
+      }
       return h('div', { style: { padding: 24 } },
         h(EmptyState, {
-          icon: 'plugin-tool-search',
-          text: allHidden ? '这一轮的调用都被预设隐藏了' : '这一轮还没有工具调用',
-          sub: allHidden ? '预设只显示已选插件，可切到「查看全部」。' : '先在预设页确认一次工作集，把方案里的提示和建议带给模型。',
-          action: h(Button, {
-            variant: 'secondary',
-            onClick: () => allHidden ? revealAll() : props.onViewChange?.('plan'),
-            children: allHidden ? '查看全部' : '先去配置预设'
-          })
+          icon: empty.icon,
+          text: empty.text,
+          sub: empty.sub,
+          action: action === null
+            ? null
+            : h(Button, { variant: 'secondary', onClick: onAction, children: action.label })
         })
       )
     }

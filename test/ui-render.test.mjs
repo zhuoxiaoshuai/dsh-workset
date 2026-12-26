@@ -12,7 +12,7 @@ import { CollapsedRow, StepNode, canCollapse, Edge, selectCallFromPill } from '.
 import { LaneView, LaneRowHeader } from '../src/client/ui/record-timeline.ts'
 import { LiveBar } from '../src/client/ui/live-bar.ts'
 import { RecordInspector, HeaderPanel, navigateTab, CallResult } from '../src/client/record-inspector.ts'
-import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice, CoverageBar } from '../src/client/record-page.ts'
+import { Page as RecordPage, RECORD_FLOW_ID, RECORD_INSPECTOR_ID, ChangesBar, changesActionPath, changesActionNotice, CoverageBar, emptyRoundView } from '../src/client/record-page.ts'
 import { HostRequestError, postNoContent, WorksetRoot } from '../src/client/host.ts'
 import { skipLinks } from '../src/client/ui/primitives.ts'
 import { CanvasBlock } from '../src/client/ui/plan-canvas.ts'
@@ -1007,6 +1007,75 @@ test('入口收口：空态按钮切到预设页签', () => {
   element.props.onViewChange('plan')
   assert.deepEqual(views, ['plan'])
   assert.equal('onViewChange' in RecordPage(recordCtx()).props, false)
+})
+
+test('空态口径：已确认预设时不再引导去配置预设，指向最近一轮有调用的轮次', () => {
+  const plan = { revision: 2, environment: { id: 'local' }, injectedTools: ['code'], entries: [{ plugin: 'dsh-code-search' }] }
+  const round = (over = {}) => ({
+    turn: 2, open: false, originEpoch: 0, startedAt: 0, durationMs: 0, steps: [],
+    totals: { calls: 0, failed: 0, blocked: 0 }, ...over
+  })
+
+  // 未确认过工作集：唯一保留「去预设」的分支
+  const noPlan = emptyRoundView({ round: round(), plan: null, turns: [{ turn: 1, calls: 3 }], allHidden: false, presetLabels: [] })
+  assert.equal(noPlan.text, '本会话还没有确认过工作集')
+  assert.deepEqual(noPlan.action, { kind: 'open-plan', label: '去预设' })
+
+  // 已确认预设、最新一轮没调用：陈述预设已确认，并给最近一轮有调用的轮次
+  const other = emptyRoundView({
+    round: round(),
+    plan,
+    turns: [{ turn: 1, calls: 3 }, { turn: 2, calls: 0 }],
+    allHidden: false,
+    presetLabels: ['代码检索']
+  })
+  assert.equal(other.text, '第 2 轮没有工具调用')
+  assert.match(other.sub, /预设已确认：代码检索/)
+  assert.match(other.sub, /第 1 轮有 3 次调用/)
+  assert.deepEqual(other.action, { kind: 'switch-turn', label: '查看第 1 轮', turn: 1 })
+  assert.equal(JSON.stringify(other).includes('去预设'), false)
+
+  // 多轮都有调用时取最近一轮；没有其它有调用的轮次时只陈述事实，不给动作
+  const nearest = emptyRoundView({
+    round: round({ turn: 3 }),
+    plan,
+    turns: [{ turn: 1, calls: 2 }, { turn: 2, calls: 5 }, { turn: 3, calls: 0 }],
+    allHidden: false,
+    presetLabels: ['代码检索']
+  })
+  assert.deepEqual(nearest.action, { kind: 'switch-turn', label: '查看第 2 轮', turn: 2 })
+  const none = emptyRoundView({
+    round: round(),
+    plan,
+    turns: [{ turn: 1, calls: 0 }, { turn: 2, calls: 0 }],
+    allHidden: false,
+    presetLabels: ['代码检索']
+  })
+  assert.equal(none.text, '第 2 轮没有工具调用')
+  assert.equal(none.action, null)
+  assert.match(none.sub, /预设已确认：代码检索/)
+
+  // 进行中的空轮用「还没有」；会话还没有任何一轮时不说「第 N 轮」
+  const running = emptyRoundView({
+    round: round({ open: true }),
+    plan,
+    turns: [{ turn: 2, calls: 0, open: true }],
+    allHidden: false,
+    presetLabels: ['代码检索']
+  })
+  assert.equal(running.text, '第 2 轮还没有工具调用')
+  const blank = emptyRoundView({ round: round({ turn: null }), plan, turns: [], allHidden: false, presetLabels: ['代码检索'] })
+  assert.equal(blank.text, '还没有工具调用')
+  assert.equal(blank.action, null)
+
+  // 整轮都被预设隐藏：仍是查看全部，与预设是否存在无关
+  const hidden = emptyRoundView({ round: round(), plan, turns: [], allHidden: true, presetLabels: ['代码检索'] })
+  assert.equal(hidden.text, '这一轮的调用都被预设隐藏了')
+  assert.deepEqual(hidden.action, { kind: 'reveal-all', label: '查看全部' })
+
+  // 预设名多于 4 个时截断并报总数
+  const many = emptyRoundView({ round: round({ turn: null }), plan, turns: [], allHidden: false, presetLabels: ['A', 'B', 'C', 'D', 'E'] })
+  assert.match(many.sub, /预设已确认：A、B、C、D 等 5 个/)
 })
 
 test('record action bar shows used plugins and template action only', () => {
